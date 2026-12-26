@@ -65,21 +65,12 @@ class Ihbar112PortalAdapter extends PortalAdapter {
     final phone =
         TurkishValidators.normalizeTurkishPhone(profile.phoneNumber) ??
             profile.phoneNumber;
-    final city = draft.city.trim().isNotEmpty
-        ? draft.city.trim()
-        : profile.defaultCity.trim();
-    final district = draft.district.trim().isNotEmpty
-        ? draft.district.trim()
-        : profile.defaultDistrict.trim();
-    final neighborhood = draft.neighborhood.trim().isNotEmpty
-        ? draft.neighborhood.trim()
-        : profile.defaultNeighborhood.trim();
+    final city = draft.city.trim();
+    final district = draft.district.trim();
+    final neighborhood = draft.neighborhood.trim();
 
-    final rawStreet = draft.street.trim().isNotEmpty
-        ? draft.street.trim()
-        : profile.defaultStreet.trim();
     final expandedStreet =
-        GeoUtils.expandTurkishStreetAbbreviations(rawStreet);
+        GeoUtils.expandTurkishStreetAbbreviations(draft.street.trim());
 
     final incidentAddressParts = [
       neighborhood,
@@ -119,9 +110,7 @@ class Ihbar112PortalAdapter extends PortalAdapter {
       'street': expandedStreet,
       'doorNo': draft.doorNo.trim(),
       'extraAddress': draft.extraAddress.trim(),
-      'address': cleanIncidentAddress.isNotEmpty
-          ? cleanIncidentAddress
-          : cleanPersonalAddress,
+      'address': cleanIncidentAddress,
       'personalAddress': cleanPersonalAddress,
       'securityUnit': 'EMNİYET',
       'description': draft.descriptionForPortal(id).trim(),

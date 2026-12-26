@@ -562,4 +562,119 @@ void main() {
     );
     expect(fallback, ['cimer']);
   });
+
+  group('S-02: incident location never falls back to profile home address', () {
+    const homeProfile = UserProfile(
+      firstName: 'Deniz',
+      lastName: 'Yılmaz',
+      identityNumber: '10000000146',
+      birthDay: '15',
+      birthMonth: 'Mart',
+      birthYear: '1992',
+      phoneNumber: '0532 123 45 67',
+      email: 'deniz@example.com',
+      defaultCity: 'İSTANBUL',
+      defaultDistrict: 'BEŞİKTAŞ',
+      defaultNeighborhood: 'LEVENT',
+      defaultStreet: 'EV SOKAĞI',
+      defaultAddress: 'Levent Mah. Ev Sokağı No:9',
+      shareFullAddressWith112: false,
+    );
+
+    final emptyLocationDraft = ComplaintDraft(
+      templateId: sampleTemplate.id,
+      city: 'İSTANBUL',
+      district: 'KADIKÖY',
+      neighborhood: '',
+      street: '',
+      doorNo: '',
+      extraAddress: '',
+      renderedDescription: 'Test şikayet açıklaması',
+    );
+
+    test('Ihbar112PortalAdapter keeps empty incident location empty', () {
+      const adapter = Ihbar112PortalAdapter();
+      final p = adapter.buildFillPayload(
+        profile: homeProfile,
+        draft: emptyLocationDraft,
+        template: sampleTemplate,
+      );
+      expect(p['neighborhood'], '');
+      expect(p['street'], '');
+      expect(p['address'], '');
+      expect(p['personalAddress'], 'BEŞİKTAŞ');
+
+      final blankCityDistrict = emptyLocationDraft.copyWith(
+        city: '',
+        district: '',
+      );
+      final pBlank = adapter.buildFillPayload(
+        profile: homeProfile,
+        draft: blankCityDistrict,
+        template: sampleTemplate,
+      );
+      expect(pBlank['city'], '');
+      expect(pBlank['district'], '');
+      expect(pBlank['neighborhood'], '');
+      expect(pBlank['street'], '');
+      expect(pBlank['address'], '');
+    });
+
+    test('Bridge360PortalAdapter keeps empty incident location empty', () {
+      final registry = PortalRegistry();
+      final kadikoy = registry.byId('kadikoy_bel') as Bridge360PortalAdapter;
+      final p = kadikoy.buildFillPayload(
+        profile: homeProfile,
+        draft: emptyLocationDraft,
+        template: sampleTemplate,
+      );
+      expect(p['neighborhood'], '');
+      expect(p['street'], '');
+
+      const besiktas = BesiktasPortalAdapter();
+      final pBes = besiktas.buildFillPayload(
+        profile: homeProfile,
+        draft: emptyLocationDraft.copyWith(district: 'BEŞİKTAŞ'),
+        template: sampleTemplate,
+      );
+      expect(pBes['neighborhood'], '');
+      expect(pBes['street'], '');
+    });
+
+    test('UlakbelPortalAdapter keeps empty incident location empty', () {
+      final registry = PortalRegistry();
+      final esenyurt = registry.byId('esenyurt_bel') as UlakbelPortalAdapter;
+      final p = esenyurt.buildFillPayload(
+        profile: homeProfile,
+        draft: emptyLocationDraft.copyWith(district: 'ESENYURT'),
+        template: sampleTemplate,
+      );
+      expect(p['neighborhood'], '');
+      expect(p['incidentAddress'], '');
+    });
+
+    test('UniversalEbelediyeAdapter keeps empty incident location empty', () {
+      final registry = PortalRegistry();
+      final kagithane =
+          registry.byId('kagithane_bel') as UniversalEbelediyeAdapter;
+      final p = kagithane.buildFillPayload(
+        profile: homeProfile,
+        draft: emptyLocationDraft.copyWith(district: 'KAĞITHANE'),
+        template: sampleTemplate,
+      );
+      expect(p['neighborhood'], '');
+      expect(p['street'], '');
+    });
+
+    test('EsenlerPortalAdapter keeps empty incident location empty', () {
+      const esenler = EsenlerPortalAdapter();
+      final p = esenler.buildFillPayload(
+        profile: homeProfile,
+        draft: emptyLocationDraft.copyWith(district: 'ESENLER'),
+        template: sampleTemplate,
+      );
+      expect(p['neighborhood'], '');
+      expect(p['street'], '');
+    });
+  });
 }

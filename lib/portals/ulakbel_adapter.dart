@@ -116,14 +116,9 @@ class UlakbelPortalAdapter extends PortalAdapter {
     final phone =
         TurkishValidators.normalizeTurkishPhone(profile.phoneNumber) ??
             profile.phoneNumber;
-    final neighborhood = draft.neighborhood.trim().isNotEmpty
-        ? draft.neighborhood.trim()
-        : profile.defaultNeighborhood.trim();
-    final rawStreet = draft.street.trim().isNotEmpty
-        ? draft.street.trim()
-        : profile.defaultStreet.trim();
+    final neighborhood = draft.neighborhood.trim();
     final expandedStreet =
-        GeoUtils.expandTurkishStreetAbbreviations(rawStreet);
+        GeoUtils.expandTurkishStreetAbbreviations(draft.street.trim());
 
     final dayNum = int.tryParse(profile.birthDay.trim());
     final dayPadded = (dayNum != null && dayNum >= 1 && dayNum <= 31)

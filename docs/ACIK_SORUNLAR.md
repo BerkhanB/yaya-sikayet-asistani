@@ -9,7 +9,6 @@ Kanıt: 🔬 çalıştırılarak doğrulandı · 📖 kod okumasıyla bulundu ·
 2. Her madde için önce hatayı gösteren testi yaz, sonra düzelt. Mevcut testleri zayıflatma.
 3. Düzelen maddeyi aynı commit'te bu dosyadan sil. Belgeyi etkileyen değişiklikte ilgili belgeyi de güncelle.
 4. Commit öncesi `pwsh -NoProfile -File scripts/verify.ps1` geçmeli. Push ve `main`'e merge için kullanıcı onayı gerekir.
-5. `feat/ulakbel-universal` dalı aynı kodu taşıyor. S-02 oradaki ulakBELL, Universal ve Esenler adaptörlerinde de var; birleştirmede onları da düzelt. İki dal `lib/features/submission/portal_webview_mobile.dart` dosyasında çakışıyor.
 
 ## P0 — Yanlış resmi başvuru veya veri kaybı
 
@@ -17,11 +16,6 @@ Kanıt: 🔬 çalıştırılarak doğrulandı · 📖 kod okumasıyla bulundu ·
 - Yer: `lib/features/composer/composer_screen.dart:560`
 - Adres çözme kapalıyken (varsayılan) yalnızca koordinat değişiyor. Metin "Levent, ev sokağı (GPS: Kadıköy)" oluyor.
 - Beklenen: Koordinat adres olmadan gelirse, profilden gelmiş mahalle/sokak olay adresi sayılmaz; kullanıcıdan adres istenir. Kullanıcının elle yazdığı adres korunur.
-
-**S-02 · Boş mahalle/sokak sessizce ev adresiyle doluyor 🔬**
-- Yer: `lib/portals/ihbar112_adapter.dart:74`, `lib/portals/bridge360_adapter.dart:102`
-- Kadıköy için boş bırakılınca 112'ye "KADIKÖY / LEVENT / ev sokağı" gidiyor. "Tam adresi paylaşma" tercihi de kısmen boşa çıkıyor.
-- Beklenen: Olay konumu yalnızca taslaktan gelir; boşsa boş gider ve formda eksik görünür.
 
 **S-03 · Beşiktaş dışındaki mahalleler Beşiktaş mahallesine dönüşüyor 🔬**
 - Yer: `lib/data/geo/geocoding_service_impl.dart:147`

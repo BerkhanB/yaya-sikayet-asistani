@@ -99,13 +99,9 @@ class Bridge360PortalAdapter extends PortalAdapter {
     final phone =
         TurkishValidators.normalizeTurkishPhone(profile.phoneNumber) ??
             profile.phoneNumber;
-    final neighborhood = draft.neighborhood.trim().isNotEmpty
-        ? draft.neighborhood.trim()
-        : profile.defaultNeighborhood.trim();
-    final rawStreet = draft.street.trim().isNotEmpty
-        ? draft.street.trim()
-        : profile.defaultStreet.trim();
-    final street = GeoUtils.expandTurkishStreetAbbreviations(rawStreet);
+    final neighborhood = draft.neighborhood.trim();
+    final street =
+        GeoUtils.expandTurkishStreetAbbreviations(draft.street.trim());
 
     return {
       'portalName': displayName,
