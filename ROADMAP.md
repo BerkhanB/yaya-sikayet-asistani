@@ -5,7 +5,7 @@
 - **Son Otomatik Doğrulama:** 2026-12-27, commit `259482a` — analiz temiz, 97 Flutter + 19 JS testi geçti. Güncel sonuç için `scripts/verify.ps1` çalıştır; test sayılarını başka belgeye kopyalama.
 - **Gerçek Cihaz Doğrulaması:** Beşiktaş kullanıcının telefonunda denendi (K3). 112 ve yeni eklenen portallar (ulakBELL, Universal, Esenler, CİMER, e-Devlet e-Belediye) için kayıtlı cihaz denemesi yok (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
 - **Bilinen Hatalar:** `docs/ACIK_SORUNLAR.md` — S-02 kapatıldı; kalan P0 maddeleri (`S-01`, `S-03`–`S-08`) kapanmadan gerçek başvuru yapılmamalı.
-- **Açık Dallar:** Yok — `fix/hardening-round2`, `docs/surec-duzeltme` ve `feat/ulakbel-universal` `main` dalına birleştirildi.
+- **Açık Dallar:** Yok — `fix/hardening-round2`, süreç düzeltme dalı (docs/surec-duzeltme) ve `feat/ulakbel-universal` `main` dalına birleştirildi.
 - **Sıradaki Adımlar:**
   1. Kalan P0 (`S-01`, `S-03`–`S-08`), ardından P1 hatalarını yeni `fix/` dalında testleriyle düzelt.
   2. 112'yi ve yeni portalları gerçek Android cihazda dene (sahte başvuru göndermeden).
