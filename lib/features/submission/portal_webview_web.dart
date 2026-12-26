@@ -63,15 +63,30 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
 
   Future<void> _openPortal({bool includePrefilledText = true}) async {
     final portal = _currentPortal;
-    final uri = portal is WhatsAppPortalAdapter
-        ? portal.buildLaunchUri(
-            profile: widget.controller.profile,
-            draft: widget.draft,
-            template: widget.template,
-            includePrefilledText: includePrefilledText,
-          )
-        : Uri.parse(portal.entryUrl);
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (portal is WhatsAppPortalAdapter) {
+      final plan = portal.prepareLaunch(
+        profile: widget.controller.profile,
+        draft: widget.draft,
+        template: widget.template,
+        includePrefilledText: includePrefilledText,
+      );
+      await Clipboard.setData(ClipboardData(text: plan.fullMessage));
+      await launchUrl(plan.uri, mode: LaunchMode.externalApplication);
+      if (mounted && plan.omittedPrefillDueToLength) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Metin ${WhatsAppPortalAdapter.maxPrefillLength} karakterden uzun olduğu için kesilmedi: tam metin panoya kopyalandı, sohbete yapıştırın.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    await launchUrl(
+      Uri.parse(portal.entryUrl),
+      mode: LaunchMode.externalApplication,
+    );
   }
 
   Future<void> _saveToHistory(ComplaintStatus status) async {

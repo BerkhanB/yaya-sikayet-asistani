@@ -12,31 +12,34 @@ Bu skill, kullanıcının geçmiş şikayetlerini cihazında güvenle saklama ve
 
 ## Veri Saklama Kuralları
 
-- Tüm geçmiş kayıtları **yalnızca yerel cihazda** saklanır (mobilde SQLite, Web'de IndexedDB/localStorage + JSON dışa aktarım).
-- Her kayıt en az şu alanları tutar: `id`, `createdAt`, `portalId`, `trackingNumber` (opsiyonel), `status`, `templateId`, `category`, `latitude`, `longitude`, `city`, `district`, `neighborhood`, `street`, `plates`, `description`, `referencedRecordIds`.
+- Tüm geçmiş kayıtları **yalnızca yerel cihazda** saklanır: `LocalHistoryRepository` tüm geçmişi AES-256-GCM ile şifreleyip tek SharedPreferences kaydında tutar (Web'de `localStorage`). SQLite kullanılmaz.
+- Bir kayıt (`ComplaintRecord`) tek bir **olaydır**: konum, şablon, plaka, metin, `observedAt`, `photoPaths`, `referencedRecordIds`.
+- Kurum başvuruları olayın `submissions` listesindedir (`PortalSubmission`: `portalId`, `trackingNumber`, `status` = `draft` | `submitted` | `resolved`, `submittedAt`, `submittedDescription`).
+- Şifreli veri okunamıyorsa üzerine yazılmaz; hata kullanıcıya gösterilir.
+- JSON yedeğe fotoğraf yolu yazılmaz, içe aktarmada kabul edilmez.
 - Kullanıcı kayıtları silebilir, takip numarası ekleyip güncelleyebilir ve geçmişi JSON olarak yedekleyebilir.
 
 ## İlgili Geçmiş Şikayet Eşleştirme Kuralları
 
-Yeni bir `ComplaintDraft` oluşturulduğunda `HistoryMatcher` aşağıdaki öncelik sırasıyla ilgili kayıtları önerir:
+Yalnızca en az bir `submitted` başvurusu olan olaylar önerilir; taslak ve çözülmüş kayıtlar hariçtir. Yeni bir `ComplaintDraft` oluşturulduğunda `HistoryMatcher` aşağıdaki öncelik sırasıyla ilgili kayıtları önerir:
 
 1. **Aynı Plaka Eşleşmesi (Yüksek öncelik):** Taslakta plaka varsa, geçmişte aynı normalize plakayı içeren kayıtlar mesafeden bağımsız eşleşir.
 2. **Yakın Konum + Aynı Kategori / Şablon:** Taslakta koordinat varsa, Haversine mesafesi **≤ 75 metre** olan ve aynı `category` veya `templateId` değerine sahip geçmiş kayıtlar eşleşir.
-3. **Aynı Mahalle + Aynı Sokak + Aynı Şablon (GPS yoksa):** Koordinat bulunamazsa normalize edilmiş `mahalle` + `sokak` + `templateId` eşleşmesi kullanılır.
+3. **Aynı İlçe + Mahalle + Sokak + Şablon (taslakta GPS yoksa):** Sokak adı ve türü (cadde/sokak) birlikte eşleşmelidir. Taslakta GPS varsa sokak eşleşmesine düşülmez.
 
-Sonuçlar tarihe göre yeniden eskiye sıralanır; kullanıcı hangi geçmiş kayıtların atıfa dahil edileceğini tek dokunuşla açıp kapatabilir.
+Aynı plaka eşleşmeleri önce, sonra yeniden eskiye sıralanır; kullanıcı hangi geçmiş kayıtların atıfa dahil edileceğini tek dokunuşla açıp kapatabilir.
 
 ## Resmi Türkçe Atıf Metni Formatı (`CitationFormatter`)
 
-Seçilen geçmiş kayıtlar kronolojik (eskiden yeniye) sıralanır ve aşağıdaki temiz formatta üretilir:
+Seçilen geçmiş kayıtlar kronolojik (eskiden yeniye) sıralanır ve aşağıdaki temiz formatta üretilir. Takip numarası kurum adıyla yazılır:
 
 - **Tek önceki kayıt:**
   - Takip no varsa:
-    `Not: Bu konu/konum hakkında daha önce 14.10.2026 tarihinde (Takip No: 45120) bildirim yapılmış olup sorun devam etmektedir.`
+    `Not: Bu konu/konum hakkında daha önce 14.10.2026 tarihinde (Beşiktaş Belediyesi Takip No: 45120) bildirim yapılmış olup sorun devam etmektedir.`
   - Takip no yoksa:
     `Not: Bu konu/konum hakkında daha önce 14.10.2026 tarihinde bildirim yapılmış olup sorun devam etmektedir.`
 - **Birden fazla önceki kayıt (`N` adet):**
-  - `Not: Bu konu/konum hakkında daha önce 14.10.2026 (Takip No: 45120) ve 02.11.2026 (Takip No: 48902) tarihlerinde toplam 2 kez daha bildirim yapılmış olup sorunun kalıcı olarak çözülmesini rica ederim.`
+  - `Not: Bu konu/konum hakkında daha önce 14.10.2026 (Beşiktaş Belediyesi Takip No: 45120) ve 02.11.2026 (Beşiktaş Belediyesi Takip No: 48902) tarihlerinde toplam 2 kez daha bildirim yapılmış olup sorunun kalıcı olarak çözülmesini rica ederim.`
 
 ## Doğrulama
 

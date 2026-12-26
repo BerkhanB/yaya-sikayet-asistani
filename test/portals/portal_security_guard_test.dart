@@ -343,6 +343,63 @@ void main() {
     });
   });
 
+  group('PortalSecurityGuard.buildGuardedAutofillScript', () {
+    test('wraps adapter and payload in atomic in-page HTTPS hostname check',
+        () {
+      final js = PortalSecurityGuard.buildGuardedAutofillScript(
+        adapterScript: 'window.__sikayetAutofill = async () => ({ ok: true });',
+        payload: const {'identityNumber': '10000000146'},
+        portal: ihbar112,
+      );
+      expect(js, contains('"ihbar.ng112.gov.tr"'));
+      expect(js, contains("__proto !== 'https:'"));
+      expect(js, contains('!__allowedHosts.includes(__host)'));
+      // Origin guard check MUST appear before the adapter script & payload invocation!
+      expect(
+        js.indexOf('!__allowedHosts.includes(__host)'),
+        lessThan(js.indexOf('window.__sikayetAutofill(')),
+      );
+    });
+  });
+
+  group('PortalSecurityGuard.isFileSelectorOriginStillValid', () {
+    test('rejects file attachment if URL or navigation epoch changed during pick',
+        () {
+      expect(
+        PortalSecurityGuard.isFileSelectorOriginStillValid(
+          preUrl: 'https://ihbar.ng112.gov.tr/ihbar-olustur/olay-vaka-detayi',
+          postUrl: 'https://ihbar.ng112.gov.tr/ihbar-olustur/olay-vaka-detayi',
+          preEpoch: 3,
+          postEpoch: 3,
+          portal: ihbar112,
+        ),
+        isTrue,
+      );
+      // Background redirect to spoofed host during gallery pick -> BLOCK!
+      expect(
+        PortalSecurityGuard.isFileSelectorOriginStillValid(
+          preUrl: 'https://ihbar.ng112.gov.tr/ihbar-olustur/olay-vaka-detayi',
+          postUrl: 'https://evil.example.com/upload',
+          preEpoch: 3,
+          postEpoch: 3,
+          portal: ihbar112,
+        ),
+        isFalse,
+      );
+      // Navigation epoch changed while picker was open -> BLOCK!
+      expect(
+        PortalSecurityGuard.isFileSelectorOriginStillValid(
+          preUrl: 'https://ihbar.ng112.gov.tr/ihbar-olustur/olay-vaka-detayi',
+          postUrl: 'https://ihbar.ng112.gov.tr/ihbar-olustur/olay-vaka-detayi',
+          preEpoch: 3,
+          postEpoch: 4,
+          portal: ihbar112,
+        ),
+        isFalse,
+      );
+    });
+  });
+
   group('AutofillExecutionReport.parse', () {
     test('reports mandatory failure and counts field states accurately', () {
       const json = '''

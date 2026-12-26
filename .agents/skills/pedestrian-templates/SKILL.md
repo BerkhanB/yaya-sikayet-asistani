@@ -51,7 +51,7 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
   "shortTitle": "Kaldırıma Park",
   "category": "yaya_guvenligi",
   "groupIds": ["hatali_park", "kaldirim_isgali"],
-  "defaultPortals": ["ihbar_112", "besiktas_bel"],
+  "defaultPortals": ["ihbar_112"],
   "besiktasContentType": "ŞİKAYET",
   "requiresPlate": true,
   "keywords": ["kaldırım", "araba", "araç", "park", "hatalı park", "plaka"],
@@ -62,8 +62,13 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
 }
 ```
 
+`defaultPortals` yalnızca `ihbar_112` ve `besiktas_bel` alır. `besiktas_bel` "ilgili ilçe belediyesi" demektir; gerçek kurumu konuma göre `PortalRegistry` seçer. Hatalı park şablonlarında varsayılan yalnızca 112'dir.
+
+**Olgu Kuralı:** Kalıp, kullanıcının görmediği bir olayı kesinmiş gibi anlatmamalıdır (ör. "engelli yayaları yola inmeye zorlamıştır" yerine "yayaların yola inmesine yol açabilecek durumdadır"). Yeni veya değişen şablonlarda uygula.
+
 ## Doğrulama
 
+- Şablon sayısı değişirse README ve ROADMAP'teki sayıyı güncelle (`scripts/check_agent_kit.ps1` denetler).
 - Her şablonun benzersiz `id`, geçerli `defaultPortals` kimlikleri ve en az 4 Türkçe anahtar kelimesi olduğunu unit testle doğrula.
 - Boş opsiyonel alanlarla (plakasız, notsuz, atıfsız) render edildiğinde metinde `{` veya `}` kalmadığını ve art arda 3'ten fazla yeni satır oluşmadığını test et.
 - `KeywordTemplateMatcher` için en az 1 örnek Türkçe serbest cümleyle doğru şablonun ilk 2 sırada geldiğini doğrula.

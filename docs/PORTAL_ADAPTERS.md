@@ -18,9 +18,10 @@ Her resmi kurumun web formu farklı teknoloji, kimlik doğrulama ve bot korumas�
 Her adaptör aşağıdaki metadata ve davranışları sağlar:
 
 ```dart
+enum PortalRole { districtMunicipality, metropolitanMunicipality, nationalEmergency, nationalPortal }
 enum PortalAuthMode { none, edevletManual, smsManual }
-enum PortalVerificationMode { none, recaptchaV2, hcaptcha, turnstile, smsOtp }
-enum PortalFillCapability { webViewAutofill, guidedCopyPaste }
+enum PortalVerificationMode { none, recaptchaV2, hcaptcha, turnstile, smsOtp, recaptchaAndSmsOtp, imageCaptcha, imageCaptchaAndSmsOtp }
+enum PortalFillCapability { webViewAutofill, guidedCopyPaste, whatsappHandoff }
 
 class PortalCoverage {
   final String? city;       // null = tüm Türkiye (ör. 112, CİMER)
@@ -28,21 +29,50 @@ class PortalCoverage {
 }
 ```
 
-- `id`: Benzersiz slug (`besiktas_bel`, `ihbar_112`, `ibb_153`, `cimer`).
-- `displayName`: Kullanıcıya görünen ad (`Beşiktaş Belediyesi`, `112 İhbar Web`).
+- `id`: Benzersiz slug (`besiktas_bel`, `ihbar_112`, `ibb_whatsapp`, ileride `cimer`).
+- `displayName`, `shortName`: Kullanıcıya görünen uzun ve kısa ad.
+- `role`: Yönlendirme önceliği (ilçe, büyükşehir, 112, ulusal).
 - `entryUrl`: Formun açılacağı resmi URL.
 - `trackingUrl`: Varsa takip sorgulama URL'si/sekmesi.
 - `coverage`: Coğrafi kapsam (`city`, `district`) — GPS konumu eşleştiğinde otomatik öneri için.
-- `supportedCategories`: Desteklenen şablon kategorileri.
 - `authMode`, `verificationMode`, `fillCapability`.
 - `allowedHostnames`: WebView'da JS enjeksiyonu, köprü mesajı (`SikayetBridge`), ana çerçeve navigasyonu ve dosya seçici için izin verilen kesin HTTPS alan adları (`PortalSecurityGuard.isAllowedNavigation` yalnızca izinli CAPTCHA alt çerçevelerine ek istisna tanır).
 - `minDescriptionLength`, `maxDescriptionLength`: Gönderim öncesinde `PortalSecurityGuard.validateDescriptions` tarafından doğrulanan kuruma özel nihai açıklama karakter sınırları (Beşiktaş: 10–2000; 112: 50–3000).
-- `buildFillPayload(UserProfile profile, ComplaintDraft draft, ComplaintTemplate template)`: JS adaptörüne verilecek JSON yükü (kuruma özel `draft.descriptionForPortal(id)` kullanır).
-- `autofillScriptAsset`: `assets/adapters/<id>.js` yolu.
+- `authHostnames`: Yalnızca kullanıcının elle giriş yaptığı sayfalara gezinme izni; bu adreslerde JS, köprü ve dosya seçici kapalıdır.
+- `supportsAssistedJsFill` / `autoRunAutofillOnLoad`: JS yardımcı doldurma desteğini ve sayfa yüklenince otomatik çalıştırma davranışını belirler (`edevlet_ebelediye` için `false`, `cimer` için yalnızca giriş sonrası manuel tetiklenir).
+- `buildCopySnippets({profile, draft, template})`: Manuel girişli ve rehberli portallarda (`cimer`, `edevlet_ebelediye`) 1-dokunuş kopyalama için `PortalCopySnippet` listesi döndürür.
+- `buildClipboardSummary({profile, draft, template})`: Web hafif modu ve kopyala düğmesi için metin.
+- `buildFillPayload({profile, draft, template})`: JS adaptörüne verilecek JSON yükü (kuruma özel `draft.descriptionForPortal(id)` kullanır).
+- `autofillScriptAsset`: Doldurma betiğinin yolu; ortak altyapıda paylaşılır (ör. `assets/adapters/bridge360.js`), WhatsApp'ta boştur.
 
 ---
 
-## 3. Planlanan Portallar ve Teknik Profilleri
+## 3. Portallar ve Teknik Profilleri
+
+**Doğrulama seviyeleri** — "Eklendi" yalnızca kodun yazıldığı anlamına gelir; bir portal için ulaşılan seviye ayrıca belirtilir:
+
+| Seviye | Anlamı | Kanıt |
+| :--- | :--- | :--- |
+| **K1 Kod** | Adaptör kayıtlı, veri yükü testli | Dart testi |
+| **K2 DOM** | Betik, portalın gerçek yapısını taklit eden DOM'da testli | `test/adapters/js_adapters_test.mjs` |
+| **K3 Cihaz** | Gerçek Android cihazda form gönderilmeden sonuna kadar dolduruldu | Bu tabloya tarih, cihaz ve portal sürümü |
+
+| Portal | Seviye | Son cihaz denemesi |
+| :--- | :--- | :--- |
+| Beşiktaş (Bridge 360 v1) | K3 | Kullanıcı kendi telefonunda denedi (bildirim: 2026-12-27; cihaz ve kapsam ayrıntısı kaydedilmedi) |
+| Bridge 360 v2 (ortak betik) | K2 | — |
+| Diğer 20 Bridge 360 ilçesi (tek tek) | K1 | — |
+| 112 İhbar Web | K2 | — |
+| ulakBELL (ortak betik) | K2 | — |
+| 8 ulakBELL ilçesi (tek tek) | K1 | — |
+| Universal e-Belediye (ortak betik) | K2 | — |
+| 3 Universal ilçesi (tek tek) | K1 | — |
+| Esenler OMIS | K2 | — |
+| CİMER (yardımcı doldurma betiği) | K2 | — |
+| e-Devlet e-Belediye (sıfır JS, kopyala çipleri) | K1 | — |
+| WhatsApp hatları | K1 | — |
+
+Yeni portal eklemek için diğerlerinin K3 olması beklenmez; yeni portal kendi seviyesiyle eklenir. Aynı altyapıdaki ilçeler ayrı ayrı denenir; birinin K3 olması diğerlerini yükseltmez.
 
 ### 3.1 Beşiktaş Belediyesi (`besiktas_bel`) — **Faz 1**
 - **URL:** `https://bridge360.besiktas.bel.tr/web-ticket.html?tscf=1`
@@ -86,7 +116,7 @@ class PortalCoverage {
 - `WhatsAppPortalAdapter` (`PortalFillCapability.whatsappHandoff`) giriş/CAPTCHA gerektirmeyen resmi WhatsApp hatlarını `https://wa.me/<numara>?text=...` ve boş sohbet (bot menüsü) modunda dış uygulamada açar:
   - **İBB Çözüm Merkezi (WhatsApp 153):** `905521530034` (`ibb_whatsapp`, tüm İstanbul; `cozummerkezi.ibb.istanbul` `/yeni-basvuru` giriş duvarı arkasında olduğundan birincil girişsiz kanal).
   - **İlçe WhatsApp alternatifleri:** Arnavutköy (`905309195000`), Ataşehir (`905301664873`), Bağcılar (`905524100600`), Bakırköy (`905529127336`), Beykoz (`905338131010`), Esenyurt (`905338970000`).
-- **Kapsanan sonraki aşamalar:** ulakBELL (8 ilçe) ve Universal e-Belediye (3 ilçe) ortak adaptörleri + İBB Web (`/yeni-basvuru` giriş sonrası manuel oturumlu `authHostnames`).
+- **Kapsanan sonraki aşama:** İBB Web (`/yeni-basvuru` giriş sonrası manuel oturumlu `authHostnames`).
 
 ### 3.5 ulakBELL Ortak Adaptörü (8 İstanbul İlçesi) — **Eklendi (`feat/ulakbel-universal`)**
 - `UlakbelPortalAdapter` + `assets/adapters/ulakbel.js` (`WebBasvuru` 3-parçalı `field-birthDate` ve `WebForm` tek `GG.AA.YYYY` + `Olay Adresi` + KVKK varyantlarını tek betikte destekler; görsel CAPTCHA input'una ve `"Kişi Bilgilerimi Gizle"` kutusuna asla dokunmaz):

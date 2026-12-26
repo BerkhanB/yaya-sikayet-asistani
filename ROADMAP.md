@@ -1,13 +1,17 @@
 # ROADMAP — `sikayet_uygulamasi`
 
 ## Şu An (Aktif Durum)
-- **Aktif Faz:** Faz 1.5 (Güvenilirlik, Güvenlik & Saha Doğrulaması) — P0/P1 sertleştirme turu ve tüm otomatik testler tamamlandı; gerçek Android cihazda son doğrulama bekliyor
-- **Son Doğrulama (2026-12-26):**
-  - `node --test test/adapters/js_adapters_test.mjs`: 13/13 geçti (Beşiktaş `NİSBETİYE`/`büyükdere cd` + 112 v1.1.39 3 adım zorunlu alan, AntD seçim doğrulama ve fotoğraf yükleme hata kontrolleri)
-  - `flutter analyze`: 0 sorun
-  - `flutter test`: 70/70 test geçti (şifreleme anahtar yönetimi, sessiz veri kaybı engeli, silinen taslak yarış koşulu, WebView navigasyon izin listesi, JSON dosya yolu doğrulaması, EXIF/GPS yarış/eski fotoğraf koruması, kurum bazlı metin/karakter sınırı, mükerrer kontrol)
-  - `scripts/check_agent_kit.ps1`: OK
-- **Sıradaki Adım:** Gerçek Android cihazda son doğrulama, ardından kullanıcı onayıyla GitHub'a push.
+- **Aktif Faz:** Faz 1.5 (Güvenilirlik, Güvenlik & Saha Doğrulaması)
+- **Son Otomatik Doğrulama:** 2026-12-27, commit `190709f` — analiz temiz, 84 Flutter + 14 JS testi geçti. Güncel sonuç için `scripts/verify.ps1` çalıştır; test sayılarını başka belgeye kopyalama.
+- **Gerçek Cihaz Doğrulaması:** Beşiktaş kullanıcının telefonunda denendi. 112 ve diğer portallar için kayıtlı deneme yok (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
+- **Bilinen Hatalar:** `docs/ACIK_SORUNLAR.md` — P0 maddeleri kapanmadan gerçek başvuru yapılmamalı.
+- **Açık Dallar:** `fix/hardening-round2` ve `feat/ulakbel-universal` (`lib/features/submission/portal_webview_mobile.dart` dosyasında çakışıyor).
+- **Sıradaki Adımlar:**
+  1. `fix/hardening-round2` ve belge düzeltmelerini `main`'e al (kullanıcı onayıyla).
+  2. P0, ardından P1 hatalarını testleriyle düzelt.
+  3. `feat/ulakbel-universal` dalını güncel `main` ile birleştir; aynı hataları yeni adaptörlerde de kapat.
+  4. 112'yi ve yeni portalları gerçek Android cihazda dene (sahte başvuru göndermeden).
+- **Paralel:** Yeni portal ekleme hata düzeltmeleriyle birlikte sürer.
 
 ---
 
@@ -25,7 +29,7 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 
 ## Faz 1 — Kişisel PoC (Çekirdek İmplementasyon Tamamlandı)
 - [x] Kişisel profil ekranı (T.C. Kimlik algoritma doğrulaması, 10 haneli telefon formatı, doğum tarihi, varsayılan adresler)
-- [x] 9 yaya öncelikli şablon (`assets/templates/pedestrian_templates.json` — inşaat önü yaya yolu eksikliği dahil, doğrulanmamış kesin varsayımlar temizlenmiş)
+- [x] 14 yaya öncelikli şablon (`assets/templates/pedestrian_templates.json` — inşaat önü yaya yolu eksikliği dahil, doğrulanmamış kesin varsayımlar temizlenmiş)
 - [x] `TemplateEngine`, `KeywordTemplateMatcher` ve pasif `TextEnhancerService` (`PassthroughEnhancer`)
 - [x] Fotoğraf çekme/seçme + Android "Paylaş → Uygulama" (`ShareIntakeService`)
 - [x] EXIF GPS & çekim zamanı (`observedAt`) + canlı GPS fallback + Beşiktaş 23 mahalle & Türkçe sokak kısaltma eşleştirmesi
@@ -35,7 +39,7 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 ---
 
 ## Faz 1.5 — Güvenilirlik, Gizlilik ve Saha Doğrulaması
-*Kod ve otomatik testler tamamlandı; gerçek cihaz doğrulaması açık.*
+*İlk sertleştirme turu tamamlandı; `docs/ACIK_SORUNLAR.md` maddeleri ve gerçek cihaz doğrulaması açık.*
 
 - [x] **Şifreli yerel depolama, anahtar yönetimi & sessiz veri kaybı engeli:** Profil, geçmiş ve otomatik taslak AES-256-GCM + Android Keystore (`resetOnError` kaldırıldı; okuma hatasında anahtar rotasyonu ve üzerine yazma engelli, kullanıcıya uyarı banner'ı gösterilir), JSON içe aktarmada `SafePathValidator` ile dosya yolu/kimlik doğrulaması, `allowBackup=false`, `data_extraction_rules.xml`, **"Tüm Yerel Verileri Sil"**
 - [x] **WebView HTTPS & navigasyon güvenliği:** `PortalSecurityGuard.isAllowedNavigation` ile ana çerçeve/alt çerçeve (yalnızca CAPTCHA alt çerçeveleri izinli), `SikayetBridge` köprü mesajı ve dosya seçici doğrulaması
@@ -45,7 +49,9 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 - [x] **Sağlam JS adaptörleri & sokak kısaltma motoru:** `normAscii` tutarlılığı (`ŞİKAYET`/`EMNİYET`), `büyükdere cd` → `BÜYÜKDERE CADDESİ` token/kısaltma eşleştiricisi + belirsiz çoklu eşleşme uyarısı, DOM hazır bekleme, alan bazlı durum özeti paneli
 - [x] **Olay (Incident) + Çoklu Kurum Başvurusu veri modeli:** Tek olay altında 112 + Beşiktaş ayrı takip no/durum/metin takibi, kalıcı yerel fotoğraf depolama, çözülmüş/taslak kayıtların atıf ve mükerrer kontrolünden hariç tutulması, kurum adlı atıf metni
 - [x] **Otomatik güvenlik, sertleştirme & JS DOM testleri:** `safe_path_validator_test`, `portal_security_guard_test`, `encrypted_storage_test`, `draft_plates_and_incident_test`, `hardening_regression_test`, `geo_utils_test`, `test/adapters/js_adapters_test.mjs`
-- [ ] Gerçek Android cihazda Beşiktaş Belediyesi & 112 İhbar Web canlı form doldurma, dosya seçici ve CAPTCHA doğrulaması (sahte başvuru göndermeden)
+- [ ] `docs/ACIK_SORUNLAR.md` P0 ve P1 maddelerinin testleriyle kapatılması
+- [x] Gerçek Android cihazda Beşiktaş Belediyesi denemesi (kullanıcı)
+- [ ] Gerçek Android cihazda 112 İhbar Web canlı form doldurma, dosya seçici ve CAPTCHA doğrulaması (sahte başvuru göndermeden)
 
 ---
 
@@ -71,5 +77,4 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 - [x] ulakBELL (8 ilçe: Bahçelievler, Büyükçekmece, Esenyurt, Gaziosmanpaşa, Sultanbeyli, Sultangazi, Tuzla, Zeytinburnu), Universal e-Belediye (3 ilçe: Bayrampaşa, Kağıthane, Sancaktepe) ve Esenler OMIS — toplam **33/39 İstanbul ilçesi** WebView otomatik doldurma
 - [x] **CİMER ve e-Devlet e-Belediye:** Manuel e-Devlet girişi (`authHostnames` sadece navigasyon), 1-dokunuş kopyala çipleri ve CİMER giriş sonrası `"Metni Doldur"` yardımcısı (kalan 6 İstanbul ilçesi + tüm Türkiye kapsandı)
 - [ ] İBB Web (`/yeni-basvuru` oturumlu alan incelemesi — şimdilik İBB WhatsApp 153 ve CİMER aktif)
-- [ ] **CİMER ve e-Devlet tabanlı resmi sistemler:** Güvenli manuel e-Devlet girişi sonrası yardımcı doldurma / rehberli kopyala-yapıştır adaptörü
 - [ ] Topluluk şablon paketleri ve mağaza dağıtım hazırlığı

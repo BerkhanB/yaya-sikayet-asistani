@@ -216,5 +216,103 @@ void main() {
         'Belediye resmi dilekçe metni',
       );
     });
+
+    test(
+        'HistoryMatcher distinguishes different districts and different street types (Caddesi vs Sokak)',
+        () {
+      final sisliMerkezCad = ComplaintRecord(
+        id: 'inc_sisli_cad',
+        createdAt: DateTime(2026, 10, 14, 12, 0),
+        templateId: 'sidewalk_parking_vehicle',
+        templateTitle: 'Hatalı Park',
+        category: 'yaya_guvenligi',
+        district: 'ŞİŞLİ',
+        neighborhood: 'MERKEZ',
+        street: 'BÜYÜKDERE CADDESİ',
+        description: 'Şişli Büyükdere Caddesi',
+        submissions: [
+          PortalSubmission(
+            portalId: 'ihbar_112',
+            status: ComplaintStatus.submitted,
+            submittedAt: DateTime(2026, 10, 14, 12, 5),
+          ),
+        ],
+      );
+
+      // Different district, identical neighborhood & street -> MUST NOT match!
+      final kagithaneSameStreet = ComplaintDraft(
+        templateId: 'sidewalk_parking_vehicle',
+        district: 'KAĞITHANE',
+        neighborhood: 'MERKEZ',
+        street: 'BÜYÜKDERE CADDESİ',
+      );
+      expect(
+        HistoryMatcher.findRelated(
+          draft: kagithaneSameStreet,
+          templateCategory: 'yaya_guvenligi',
+          history: [sisliMerkezCad],
+        ),
+        isEmpty,
+      );
+      expect(
+        HistoryMatcher.findRecentDuplicate(
+          draft: kagithaneSameStreet,
+          portalId: 'ihbar_112',
+          history: [sisliMerkezCad],
+          now: DateTime(2026, 10, 14, 12, 30),
+        ),
+        isNull,
+      );
+
+      // Same district & neighborhood, different street type (Sokak vs Caddesi) -> MUST NOT match!
+      final sisliSokak = ComplaintDraft(
+        templateId: 'sidewalk_parking_vehicle',
+        district: 'ŞİŞLİ',
+        neighborhood: 'MERKEZ',
+        street: 'BÜYÜKDERE SOKAK',
+      );
+      expect(
+        HistoryMatcher.findRelated(
+          draft: sisliSokak,
+          templateCategory: 'yaya_guvenligi',
+          history: [sisliMerkezCad],
+        ),
+        isEmpty,
+      );
+      expect(
+        HistoryMatcher.findRecentDuplicate(
+          draft: sisliSokak,
+          portalId: 'ihbar_112',
+          history: [sisliMerkezCad],
+          now: DateTime(2026, 10, 14, 12, 30),
+        ),
+        isNull,
+      );
+
+      // Same district, neighborhood, and abbreviated matching street type (Cd == Caddesi) -> MUST match!
+      final sisliCdAbbrev = ComplaintDraft(
+        templateId: 'sidewalk_parking_vehicle',
+        district: 'Şişli',
+        neighborhood: 'Merkez',
+        street: 'Büyükdere Cd',
+      );
+      expect(
+        HistoryMatcher.findRelated(
+          draft: sisliCdAbbrev,
+          templateCategory: 'yaya_guvenligi',
+          history: [sisliMerkezCad],
+        ),
+        hasLength(1),
+      );
+      expect(
+        HistoryMatcher.findRecentDuplicate(
+          draft: sisliCdAbbrev,
+          portalId: 'ihbar_112',
+          history: [sisliMerkezCad],
+          now: DateTime(2026, 10, 14, 12, 30),
+        )?.id,
+        'inc_sisli_cad',
+      );
+    });
   });
 }

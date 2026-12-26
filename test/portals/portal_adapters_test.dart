@@ -314,6 +314,20 @@ void main() {
       includePrefilledText: false,
     );
     expect(empty.toString(), 'https://wa.me/905521530034');
+
+    // Long description (>1500 chars) must NOT be silently truncated in wa.me ?text=
+    final longText = 'Uzun dilekçe cümlesi. ' * 100; // 2200 chars
+    final longDraft = sampleDraft.copyWith(renderedDescription: longText);
+    final plan = ibb.prepareLaunch(
+      profile: sampleProfile,
+      draft: longDraft,
+      template: sampleTemplate,
+      includePrefilledText: true,
+    );
+    expect(plan.omittedPrefillDueToLength, isTrue);
+    expect(plan.fullMessage, longText.trim());
+    expect(plan.uri.toString(), 'https://wa.me/905521530034');
+    expect(plan.uri.queryParameters.containsKey('text'), isFalse);
   });
 
   test('CitationFormatter resolves display names across all registered portals', () {
