@@ -45,6 +45,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
 
   int _portalIndex = 0;
   bool _isLoading = true;
+  bool _isOnAuthOrigin = false;
   bool _hasAutoFilledForCurrent = false;
   bool _photosAttachedForCurrentPortal = false;
   bool _savedAnySubmission = false;
@@ -102,11 +103,15 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
           },
           onPageStarted: (url) {
             if (!mounted) return;
+            final uri = Uri.tryParse(url);
             final allowed =
-                PortalSecurityGuard.isAllowedUrlString(url, _currentPortal);
+                PortalSecurityGuard.isAllowedOrigin(uri, _currentPortal);
+            final onAuth = !allowed &&
+                PortalSecurityGuard.isAllowedAuthOrigin(uri, _currentPortal);
             setState(() {
               _isLoading = true;
-              _securityError = allowed
+              _isOnAuthOrigin = onAuth;
+              _securityError = (allowed || onAuth)
                   ? null
                   : 'Güvenlik uyarısı: Sayfa beklenen resmi alan adı dışına yönlendi ($url). Otomatik doldurma durduruldu.';
             });
@@ -114,16 +119,22 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
           onPageFinished: (url) async {
             if (!mounted) return;
             if (_currentPortal.isWhatsAppChannel) return;
+            final uri = Uri.tryParse(url);
             final allowed =
-                PortalSecurityGuard.isAllowedUrlString(url, _currentPortal);
+                PortalSecurityGuard.isAllowedOrigin(uri, _currentPortal);
+            final onAuth = !allowed &&
+                PortalSecurityGuard.isAllowedAuthOrigin(uri, _currentPortal);
             setState(() {
               _isLoading = false;
-              if (!allowed) {
+              _isOnAuthOrigin = onAuth;
+              if (!allowed && !onAuth) {
                 _securityError =
                     'Güvenlik engeli: Beklenen resmi alan adı (${_currentPortal.allowedHostnames.join(", ")}) doğrulanamadı. Otomatik doldurma engellendi.';
               }
             });
-            if (allowed && !_hasAutoFilledForCurrent) {
+            if (allowed &&
+                !_hasAutoFilledForCurrent &&
+                _currentPortal.autoRunAutofillOnLoad) {
               _hasAutoFilledForCurrent = true;
               await _runAutofill();
             }
@@ -341,6 +352,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       setState(() {
         _portalIndex++;
         _hasAutoFilledForCurrent = false;
+        _isOnAuthOrigin = false;
         _photosAttachedForCurrentPortal = false;
         _isLoading = !_currentPortal.isWhatsAppChannel;
         _statusMessage = null;
@@ -511,6 +523,13 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   Widget build(BuildContext context) {
     final portal = _currentPortal;
     final report = _lastReport;
+    final copySnippets = portal.buildCopySnippets(
+      profile: widget.controller.profile,
+      draft: widget.draft,
+      template: widget.template,
+    );
+    final showFillButton =
+        portal.supportsAssistedJsFill && !_isOnAuthOrigin;
 
     return PopScope(
       canPop: false,
@@ -528,9 +547,11 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
               onPressed: _copyDescription,
               icon: const Icon(Icons.copy),
             ),
-            if (!portal.isWhatsAppChannel)
+            if (showFillButton)
               IconButton(
-                tooltip: 'Tekrar Doldur',
+                tooltip: portal.authMode == PortalAuthMode.edevletManual
+                    ? 'Metni Doldur'
+                    : 'Tekrar Doldur',
                 onPressed: _runAutofill,
                 icon: const Icon(Icons.auto_fix_high),
               ),
@@ -552,6 +573,16 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
+                ),
+              ),
+            if (_isOnAuthOrigin)
+              Container(
+                width: double.infinity,
+                color: Colors.amber.withValues(alpha: 0.22),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: const Text(
+                  '🔒 Resmi giriş ekranındasınız — uygulama bu sayfaya erişmez. Girişi tamamladıktan sonra hızlı kopyala / doldur aktif olur.',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
               ),
             Container(
@@ -581,6 +612,42 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                         ),
                     ],
                   ),
+                  if (copySnippets.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: copySnippets
+                            .map(
+                              (snippet) => Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ActionChip(
+                                  visualDensity: VisualDensity.compact,
+                                  avatar: const Icon(Icons.copy, size: 14),
+                                  label: Text(
+                                    snippet.label,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                  onPressed: () async {
+                                    await Clipboard.setData(
+                                      ClipboardData(text: snippet.text),
+                                    );
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          '${snippet.label} panoya kopyalandı.',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ),
+                  ],
                   if (_showFieldDetails &&
                       report != null &&
                       report.fields.isNotEmpty) ...[
@@ -594,12 +661,18 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      FilledButton.tonalIcon(
-                        onPressed: _runAutofill,
-                        icon: const Icon(Icons.auto_fix_high, size: 18),
-                        label: const Text('Doldur'),
-                      ),
-                      if (widget.draft.photoPaths.isNotEmpty &&
+                      if (showFillButton)
+                        FilledButton.tonalIcon(
+                          onPressed: _runAutofill,
+                          icon: const Icon(Icons.auto_fix_high, size: 18),
+                          label: Text(
+                            portal.authMode == PortalAuthMode.edevletManual
+                                ? 'Metni Doldur'
+                                : 'Doldur',
+                          ),
+                        ),
+                      if (showFillButton &&
+                          widget.draft.photoPaths.isNotEmpty &&
                           !_photosAttachedForCurrentPortal) ...[
                         const SizedBox(width: 6),
                         FilledButton.tonalIcon(
@@ -619,7 +692,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                           label: Text('Foto (${widget.draft.photoPaths.length})'),
                         ),
                       ],
-                      const SizedBox(width: 6),
+                      if (showFillButton) const SizedBox(width: 6),
                       Expanded(
                         child: FilledButton.icon(
                           onPressed: _promptSaveAndContinue,

@@ -100,7 +100,14 @@ class PortalCoverage {
   - **reCAPTCHA:** Bayrampaşa, Kağıthane.
   - **reCAPTCHA + SMS OTP:** Sancaktepe.
 
-### 3.7 CİMER ve e-Devlet Kapılı Resmi Sistemler (`cimer`, ...) — **Faz 4**
+### 3.7 Esenler Belediyesi OMIS (Özel Quasar SPA) — **Eklendi (`feat/ulakbel-universal`)**
+- `EsenlerPortalAdapter` + `assets/adapters/esenler_omis.js` (`https://onlineislemler.esenler.bel.tr/omis/#/cozum-merkezi/basvuru-olusturma`):
+  - Girişsiz Quasar (`q-input`, `q-select`) formu; `TC Kimlik No`, `Email`, `Telefon`, `Mahalle` → kademeli `Yol`, `Dış Kapı No`, `Konu`, `Açıklama`, `Belge / Fotoğraf` rehberi ve reCAPTCHA (kullanıcıda).
+  - İstanbul'da doğrudan WebView otomatik doldurma kapsamı **33 / 39 ilçeye** ulaştı.
+
+### 3.8 CİMER ve e-Devlet e-Belediye (`cimer`, `edevlet_ebelediye`) — **Eklendi (`feat/ulakbel-universal`)**
+- **`CimerPortalAdapter` (`cimer`):** `https://www.cimer.gov.tr/`, `authHostnames: giris.turkiye.gov.tr / www.turkiye.gov.tr` (yalnızca navigasyon, JS ve dosya yükleme kesinlikle kapalı). Kullanıcı e-Devlet girişini manuel tamamlar; başvuru ekranına gelindiğinde **1-dokunuş kopyala çipleri** (`Başvuru Metni`, `Kurum Adı`, `İBB`, `Adres`, `Plaka`) veya **"Metni Doldur"** (`assets/adapters/cimer_guided.js`) ile metin/tür hızlıca aktarılır.
+- **`EdevletEbelediyeAdapter` (`edevlet_ebelediye`):** İçişleri Bakanlığı e-Belediye Bilgi Sistemi — **`turkiye.gov.tr` üzerinde sıfır JS**, yalnızca manuel e-Devlet girişi + 1-dokunuş kopyala çipleri. Girişsiz formu olmayan kalan 6 İstanbul ilçesi ve tüm Türkiye için evrensel kapsama sağlar.
 - **Kimlik / Doğrulama:** `PortalAuthMode.edevletManual` — e-Devlet girişi kesinlikle kullanıcı tarafından yapılır.
 - **Önerilen Akış:**
   1. Kullanıcı uygulamada şikayet metnini (şablon + adres + geçmiş atıf) hazırlar.

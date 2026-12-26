@@ -5,6 +5,9 @@ import 'package:sikayet_uygulamasi/domain/models/complaint_template.dart';
 import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
 import 'package:sikayet_uygulamasi/portals/besiktas_adapter.dart';
 import 'package:sikayet_uygulamasi/portals/bridge360_adapter.dart';
+import 'package:sikayet_uygulamasi/portals/cimer_adapter.dart';
+import 'package:sikayet_uygulamasi/portals/edevlet_ebelediye_adapter.dart';
+import 'package:sikayet_uygulamasi/portals/esenler_adapter.dart';
 import 'package:sikayet_uygulamasi/portals/ihbar112_adapter.dart';
 import 'package:sikayet_uygulamasi/portals/istanbul_portals.dart';
 import 'package:sikayet_uygulamasi/portals/portal_adapter.dart';
@@ -150,6 +153,8 @@ void main() {
     expect(kIstanbulBridge360Adapters, hasLength(21));
     expect(kIstanbulUlakbelAdapters, hasLength(8));
     expect(kIstanbulUniversalAdapters, hasLength(3));
+    expect(kIstanbulCustomWebAdapters, hasLength(1));
+    expect(kNationalPortalAdapters, hasLength(2));
 
     final ids = registry.all.map((a) => a.id).toList();
     expect(ids.toSet().length, ids.length);
@@ -201,6 +206,7 @@ void main() {
       ),
       ['kadikoy_bel'],
     );
+    // National e-Devlet portals (cimer, edevlet_ebelediye) are appended as nationwide options.
     expect(
       registry
           .availablePortalsFor(
@@ -210,7 +216,7 @@ void main() {
           )
           .map((p) => p.id)
           .toList(),
-      ['kadikoy_bel', 'ibb_whatsapp'],
+      ['kadikoy_bel', 'ibb_whatsapp', 'cimer', 'edevlet_ebelediye'],
     );
 
     expect(
@@ -230,7 +236,7 @@ void main() {
           )
           .map((p) => p.id)
           .toList(),
-      ['ihbar_112', 'besiktas_bel', 'ibb_whatsapp'],
+      ['ihbar_112', 'besiktas_bel', 'ibb_whatsapp', 'cimer', 'edevlet_ebelediye'],
     );
 
     expect(
@@ -250,7 +256,7 @@ void main() {
           )
           .map((p) => p.id)
           .toList(),
-      ['bagcilar_whatsapp', 'ibb_whatsapp'],
+      ['bagcilar_whatsapp', 'ibb_whatsapp', 'cimer', 'edevlet_ebelediye'],
     );
 
     expect(
@@ -353,6 +359,7 @@ void main() {
       ),
       ['kagithane_bel'],
     );
+    // National e-Devlet portals (cimer, edevlet_ebelediye) are appended as nationwide options.
     expect(
       registry
           .availablePortalsFor(
@@ -362,7 +369,7 @@ void main() {
           )
           .map((p) => p.id)
           .toList(),
-      ['kagithane_bel', 'ibb_whatsapp'],
+      ['kagithane_bel', 'ibb_whatsapp', 'cimer', 'edevlet_ebelediye'],
     );
 
     expect(
@@ -382,7 +389,13 @@ void main() {
           )
           .map((p) => p.id)
           .toList(),
-      ['esenyurt_bel', 'esenyurt_whatsapp', 'ibb_whatsapp'],
+      [
+        'esenyurt_bel',
+        'esenyurt_whatsapp',
+        'ibb_whatsapp',
+        'cimer',
+        'edevlet_ebelediye',
+      ],
     );
 
     expect(
@@ -442,5 +455,97 @@ void main() {
     expect(payload['isWebForm'], isTrue);
     expect(payload['incidentAddress'], contains('CUMHURİYET Mahallesi'));
     expect(payload['incidentAddress'], contains('BARBAROS BULVARI'));
+  });
+
+  test('EsenlerPortalAdapter resolves default for ESENLER and formats payload', () {
+    final registry = PortalRegistry();
+    final esenler = registry.byId('esenler_bel') as EsenlerPortalAdapter;
+    const municipalOnlyTemplate = ComplaintTemplate(
+      id: 'broken_sidewalk',
+      title: 'Bozuk Kaldırım',
+      shortTitle: 'Kaldırım',
+      category: 'altyapi',
+      defaultPortals: ['besiktas_bel'],
+      besiktasContentType: 'ŞİKAYET',
+      requiresPlate: false,
+      keywords: ['kaldırım'],
+      bodyTemplate: 'Test',
+      optionalPromptHint: '',
+    );
+
+    expect(
+      registry.resolveDefaultPortalIds(
+        template: municipalOnlyTemplate,
+        city: 'İSTANBUL',
+        district: 'ESENLER',
+      ),
+      ['esenler_bel'],
+    );
+    final payload = esenler.buildFillPayload(
+      profile: sampleProfile,
+      draft: sampleDraft.copyWith(district: 'ESENLER', street: 'büyükdere cd'),
+      template: municipalOnlyTemplate,
+    );
+    expect(payload['phone'], '5321234567');
+    expect(payload['street'], 'BÜYÜKDERE CADDESİ');
+    expect(payload['subject'], 'Bozuk Kaldırım');
+    expect(payload['description'], 'Test şikayet açıklaması');
+  });
+
+  test('CimerPortalAdapter requires manual e-Devlet auth and builds copy snippets', () {
+    const cimer = CimerPortalAdapter();
+    expect(cimer.authMode, PortalAuthMode.edevletManual);
+    expect(cimer.autoRunAutofillOnLoad, isFalse);
+    expect(cimer.supportsAssistedJsFill, isTrue);
+
+    final snippets = cimer.buildCopySnippets(
+      profile: sampleProfile,
+      draft: sampleDraft.copyWith(
+        city: 'İSTANBUL',
+        district: 'ADALAR',
+        detectedPlates: const ['34 ABC 123'],
+      ),
+      template: sampleTemplate,
+    );
+    final labels = snippets.map((s) => s.label).toList();
+    expect(labels, containsAll(['Başvuru Metni', 'Kurum Adı', 'İBB', 'Adres', 'Plaka']));
+    expect(
+      snippets.firstWhere((s) => s.label == 'Kurum Adı').text,
+      'ADALAR BELEDİYE BAŞKANLIĞI',
+    );
+  });
+
+  test('EdevletEbelediyeAdapter injects zero JS and serves non-Istanbul fallback', () {
+    final registry = PortalRegistry();
+    const ebelediye = EdevletEbelediyeAdapter();
+    expect(ebelediye.supportsAssistedJsFill, isFalse);
+    expect(ebelediye.autofillScriptAsset, isEmpty);
+    expect(ebelediye.authMode, PortalAuthMode.edevletManual);
+
+    final snippets = ebelediye.buildCopySnippets(
+      profile: sampleProfile,
+      draft: sampleDraft.copyWith(city: 'İSTANBUL', district: 'SİLİVRİ'),
+      template: sampleTemplate,
+    );
+    expect(snippets.map((s) => s.label), containsAll(['Başvuru Metni', 'Belediye', 'Adres']));
+
+    const municipalOnlyTemplate = ComplaintTemplate(
+      id: 'broken_sidewalk',
+      title: 'Bozuk Kaldırım',
+      shortTitle: 'Kaldırım',
+      category: 'altyapi',
+      defaultPortals: ['besiktas_bel'],
+      besiktasContentType: 'ŞİKAYET',
+      requiresPlate: false,
+      keywords: ['kaldırım'],
+      bodyTemplate: 'Test',
+      optionalPromptHint: '',
+    );
+    final fallback = registry.resolveDefaultPortalIds(
+      template: municipalOnlyTemplate,
+      city: 'ANKARA',
+      district: 'ÇANKAYA',
+    );
+    expect(fallback, ['cimer']);
   });
 }

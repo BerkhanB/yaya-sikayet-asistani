@@ -225,6 +225,35 @@ void main() {
       );
     });
 
+    test('CIMER allows e-Devlet main-frame navigation but strictly blocks JS/file origin on e-Devlet', () {
+      final cimer = PortalRegistry().byId('cimer')!;
+      final edevletUri = Uri.parse('https://giris.turkiye.gov.tr/Giris/gir');
+      final cimerUri = Uri.parse('https://www.cimer.gov.tr/');
+
+      expect(
+        PortalSecurityGuard.isAllowedNavigation(
+          edevletUri,
+          cimer,
+          isMainFrame: true,
+        ),
+        isTrue,
+      );
+      expect(PortalSecurityGuard.isAllowedOrigin(edevletUri, cimer), isFalse);
+      expect(
+        PortalSecurityGuard.isAllowedUrlString(edevletUri.toString(), cimer),
+        isFalse,
+      );
+      expect(
+        PortalSecurityGuard.isAllowedNavigation(
+          cimerUri,
+          cimer,
+          isMainFrame: true,
+        ),
+        isTrue,
+      );
+      expect(PortalSecurityGuard.isAllowedOrigin(cimerUri, cimer), isTrue);
+    });
+
     test('blocks dangerous schemes and arbitrary redirects on all frames', () {
       for (final isMain in [true, false]) {
         expect(

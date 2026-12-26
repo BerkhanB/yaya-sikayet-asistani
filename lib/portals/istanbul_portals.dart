@@ -1,5 +1,8 @@
 import 'besiktas_adapter.dart';
 import 'bridge360_adapter.dart';
+import 'cimer_adapter.dart';
+import 'edevlet_ebelediye_adapter.dart';
+import 'esenler_adapter.dart';
 import 'portal_adapter.dart';
 import 'ulakbel_adapter.dart';
 import 'universal_ebelediye_adapter.dart';
@@ -451,4 +454,15 @@ const List<PortalAdapter> kIstanbulUniversalAdapters = [
       requiresSmsOtp: true,
     ),
   ),
+];
+
+/// Custom public Web SPA district portals (currently Esenler OMIS).
+const List<PortalAdapter> kIstanbulCustomWebAdapters = [
+  EsenlerPortalAdapter(),
+];
+
+/// Nationwide official portals requiring manual e-Devlet authentication.
+const List<PortalAdapter> kNationalPortalAdapters = [
+  CimerPortalAdapter(),
+  EdevletEbelediyeAdapter(),
 ];

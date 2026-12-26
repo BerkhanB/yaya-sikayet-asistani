@@ -107,6 +107,11 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   @override
   Widget build(BuildContext context) {
     final portal = _currentPortal;
+    final copySnippets = portal.buildCopySnippets(
+      profile: widget.controller.profile,
+      draft: widget.draft,
+      template: widget.template,
+    );
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -133,6 +138,34 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
               ),
             ),
             const SizedBox(height: 16),
+            if (copySnippets.isNotEmpty) ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: copySnippets
+                    .map(
+                      (snippet) => ActionChip(
+                        avatar: const Icon(Icons.copy, size: 16),
+                        label: Text(snippet.label),
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: snippet.text),
+                          );
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                '${snippet.label} panoya kopyalandı.',
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    )
+                    .toList(),
+              ),
+              const SizedBox(height: 12),
+            ],
             Text(
               'Hazırlanan Şikayet Metni',
               style: Theme.of(context).textTheme.titleMedium,

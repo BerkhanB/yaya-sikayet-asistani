@@ -1920,9 +1920,14 @@ class _ComposerScreenState extends State<ComposerScreen>
                   return FilterChip(
                     avatar: portal.isWhatsAppChannel
                         ? const Icon(Icons.chat_outlined, size: 16)
-                        : (hasSms
-                            ? const Icon(Icons.sms_outlined, size: 16)
-                            : null),
+                        : (portal.authMode == PortalAuthMode.edevletManual
+                            ? const Icon(
+                                Icons.account_balance_outlined,
+                                size: 16,
+                              )
+                            : (hasSms
+                                ? const Icon(Icons.sms_outlined, size: 16)
+                                : null)),
                     label: Text(portal.displayName),
                     selected: selected,
                     onSelected: (val) {

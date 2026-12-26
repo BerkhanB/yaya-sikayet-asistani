@@ -15,8 +15,10 @@ class PortalRegistry {
               ...kIstanbulBridge360Adapters,
               ...kIstanbulUlakbelAdapters,
               ...kIstanbulUniversalAdapters,
+              ...kIstanbulCustomWebAdapters,
               ...kIstanbulWhatsAppAdapters,
               Ihbar112PortalAdapter(),
+              ...kNationalPortalAdapters,
             ];
 
   List<PortalAdapter> get all => List.unmodifiable(_adapters);
@@ -75,6 +77,13 @@ class PortalRegistry {
     );
     result.addAll(metroMatches);
 
+    final nationalMatches = _adapters.where(
+      (a) =>
+          a.role == PortalRole.nationalPortal &&
+          a.coverage.matchesLocation(city: city, district: district),
+    );
+    result.addAll(nationalMatches);
+
     return result;
   }
 
@@ -115,6 +124,15 @@ class PortalRegistry {
         );
         if (metroMatches.isNotEmpty) {
           defaults.add(metroMatches.first.id);
+        } else {
+          final nationalMatches = _adapters.where(
+            (a) =>
+                a.role == PortalRole.nationalPortal &&
+                a.coverage.matchesLocation(city: city, district: district),
+          );
+          if (nationalMatches.isNotEmpty) {
+            defaults.add(nationalMatches.first.id);
+          }
         }
       }
     }

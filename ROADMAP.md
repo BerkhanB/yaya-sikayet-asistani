@@ -68,7 +68,8 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 ## Faz 4 — Çoklu Belediye, CİMER, Resmi Sistemler ve Topluluk Sürümü
 - [x] Konuma (İl/İlçe) göre otomatik ilgili belediye adaptörünü önerme (İstanbul 39 ilçe seçimi + rol tabanlı yönlendirme)
 - [x] Bridge 360 ortak adaptörü (`bridge360.js` v1/v2 + SMS OTP) ile 21 İstanbul ilçesi + WhatsApp alternatifi (`ibb_whatsapp` İBB 153 + 6 ilçe)
-- [x] ulakBELL (8 ilçe: Bahçelievler, Büyükçekmece, Esenyurt, Gaziosmanpaşa, Sultanbeyli, Sultangazi, Tuzla, Zeytinburnu) ve Universal e-Belediye (3 ilçe: Bayrampaşa, Kağıthane, Sancaktepe) ortak adaptörleri — toplam **32/39 İstanbul ilçesi** WebView otomatik doldurma
-- [ ] Kalan İstanbul belediyeleri: Esenler OMIS, İBB Web (`/yeni-basvuru` oturumlu inceleme) ve girişli/kısıtlı 6 ilçe (Adalar, Arnavutköy, Bağcılar, Beylikdüzü, Çekmeköy, Silivri) için e-Devlet/CİMER ortak adaptörü
+- [x] ulakBELL (8 ilçe: Bahçelievler, Büyükçekmece, Esenyurt, Gaziosmanpaşa, Sultanbeyli, Sultangazi, Tuzla, Zeytinburnu), Universal e-Belediye (3 ilçe: Bayrampaşa, Kağıthane, Sancaktepe) ve Esenler OMIS — toplam **33/39 İstanbul ilçesi** WebView otomatik doldurma
+- [x] **CİMER ve e-Devlet e-Belediye:** Manuel e-Devlet girişi (`authHostnames` sadece navigasyon), 1-dokunuş kopyala çipleri ve CİMER giriş sonrası `"Metni Doldur"` yardımcısı (kalan 6 İstanbul ilçesi + tüm Türkiye kapsandı)
+- [ ] İBB Web (`/yeni-basvuru` oturumlu alan incelemesi — şimdilik İBB WhatsApp 153 ve CİMER aktif)
 - [ ] **CİMER ve e-Devlet tabanlı resmi sistemler:** Güvenli manuel e-Devlet girişi sonrası yardımcı doldurma / rehberli kopyala-yapıştır adaptörü
 - [ ] Topluluk şablon paketleri ve mağaza dağıtım hazırlığı

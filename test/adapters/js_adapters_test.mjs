@@ -9,6 +9,8 @@ const besiktas = require("../../assets/adapters/bridge360.js");
 const ihbar112 = require("../../assets/adapters/ihbar_112.js");
 const universal = require("../../assets/adapters/universal_ebelediye.js");
 const ulakbel = require("../../assets/adapters/ulakbel.js");
+const esenler = require("../../assets/adapters/esenler_omis.js");
+const cimer = require("../../assets/adapters/cimer_guided.js");
 
 test("bridge360 v2 checks multiple kvkk checkboxes, fills form.address, and records smsOtp as manual", async () => {
   globalThis.Event = class Event { constructor(t) { this.type = t; } };
@@ -857,4 +859,131 @@ test("ulakbel WebForm fills GG.AA.YYYY birthDate, Olay Adresi, checks KVKK, and 
   assert.equal(byId["olay-adresi"].value, "Cumhuriyet Mahallesi, Barbaros Bulvarı, No: 12");
   assert.equal(kvkkCb.checked, true);
   assert.equal(gizleClicked, false);
+});
+
+test("esenler_omis fills Quasar fields and selects cascading Mahalle -> Yol", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeInput = (tag = "INPUT") => ({
+    tagName: tag,
+    value: "",
+    disabled: false,
+    focus() {},
+    click() {},
+    dispatchEvent() {},
+  });
+  let activeMenu = [];
+  const makeField = (label, input, onOpen) => ({
+    click() { if (onOpen) onOpen(); },
+    scrollIntoView() {},
+    querySelector(sel) {
+      if (sel === ".q-field__label") return { textContent: label };
+      if (sel === "input, textarea") return input;
+      return null;
+    },
+  });
+  const tcIn = makeInput();
+  const emailIn = makeInput();
+  const phoneIn = makeInput();
+  const mahIn = makeInput();
+  const yolIn = makeInput();
+  const doorIn = makeInput();
+  const subjIn = makeInput();
+  const descIn = makeInput("TEXTAREA");
+  let selectedMah = "";
+  let selectedYol = "";
+  const mahItems = [
+    { textContent: "MENDERES MAHALLESİ", click() { selectedMah = "MENDERES"; activeMenu = []; } },
+  ];
+  const yolItems = [
+    { textContent: "BÜYÜKDERE SOKAK", click() { selectedYol = "BÜYÜKDERE SOKAK"; activeMenu = []; } },
+    { textContent: "BÜYÜKDERE CADDESİ", click() { selectedYol = "BÜYÜKDERE CADDESİ"; activeMenu = []; } },
+  ];
+  const fields = [
+    makeField("TC Kimlik No", tcIn),
+    makeField("Email", emailIn),
+    makeField("Telefon", phoneIn),
+    makeField("Mahalle", mahIn, () => { activeMenu = mahItems; }),
+    makeField("Yol", yolIn, () => { activeMenu = yolItems; }),
+    makeField("Dış Kapı No", doorIn),
+    makeField("Konu", subjIn),
+    makeField("Açıklama", descIn),
+  ];
+  globalThis.document = {
+    querySelector(sel) {
+      if (sel.includes(".q-field")) return fields[0];
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === ".q-field") return fields;
+      if (sel === ".q-menu .q-item") return activeMenu;
+      return [];
+    },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+
+  const raw = await esenler.runAutofill({
+    portalName: "Esenler Belediyesi",
+    identityNumber: "10000000146",
+    email: "deniz@example.com",
+    phone: "5321234567",
+    neighborhood: "Menderes Mah.",
+    street: "büyükdere cd",
+    doorNo: "7",
+    subject: "Bozuk Kaldırım",
+    description: "Kaldırım onarım talebidir.",
+    photoCount: 0,
+  });
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.ok, true);
+  assert.equal(tcIn.value, "10000000146");
+  assert.equal(selectedMah, "MENDERES");
+  assert.equal(selectedYol, "BÜYÜKDERE CADDESİ");
+  assert.equal(subjIn.value, "Bozuk Kaldırım");
+  assert.equal(descIn.value, "Kaldırım onarım talebidir.");
+});
+
+test("cimer_guided refuses to touch login/identity screen and fills post-login textarea", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const tcInput = { tagName: "INPUT", value: "", focus() {}, dispatchEvent() {} };
+  globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/Hesap/EDevletGiris" };
+  globalThis.document = {
+    querySelector(sel) {
+      if (sel.includes("Vatandas.TcKimlikNo")) return tcInput;
+      return null;
+    },
+    querySelectorAll() { return []; },
+  };
+
+  const loginRes = JSON.parse(await cimer.runAutofill({ description: "CİMER test metni." }));
+  assert.equal(loginRes.ok, true);
+  assert.equal(loginRes.fields[0].key, "auth");
+  assert.equal(tcInput.value, "");
+
+  // Post-login application screen
+  let radioClicked = false;
+  const radio = { click() { radioClicked = true; } };
+  const descEl = { tagName: "TEXTAREA", value: "", focus() {}, dispatchEvent() {}, scrollIntoView() {} };
+  globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/Basvuru" };
+  globalThis.document = {
+    getElementById(id) { return id === "tur_sikayet" ? radio : null; },
+    querySelector(sel) {
+      if (sel.includes("BasvuruMetni")) return descEl;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "label") return [{ textContent: "Şikayet", getAttribute: () => "tur_sikayet" }];
+      return [];
+    },
+  };
+
+  const appRes = JSON.parse(
+    await cimer.runAutofill({
+      contentType: "ŞİKAYET",
+      description: "Yaya geçidi ve kaldırım işgali hakkında resmi şikayet.",
+      photoCount: 0,
+    })
+  );
+  assert.equal(appRes.ok, true);
+  assert.equal(radioClicked, true);
+  assert.equal(descEl.value, "Yaya geçidi ve kaldırım işgali hakkında resmi şikayet.");
 });

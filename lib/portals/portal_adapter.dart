@@ -25,6 +25,13 @@ enum PortalVerificationMode {
 
 enum PortalFillCapability { webViewAutofill, guidedCopyPaste, whatsappHandoff }
 
+class PortalCopySnippet {
+  final String label;
+  final String text;
+
+  const PortalCopySnippet({required this.label, required this.text});
+}
+
 class PortalCoverage {
   /// null = national coverage (e.g. 112 İhbar Web, CİMER)
   final String? city;
@@ -80,6 +87,20 @@ abstract class PortalAdapter {
 
   /// Asset path of the JS autofill script exposing `window.__sikayetAutofill(payload)`.
   String get autofillScriptAsset;
+
+  bool get supportsAssistedJsFill =>
+      autofillScriptAsset.trim().isNotEmpty && !isWhatsAppChannel;
+
+  bool get autoRunAutofillOnLoad =>
+      supportsAssistedJsFill && authMode == PortalAuthMode.none;
+
+  /// Optional 1-tap clipboard snippets for manual-auth / guided copy-paste portals.
+  List<PortalCopySnippet> buildCopySnippets({
+    required UserProfile profile,
+    required ComplaintDraft draft,
+    required ComplaintTemplate template,
+  }) =>
+      const [];
 
   /// Portal-enforced final description length limits.
   int get minDescriptionLength;
