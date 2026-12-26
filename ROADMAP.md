@@ -2,15 +2,14 @@
 
 ## Şu An (Aktif Durum)
 - **Aktif Faz:** Faz 1.5 (Güvenilirlik, Güvenlik & Saha Doğrulaması)
-- **Son Otomatik Doğrulama:** 2026-12-27, commit `190709f` — analiz temiz, 84 Flutter + 14 JS testi geçti. Güncel sonuç için `scripts/verify.ps1` çalıştır; test sayılarını başka belgeye kopyalama.
-- **Gerçek Cihaz Doğrulaması:** Beşiktaş kullanıcının telefonunda denendi. 112 ve diğer portallar için kayıtlı deneme yok (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
-- **Bilinen Hatalar:** `docs/ACIK_SORUNLAR.md` — P0 maddeleri kapanmadan gerçek başvuru yapılmamalı.
-- **Açık Dallar:** `fix/hardening-round2` ve `feat/ulakbel-universal` (`lib/features/submission/portal_webview_mobile.dart` dosyasında çakışıyor).
+- **Son Otomatik Doğrulama:** 2026-12-27, commit `259482a` — analiz temiz, 97 Flutter + 19 JS testi geçti. Güncel sonuç için `scripts/verify.ps1` çalıştır; test sayılarını başka belgeye kopyalama.
+- **Gerçek Cihaz Doğrulaması:** Beşiktaş kullanıcının telefonunda denendi (K3). 112 ve yeni eklenen portallar (ulakBELL, Universal, Esenler, CİMER, e-Devlet e-Belediye) için kayıtlı cihaz denemesi yok (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
+- **Bilinen Hatalar:** `docs/ACIK_SORUNLAR.md` — S-02 kapatıldı; kalan P0 maddeleri (`S-01`, `S-03`–`S-08`) kapanmadan gerçek başvuru yapılmamalı.
+- **Açık Dallar:** Yok — `fix/hardening-round2`, `docs/surec-duzeltme` ve `feat/ulakbel-universal` `main` dalına birleştirildi.
 - **Sıradaki Adımlar:**
-  1. `fix/hardening-round2` ve belge düzeltmelerini `main`'e al (kullanıcı onayıyla).
-  2. P0, ardından P1 hatalarını testleriyle düzelt.
-  3. `feat/ulakbel-universal` dalını güncel `main` ile birleştir; aynı hataları yeni adaptörlerde de kapat.
-  4. 112'yi ve yeni portalları gerçek Android cihazda dene (sahte başvuru göndermeden).
+  1. Kalan P0 (`S-01`, `S-03`–`S-08`), ardından P1 hatalarını yeni `fix/` dalında testleriyle düzelt.
+  2. 112'yi ve yeni portalları gerçek Android cihazda dene (sahte başvuru göndermeden).
+  3. Kullanıcı onayıyla `main` dalını `origin`'e push et ve birleşmiş worktree'yi temizle.
 - **Paralel:** Yeni portal ekleme hata düzeltmeleriyle birlikte sürer.
 
 ---
