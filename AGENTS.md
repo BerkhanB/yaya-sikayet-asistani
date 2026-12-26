@@ -65,3 +65,17 @@ Tüm özellikler aşağıdaki modüler arayüzler üzerinden geliştirilir; UI w
 4. Uzun log veya diff yapıştırma; kısa özet + dosya linki ver.
 5. Yeni bir karar alındığında aynı turda `docs/DECISIONS.md`'ye 1 satır ekle; faz/görev bittiğinde `ROADMAP.md` kutucuğunu ve "Şu An" bloğunu güncelle.
 6. Kod değişikliğinden sonra `flutter analyze` ve `flutter test` çalıştır; doküman/skill değiştiyse `scripts/check_agent_kit.ps1` ile doğrula. GitHub push ve yayın adımlarını kullanıcı onayı olmadan yapma.
+
+## 5. Git, Branch ve Çoklu Ajan Çalışma Kuralı
+
+- **Repo Kapsamı:** GitHub reposu (`BerkhanB/yaya-sikayet-asistani`) yalnızca `sikayet_uygulamasi/` klasörünü içerir. Kişisel veri (`personal_info*.json`), anahtar dosyaları (`*.jks`, `*.keystore`, `key.properties`) ve `build/` çıktıları asla stage edilmez.
+- **Branch Kuralı:** Yeni özellik, portal adaptörü veya hata düzeltmesi doğrudan `main` üzerinde değil, kısa ömürlü bir dalda yapılır (`feat/<konu>`, `fix/<konu>`, `docs/<konu>`).
+- **Paralel Ajanlarda `git worktree`:** Aynı anda birden fazla ajan çalışacaksa aynı çalışma klasöründe dosya ezilmesini önlemek için her ek ajan ayrı worktree'de çalışır:
+  ```powershell
+  git worktree add ../yaya-wt-<konu> -b feat/<konu>
+  ```
+  İş bitip testler geçince `main`'e merge edilir ve worktree silinir (`git worktree remove ../yaya-wt-<konu>`).
+- **Commit / Push / Merge Kapısı:**
+  1. Commit öncesi `flutter analyze`, `flutter test`, JS adaptörü değiştiyse `node --test test/adapters/js_adapters_test.mjs`, belge/skill değiştiyse `scripts/check_agent_kit.ps1` çalıştırılır.
+  2. Başlamadan önce `git status` ve `git pull --ff-only` (veya `git fetch`) ile güncel `main` kontrol edilir; başka ajanın commit edilmemiş değişikliği sessizce ezilmez.
+  3. `git push`, `main`'e merge ve repo görünürlüğü değişikliği (private → public) **yalnızca kullanıcı onayıyla** yapılır; `--force` push ve `git reset --hard` kullanılmaz.
