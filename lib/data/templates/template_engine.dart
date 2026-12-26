@@ -1,0 +1,182 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+
+import '../../domain/models/complaint_draft.dart';
+import '../../domain/models/complaint_record.dart';
+import '../../domain/models/complaint_template.dart';
+import '../history/history_matcher.dart';
+
+/// Deterministic Turkish pedestrian complaint template loader & renderer.
+class TemplateEngine {
+  static const String templatesAssetPath =
+      'assets/templates/pedestrian_templates.json';
+  static const String besiktasGeoAssetPath =
+      'assets/geo/besiktas_districts.json';
+
+  Future<List<ComplaintTemplate>> loadTemplates() async {
+    final raw = await rootBundle.loadString(templatesAssetPath);
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    return decoded
+        .map((e) => ComplaintTemplate.fromJson(e as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  Future<List<String>> loadBesiktasNeighborhoods() async {
+    final raw = await rootBundle.loadString(besiktasGeoAssetPath);
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    return List<String>.from(decoded['neighborhoods'] as List<dynamic>);
+  }
+
+  /// Renders a clean, formal Turkish description with zero leftover placeholders.
+  /// When [portalId] matches an entry in [ComplaintTemplate.portalBodyTemplates]
+  /// (e.g. `ihbar_112`), renders that portal's dedicated concise template.
+  String render({
+    required ComplaintTemplate template,
+    required ComplaintDraft draft,
+    List<ComplaintRecord> referencedRecords = const [],
+    String? portalId,
+  }) {
+    final konumParts = <String>[];
+    if (draft.district.trim().isNotEmpty && draft.city.trim().isNotEmpty) {
+      konumParts.add('${draft.city.trim()} / ${draft.district.trim()}');
+    } else if (draft.district.trim().isNotEmpty) {
+      konumParts.add(draft.district.trim());
+    }
+    if (draft.neighborhood.trim().isNotEmpty) {
+      konumParts.add('${draft.neighborhood.trim()} Mahallesi');
+    }
+    if (draft.street.trim().isNotEmpty) {
+      konumParts.add(draft.street.trim());
+    }
+    if (draft.doorNo.trim().isNotEmpty) {
+      konumParts.add('No: ${draft.doorNo.trim()}');
+    }
+    if (draft.extraAddress.trim().isNotEmpty) {
+      konumParts.add(draft.extraAddress.trim());
+    }
+    final hasCoords = draft.latitude != null && draft.longitude != null;
+    final koordinat = hasCoords
+        ? '${draft.latitude!.toStringAsFixed(5)}, ${draft.longitude!.toStringAsFixed(5)}'
+        : '';
+
+    String konumSatiri;
+    if (konumParts.isEmpty) {
+      konumSatiri = (hasCoords && draft.includeCoordinatesInText)
+          ? 'GPS: $koordinat'
+          : 'Belirtilen konum';
+    } else {
+      konumSatiri = konumParts.join(', ');
+      if (hasCoords && draft.includeCoordinatesInText) {
+        konumSatiri = '$konumSatiri (GPS: $koordinat)';
+      }
+    }
+
+    final dt = draft.observedAt;
+    final tarihSaat =
+        '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')}.${dt.year} '
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+
+    final cleanPlates = draft.detectedPlates
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    final cleanVehicle = draft.vehicleDescription.trim();
+
+    final String plakalarSatiri;
+    if (cleanPlates.isNotEmpty && cleanVehicle.isNotEmpty) {
+      plakalarSatiri =
+          'Tespit Edilen Araç/Plaka: ${cleanPlates.join(', ')} ($cleanVehicle)\n\n';
+    } else if (cleanPlates.isNotEmpty) {
+      plakalarSatiri = 'Tespit Edilen Plaka(lar): ${cleanPlates.join(', ')}\n\n';
+    } else if (cleanVehicle.isNotEmpty) {
+      plakalarSatiri = 'Araç Bilgisi: $cleanVehicle\n\n';
+    } else {
+      plakalarSatiri = '';
+    }
+
+    final String aracIfadesi;
+    if (cleanPlates.isNotEmpty && cleanVehicle.isNotEmpty) {
+      aracIfadesi = '${cleanPlates.join(', ')} plakalı $cleanVehicle araç';
+    } else if (cleanPlates.isNotEmpty) {
+      aracIfadesi = '${cleanPlates.join(', ')} plakalı araç';
+    } else if (cleanVehicle.isNotEmpty) {
+      aracIfadesi = '$cleanVehicle araç';
+    } else {
+      aracIfadesi = 'bir araç';
+    }
+
+    final resolvedSub = template.resolveSubOption(draft.selectedSubOptionId);
+    final altSecenek = resolvedSub == null
+        ? ''
+        : (portalId == 'ihbar_112' && resolvedSub.shortText.isNotEmpty
+            ? resolvedSub.shortText
+            : resolvedSub.text);
+
+    final cleanNote = draft.userNote.trim();
+    final kullaniciNotuSatiri =
+        cleanNote.isEmpty ? '' : 'Ek Açıklama: $cleanNote\n\n';
+    final kullaniciNotuInline = cleanNote.isEmpty
+        ? ''
+        : (cleanNote.endsWith('.') ||
+                cleanNote.endsWith('!') ||
+                cleanNote.endsWith('?')
+            ? '$cleanNote '
+            : '$cleanNote. ');
+
+    final citation = CitationFormatter.formatPriorCitations(referencedRecords);
+    final oncekiSatiri = citation.isEmpty ? '' : '$citation\n\n';
+
+    final rawTemplate = template.templateForPortal(portalId);
+
+    var text = rawTemplate
+        .replaceAll('{konum_satiri}', konumSatiri)
+        .replaceAll('{il}', draft.city.trim())
+        .replaceAll('{ilce}', draft.district.trim())
+        .replaceAll('{mahalle}', draft.neighborhood.trim())
+        .replaceAll('{sokak}', draft.street.trim())
+        .replaceAll('{adres_detay}', draft.extraAddress.trim())
+        .replaceAll('{koordinat}', koordinat)
+        .replaceAll('{tarih_saat}', tarihSaat)
+        .replaceAll('{plakalar}', cleanPlates.join(', '))
+        .replaceAll('{plakalar_satiri}', plakalarSatiri)
+        .replaceAll('{arac_bilgisi}', cleanVehicle)
+        .replaceAll('{arac_ifadesi}', aracIfadesi)
+        .replaceAll('{alt_secenek}', altSecenek)
+        .replaceAll('{kullanici_notu}', cleanNote)
+        .replaceAll('{kullanici_notu_satiri}', kullaniciNotuSatiri)
+        .replaceAll('{kullanici_notu_inline}', kullaniciNotuInline)
+        .replaceAll('{onceki_sikayetler}', citation)
+        .replaceAll('{onceki_sikayetler_satiri}', oncekiSatiri);
+
+    // Strip any unrecognised placeholders defensively and collapse extra blank lines.
+    text = text.replaceAll(RegExp(r'\{[a-zA-Z0-9_]+\}'), '');
+    text = text.replaceAll(RegExp(r'[ \t]{2,}'), ' ');
+    text = text.replaceAll(RegExp(r'\n{3,}'), '\n\n');
+    return text.trim();
+  }
+
+  /// Renders both the primary municipal text and any portal-specific overrides.
+  Map<String, String> renderAllPortals({
+    required ComplaintTemplate template,
+    required ComplaintDraft draft,
+    List<ComplaintRecord> referencedRecords = const [],
+  }) {
+    final result = <String, String>{
+      'besiktas_bel': render(
+        template: template,
+        draft: draft,
+        referencedRecords: referencedRecords,
+      ),
+    };
+    for (final portalId in template.portalBodyTemplates.keys) {
+      result[portalId] = render(
+        template: template,
+        draft: draft,
+        referencedRecords: referencedRecords,
+        portalId: portalId,
+      );
+    }
+    return result;
+  }
+}

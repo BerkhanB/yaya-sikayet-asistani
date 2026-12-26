@@ -1,0 +1,359 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sikayet_uygulamasi/app/app_controller.dart';
+import 'package:sikayet_uygulamasi/core/platform/file_bytes_factory.dart';
+import 'package:sikayet_uygulamasi/data/geo/geocoding_service_impl.dart';
+import 'package:sikayet_uygulamasi/data/storage/secure_kv_store.dart';
+import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
+import 'package:sikayet_uygulamasi/domain/models/complaint_record.dart';
+import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
+import 'package:sikayet_uygulamasi/domain/services/service_interfaces.dart';
+import 'package:sikayet_uygulamasi/features/composer/composer_screen.dart';
+import 'package:sikayet_uygulamasi/main.dart';
+
+/// Secure store wrapper that lets tests pause a write in-flight to reproduce
+/// autosave vs. clearSavedDraft race conditions.
+class _DelayedWriteSecureStore extends InMemorySecureKvStore {
+  Completer<void>? writeGate;
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (writeGate != null && !writeGate!.isCompleted) {
+      await writeGate!.future;
+    }
+    await super.write(key, value);
+  }
+}
+
+class _ControllableGeocodingService implements GeocodingService {
+  Completer<ResolvedAddress?>? gpsCompleter;
+  ExifPhotoInfo nextExif = const ExifPhotoInfo();
+  int readPhotoExifCalls = 0;
+  int resolveCurrentLocationCalls = 0;
+
+  @override
+  Future<ExifPhotoInfo> readPhotoExif(Uint8List imageBytes) async {
+    readPhotoExifCalls++;
+    return nextExif;
+  }
+
+  @override
+  Future<ResolvedAddress?> resolveCurrentLocation(
+    List<String> officialNeighborhoods, {
+    bool allowExternalService = false,
+  }) async {
+    resolveCurrentLocationCalls++;
+    if (gpsCompleter != null) return gpsCompleter!.future;
+    return null;
+  }
+
+  @override
+  Future<ResolvedAddress?> reverseGeocode(
+    double latitude,
+    double longitude,
+    List<String> officialNeighborhoods, {
+    LocationSource source = LocationSource.gps,
+    DateTime? takenAt,
+    bool allowExternalService = false,
+  }) async {
+    return ResolvedAddress(
+      latitude: latitude,
+      longitude: longitude,
+      source: source,
+      takenAt: takenAt,
+    );
+  }
+}
+
+void main() {
+  test('UserProfile defaults allowExternalGeocoding to false', () {
+    const fresh = UserProfile();
+    expect(fresh.allowExternalGeocoding, isFalse);
+
+    final fromEmptyJson = UserProfile.fromJson(const {});
+    expect(fromEmptyJson.allowExternalGeocoding, isFalse);
+  });
+
+  test('FreeGeocodingService makes zero HTTP calls when external geocoding is off',
+      () async {
+    var httpCalled = false;
+    final mockHttp = MockClient((request) async {
+      httpCalled = true;
+      return http.Response('{}', 200);
+    });
+    final service = FreeGeocodingService(httpClient: mockHttp);
+
+    final addr = await service.reverseGeocode(
+      41.042,
+      29.006,
+      const ['ABBASAĞA'],
+    );
+    expect(httpCalled, isFalse);
+    expect(addr, isNotNull);
+    expect(addr!.latitude, 41.042);
+    expect(addr.neighborhood, isEmpty);
+  });
+
+  test(
+      'P0: Deleting a draft prevents an older in-flight autosave from resurrecting it',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = _DelayedWriteSecureStore();
+    final controller = AppController(secureStore: store);
+    await controller.initialize();
+
+    final draft = ComplaintDraft(
+      templateId: 'sidewalk_parking_vehicle',
+      neighborhood: 'NİSBETİYE',
+      street: 'Büyükdere Cd',
+      userNote: 'Silinmesi gereken taslak',
+    );
+
+    // Pause the master-key write during autosave, then clear while in flight!
+    store.writeGate = Completer<void>();
+    final pendingAutosave = controller.autosaveDraft(draft);
+
+    // Clear draft before the older autosave completes.
+    final clearFuture = controller.clearSavedDraft();
+    store.writeGate!.complete();
+
+    await Future.wait([pendingAutosave, clearFuture]);
+
+    // Draft MUST stay cleared!
+    final recovered = await controller.draftRepo.loadIfFresh();
+    expect(recovered, isNull);
+  });
+
+  test(
+      'Per-portal submittedDescription is stored separately under one Incident',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = AppController(secureStore: InMemorySecureKvStore());
+    await controller.initialize();
+
+    final tpl = controller.templateById('sidewalk_parking_vehicle')!;
+    final draft = ComplaintDraft(
+      templateId: tpl.id,
+      neighborhood: 'NİSBETİYE',
+      street: 'BÜYÜKDERE CADDESİ',
+      renderedDescription: 'Belediye için ayrıntılı yönetmelik metni.',
+      portalDescriptions: const {
+        'besiktas_bel': 'Belediye için ayrıntılı yönetmelik metni.',
+        'ihbar_112':
+            'Beşiktaş Nisbetiye Büyükdere Caddesi kaldırımında 34 ABC 123 plakalı araç yaya geçişini tamamen kapatmaktadır.',
+      },
+    );
+
+    await controller.recordIncidentSubmission(
+      incidentId: 'inc_split_1',
+      draft: draft,
+      template: tpl,
+      portalId: 'ihbar_112',
+      trackingNumber: '112-01',
+    );
+    await controller.recordIncidentSubmission(
+      incidentId: 'inc_split_1',
+      draft: draft,
+      template: tpl,
+      portalId: 'besiktas_bel',
+      trackingNumber: 'BEL-01',
+    );
+
+    expect(controller.history, hasLength(1));
+    final incident = controller.history.first;
+    expect(
+      incident.submissionFor('ihbar_112')?.submittedDescription,
+      contains('34 ABC 123'),
+    );
+    expect(
+      incident.submissionFor('besiktas_bel')?.submittedDescription,
+      'Belediye için ayrıntılı yönetmelik metni.',
+    );
+  });
+
+  testWidgets(
+      'P1: Stale async GPS callback after clearing draft does NOT mutate new draft',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final geo = _ControllableGeocodingService();
+    final controller = AppController(
+      secureStore: InMemorySecureKvStore(),
+      geocodingService: geo,
+    );
+    await tester.runAsync(() => controller.initialize());
+
+    await tester.pumpWidget(SikayetUygulamasiApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    // Start slow GPS lookup
+    geo.gpsCompleter = Completer<ResolvedAddress?>();
+    final gpsButton = find.text('GPS Bul');
+    await tester.ensureVisible(gpsButton);
+    await tester.pumpAndSettle();
+    await tester.tap(gpsButton);
+    await tester.pump();
+
+    // Before GPS returns, user taps "Temizle" to start a brand-new draft!
+    final clearBtn = find.text('Temizle');
+    await tester.ensureVisible(clearBtn);
+    await tester.pump();
+    await tester.tap(clearBtn);
+    await tester.pumpAndSettle();
+
+    // Now the stale GPS response arrives from the old draft
+    geo.gpsCompleter!.complete(
+      const ResolvedAddress(
+        latitude: 41.045,
+        longitude: 29.005,
+        neighborhood: 'ABBASAĞA',
+        street: 'STALE CADDESİ',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Stale street MUST NOT appear in the fresh draft!
+    expect(find.text('STALE CADDESİ'), findsNothing);
+  });
+
+  testWidgets(
+      'Storage decryption warning banner is surfaced when encrypted storage fails',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({
+      'sikayet_complaint_history_enc_v2': 'v1:corrupted:ciphertext:blob',
+    });
+    final store = InMemorySecureKvStore();
+    final controller = AppController(secureStore: store);
+    await tester.runAsync(() => controller.initialize());
+
+    expect(controller.storageWarning, isNotNull);
+
+    await tester.pumpWidget(SikayetUygulamasiApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Şifreli Depolama Uyarısı'), findsOneWidget);
+  });
+
+  testWidgets(
+      'P1: Reusing a prior complaint does NOT carry over stale photos into new draft',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = AppController(secureStore: InMemorySecureKvStore());
+    await tester.runAsync(() => controller.initialize());
+
+    final oldRec = ComplaintRecord(
+      id: 'inc_old_photo',
+      createdAt: DateTime(2026, 12, 20, 9, 0),
+      templateId: 'sidewalk_parking_vehicle',
+      templateTitle: 'Kaldırım İşgali (Hatalı Park)',
+      category: 'yaya_guvenligi',
+      neighborhood: 'NİSBETİYE',
+      street: 'BÜYÜKDERE CADDESİ',
+      description: 'Eski şikayet açıklaması',
+      photoPaths: const ['/tmp/old_day_photo.jpg'],
+      submissions: [
+        PortalSubmission(
+          portalId: 'ihbar_112',
+          submittedAt: DateTime(2026, 12, 20, 9, 5),
+          submittedDescription: 'Eski 112 metni',
+        ),
+      ],
+    );
+    await tester.runAsync(() => controller.historyRepo.add(oldRec));
+    await tester.runAsync(() => controller.initialize());
+
+    await tester.pumpWidget(SikayetUygulamasiApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    // Switch to Geçmiş tab and tap "Yeniden Kullan"
+    await tester.tap(find.text('Geçmiş'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Yeniden Kullan'));
+    await tester.pumpAndSettle();
+
+    // Street from old record loaded, but old photo prompt tells user to attach fresh photo
+    expect(
+      find.textContaining('Yeni olay için güncel fotoğraf eklemeyi unutmayın'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'P1: Photo older than 6h without EXIF GPS does NOT overwrite location with live GPS',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final tmpDir = Directory.systemTemp.createTempSync('sikayet_old_photo_');
+    final tmpFile = File('${tmpDir.path}${Platform.pathSeparator}old.png');
+    // Valid 1x1 transparent PNG so Image.memory & decodeImageFromList succeed
+    tmpFile.writeAsBytesSync(const <int>[
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+      0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+      0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
+      0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+      0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+      0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+      0x42, 0x60, 0x82,
+    ]);
+    addTearDown(() {
+      try {
+        if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+
+    final geo = _ControllableGeocodingService()
+      ..nextExif = ExifPhotoInfo(
+        takenAt: DateTime.now().subtract(const Duration(hours: 12)),
+      );
+    final controller = AppController(
+      secureStore: InMemorySecureKvStore(),
+      geocodingService: geo,
+    );
+    await tester.runAsync(() => controller.initialize());
+    final preRead = await tester.runAsync(() => readLocalFileBytes(tmpFile.path));
+    expect(preRead, isNotNull);
+
+    var consumed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ComposerScreen(
+            controller: controller,
+            incomingPhotoPaths: [tmpFile.path],
+            onIncomingConsumed: () => consumed = true,
+            onReuseConsumed: () {},
+          ),
+        ),
+      ),
+    );
+    // Flush sequential real-I/O steps (file.exists() -> file.readAsBytes())
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(consumed, isTrue);
+    expect(geo.readPhotoExifCalls, 1);
+    expect(geo.resolveCurrentLocationCalls, 0);
+    expect(
+      find.textContaining('Fotoğraf 6 saatten eski ve EXIF konumu yok'),
+      findsAtLeastNWidgets(1),
+    );
+    // Drain autosave timer cleanly before test teardown.
+    await tester.pump(const Duration(seconds: 1));
+  });
+}

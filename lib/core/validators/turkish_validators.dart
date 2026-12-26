@@ -1,0 +1,148 @@
+/// Pure Turkish validation, normalization, and license plate extraction helpers.
+class TurkishValidators {
+  static const List<String> turkishMonths = [
+    'Ocak',
+    'Şubat',
+    'Mart',
+    'Nisan',
+    'Mayıs',
+    'Haziran',
+    'Temmuz',
+    'Ağustos',
+    'Eylül',
+    'Ekim',
+    'Kasım',
+    'Aralık',
+  ];
+
+  /// Validates an 11-digit Turkish Republic Identity Number (T.C. Kimlik No).
+  static bool isValidTcKimlik(String? tc) {
+    if (tc == null) return false;
+    final clean = tc.trim();
+    if (clean.length != 11 || !RegExp(r'^\d{11}$').hasMatch(clean)) {
+      return false;
+    }
+    if (clean[0] == '0') return false;
+
+    final digits = clean.split('').map(int.parse).toList(growable: false);
+    final sumOdd = digits[0] + digits[2] + digits[4] + digits[6] + digits[8];
+    final sumEven = digits[1] + digits[3] + digits[5] + digits[7];
+
+    var check10 = ((sumOdd * 7) - sumEven) % 10;
+    if (check10 < 0) check10 += 10;
+    if (digits[9] != check10) return false;
+
+    var sumFirst10 = 0;
+    for (var i = 0; i < 10; i++) {
+      sumFirst10 += digits[i];
+    }
+    return digits[10] == (sumFirst10 % 10);
+  }
+
+  /// Normalizes a Turkish mobile phone number to 10 digits (`5XXXXXXXXX`).
+  /// Returns null if invalid.
+  static String? normalizeTurkishPhone(String? raw) {
+    if (raw == null) return null;
+    var clean = raw.replaceAll(RegExp(r'\D'), '');
+    if (clean.startsWith('0090')) {
+      clean = clean.substring(4);
+    } else if (clean.startsWith('90') && clean.length == 12) {
+      clean = clean.substring(2);
+    } else if (clean.startsWith('0') && clean.length == 11) {
+      clean = clean.substring(1);
+    }
+    if (clean.length == 10 && clean.startsWith('5')) {
+      return clean;
+    }
+    return null;
+  }
+
+  /// Uppercase conversion respecting Turkish i/İ and ı/I rules.
+  static String toTurkishUpper(String input) {
+    return input
+        .replaceAll('i', 'İ')
+        .replaceAll('ı', 'I')
+        .replaceAll('ş', 'Ş')
+        .replaceAll('ğ', 'Ğ')
+        .replaceAll('ü', 'Ü')
+        .replaceAll('ö', 'Ö')
+        .replaceAll('ç', 'Ç')
+        .toUpperCase();
+  }
+
+  /// Lowercase conversion respecting Turkish İ/i and I/ı rules.
+  static String toTurkishLower(String input) {
+    return input
+        .replaceAll('İ', 'i')
+        .replaceAll('I', 'ı')
+        .replaceAll('Ş', 'ş')
+        .replaceAll('Ğ', 'ğ')
+        .replaceAll('Ü', 'ü')
+        .replaceAll('Ö', 'ö')
+        .replaceAll('Ç', 'ç')
+        .toLowerCase();
+  }
+
+  /// Folds Turkish diacritics to uppercase ASCII for fuzzy search & matching.
+  static String foldToAsciiUpper(String input) {
+    return toTurkishUpper(input)
+        .replaceAll('İ', 'I')
+        .replaceAll('Ş', 'S')
+        .replaceAll('Ğ', 'G')
+        .replaceAll('Ü', 'U')
+        .replaceAll('Ö', 'O')
+        .replaceAll('Ç', 'C')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  static final RegExp _plateRegex = RegExp(
+    r'\b(0[1-9]|[1-7][0-9]|8[01])[\s\-]*([A-Z]{1,3})[\s\-]*(\d{2,4})\b',
+  );
+
+  /// Canonical compact plate form (`34ABC1234`) for deduplication and matching.
+  static String canonicalPlate(String plate) {
+    return foldToAsciiUpper(plate).replaceAll(RegExp(r'[^A-Z0-9]'), '');
+  }
+
+  /// Formats a valid Turkish plate as `34 ABC 1234`, or returns null if invalid.
+  static String? formatTurkishPlate(String raw) {
+    final folded = foldToAsciiUpper(raw).replaceAll(RegExp(r'[^A-Z0-9\s\-]'), ' ');
+    final m = _plateRegex.firstMatch(folded);
+    if (m == null) return null;
+    final city = m.group(1)!;
+    final letters = m.group(2)!;
+    final numbers = m.group(3)!;
+    // Standard Turkish plate letter-digit length rules:
+    // 1 letter -> 4 digits; 2 letters -> 3 or 4 digits; 3 letters -> 2 or 3 digits (sometimes 4 in special series)
+    if (letters.length == 1 && numbers.length < 4) return null;
+    if (letters.length == 2 && numbers.length < 3) return null;
+    if (letters.length == 3 && (numbers.length < 2 || numbers.length > 3)) {
+      return null;
+    }
+    return '$city $letters $numbers';
+  }
+
+  /// Extracts unique, formatted Turkish license plates from raw OCR or free text.
+  static List<String> extractTurkishPlates(String rawText) {
+    if (rawText.trim().isEmpty) return const [];
+    final folded = foldToAsciiUpper(rawText)
+        .replaceAll(RegExp(r'[^A-Z0-9\s\-\n]'), ' ');
+
+    final seen = <String>{};
+    final results = <String>[];
+
+    // Check full text + line-by-line (also joining accidental single spaces)
+    for (final m in _plateRegex.allMatches(folded)) {
+      final candidate = '${m.group(1)} ${m.group(2)} ${m.group(3)}';
+      final formatted = formatTurkishPlate(candidate);
+      if (formatted != null) {
+        final key = canonicalPlate(formatted);
+        if (seen.add(key)) {
+          results.add(formatted);
+        }
+      }
+    }
+    return results;
+  }
+}

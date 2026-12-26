@@ -1,0 +1,29 @@
+{
+  "city": "İSTANBUL",
+  "district": "BEŞİKTAŞ",
+  "neighborhoods": [
+    "ABBASAĞA",
+    "AKAT",
+    "ARNAVUTKÖY",
+    "BALMUMCU",
+    "BEBEK",
+    "CİHANNÜMA",
+    "DİKİLİTAŞ",
+    "ETİLER",
+    "GAYRETTEPE",
+    "KONAKLAR",
+    "KURUÇEŞME",
+    "KÜLTÜR",
+    "LEVAZIM",
+    "LEVENT",
+    "MECİDİYE",
+    "MURADİYE",
+    "NİSBETİYE",
+    "ORTAKÖY",
+    "SİNANPAŞA",
+    "TÜRKALİ",
+    "ULUS",
+    "VİŞNEZADE",
+    "YILDIZ"
+  ]
+}

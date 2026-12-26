@@ -1,0 +1,609 @@
+[
+  {
+    "id": "sidewalk_parking_vehicle",
+    "title": "Kaldırım / Yaya Yolu Hatalı Park (Araç)",
+    "shortTitle": "Kaldırıma Park",
+    "category": "yaya_guvenligi",
+    "groupIds": ["hatali_park", "kaldirim_isgali"],
+    "defaultPortals": ["ihbar_112"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": true,
+    "keywords": [
+      "kaldırım",
+      "araba",
+      "araç",
+      "park",
+      "hatalı park",
+      "plaka",
+      "yaya yolu",
+      "işgal",
+      "otomobil",
+      "motosiklet",
+      "kamyonet",
+      "geçilmiyor"
+    ],
+    "subOptions": [
+      {
+        "id": "on_sidewalk",
+        "label": "Kaldırım üzerinde",
+        "text": "yaya kaldırımı üzerine",
+        "shortText": "yaya kaldırımı üzerine"
+      },
+      {
+        "id": "on_pedestrian_way",
+        "label": "Yaya yolunda",
+        "text": "yaya yoluna",
+        "shortText": "yaya yoluna"
+      },
+      {
+        "id": "chronic_needs_bollard",
+        "label": "Sürekli park (duba gerekli)",
+        "text": "yaya kaldırımı üzerine (kronik ihlal — duba gerekli)",
+        "shortText": "yaya kaldırımı üzerine"
+      }
+    ],
+    "portalBodyTemplates": {
+      "ihbar_112": "{konum_satiri} adresinde, {tarih_saat} tarihinde {arac_ifadesi} {alt_secenek} park ederek yaya geçişini engellemektedir. {kullanici_notu_inline}Gerekli trafik işleminin yapılmasını arz ederim."
+    },
+    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {arac_ifadesi} {alt_secenek} park ederek yaya geçişini kapatmış; bebek arabası, yaşlı ve engelli yayaları taşıt yoluna inmeye zorlamıştır.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 61/n ve Karayolları Trafik Yön. m. 115, 119 (yaya yoluna park yasağı ve çekiciyle kaldırma); (2) Belediye Zabıta Yön. m. 10/1-ç-6 ve 5326 s. K. m. 38 (kaldırım işgaline işlem); (3) Yaya Yolları Yön. m. 4/6, m. 15/2 (TS 12716 koruyucu önlem).\n\n{plakalar_satiri}{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ekiplerince idari işlem yapılıp aracın kaldırılmasını, kronikse duba planlanmasını ve 3071 s. K. m. 7 uyarınca bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Kaldırıma veya yaya yoluna park eden araç için 112 kısa ihbarı ve belediye/zabıta başvurusu."
+  },
+  {
+    "id": "sidewalk_parking_ramp",
+    "title": "Engelli Rampası / Hissedilebilir Yüzey Önü Park",
+    "shortTitle": "Rampa Önü Park",
+    "category": "yaya_guvenligi",
+    "groupIds": ["hatali_park", "kaldirim_isgali"],
+    "defaultPortals": ["ihbar_112"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": true,
+    "keywords": [
+      "engelli rampası",
+      "rampa önü",
+      "rampa",
+      "hissedilebilir",
+      "sarı çizgi",
+      "engelli geçişi",
+      "tekerlekli sandalye",
+      "bebek arabası",
+      "park",
+      "araç",
+      "plaka"
+    ],
+    "subOptions": [
+      {
+        "id": "in_front_of_ramp",
+        "label": "Engelli rampası önünde",
+        "text": "engelli rampasının önüne",
+        "shortText": "engelli rampasının önüne"
+      },
+      {
+        "id": "on_tactile_surface",
+        "label": "Hissedilebilir yüzeyde",
+        "text": "hissedilebilir yürüme yüzeyi üzerine",
+        "shortText": "hissedilebilir yürüme yüzeyi üzerine"
+      },
+      {
+        "id": "ramp_and_crossing",
+        "label": "Rampa ve geçit ağzında",
+        "text": "engelli rampası ve kaldırım geçidine",
+        "shortText": "engelli rampası ve yaya geçidine"
+      }
+    ],
+    "portalBodyTemplates": {
+      "ihbar_112": "{konum_satiri} adresinde, {tarih_saat} tarihinde {arac_ifadesi} {alt_secenek} park ederek engelli ve bebek arabası geçişini tamamen kapatmıştır. {kullanici_notu_inline}Gerekli trafik işleminin yapılmasını arz ederim."
+    },
+    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {arac_ifadesi} {alt_secenek} park ederek engelli, yaşlı ve bebek arabalı yayaların geçişini tamamen kapatmıştır.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 61/c, n ve Karayolları Trafik Yön. m. 115, 119 (geçiş yolu/yaya yoluna park yasağı ve kaldırma); (2) Belediye Zabıta Yön. m. 10/1-ç-6 (engelli geçişini araçla işgal edene 5326 işlemi ve otoparka çekme); (3) 5378 s. Engelliler K. m. 7 ve Geçici m. 2 (kesintisiz erişilebilirlik).\n\n{plakalar_satiri}{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Araca idari işlem uygulanıp derhal kaldırılmasını, geçişin fiziki engelleyicilerle korunmasını ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Engelli rampası veya hissedilebilir yüzey önüne park eden araç için acil 112 ve zabıta başvurusu."
+  },
+  {
+    "id": "sidewalk_parking_crosswalk",
+    "title": "Yaya Geçidi / Kavşak / Durak Önü Hatalı Park",
+    "shortTitle": "Geçit / Durak Park",
+    "category": "trafik",
+    "groupIds": ["hatali_park"],
+    "defaultPortals": ["ihbar_112"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": true,
+    "keywords": [
+      "yaya geçidi",
+      "yaya geçidi park",
+      "kavşak",
+      "köşe",
+      "durak önü",
+      "otobüs durağı",
+      "görüş açısı",
+      "hatalı park",
+      "araç",
+      "plaka"
+    ],
+    "subOptions": [
+      {
+        "id": "on_crosswalk",
+        "label": "Yaya geçidi üzerinde",
+        "text": "yaya geçidi üzerine",
+        "shortText": "yaya geçidi üzerine"
+      },
+      {
+        "id": "at_intersection",
+        "label": "Kavşak / köşe dönüşünde",
+        "text": "kavşak ve köşe dönüşüne (5 m içi)",
+        "shortText": "kavşak içine ve köşe dönüşüne"
+      },
+      {
+        "id": "at_bus_stop",
+        "label": "Otobüs durağı önünde",
+        "text": "toplu taşıma durağı önüne (15 m içi)",
+        "shortText": "otobüs durağı önüne"
+      }
+    ],
+    "portalBodyTemplates": {
+      "ihbar_112": "{konum_satiri} adresinde, {tarih_saat} tarihinde {arac_ifadesi} {alt_secenek} park ederek yaya geçişini ve görüş açısını kapatmaktadır. {kullanici_notu_inline}Gerekli trafik işleminin yapılmasını arz ederim."
+    },
+    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {arac_ifadesi} {alt_secenek} park ederek yaya geçişini ve trafik görüş açısını tehlikeye düşürmüştür.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 60/c-d-f ve m. 61/a-e (yaya geçidi, kavşak 5 m, durak 15 m park yasağı); (2) Karayolları Trafik Yön. m. 115, 119 (yasak parkta çekiciyle kaldırma); (3) Belediye Zabıta Yön. m. 10/1-ç-6 ve 2918 s. KTK m. 10/b (durak/geçit denetimi ve eksik işaretleme).\n\n{plakalar_satiri}{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta denetimiyle aracın kaldırılmasını, geçit çizgisi/levhası eksikse tamamlanmasını ve 3071 s. K. m. 7 gereğince sonucun bildirilmesini talep ederim.",
+    "optionalPromptHint": "Yaya geçidi, kavşak veya durak önüne park eden araç için 112 ve belediye başvurusu."
+  },
+  {
+    "id": "sidewalk_occupation_business",
+    "title": "Kaldırım İşgali (İşletme / Masa / Tabela / Malzeme)",
+    "shortTitle": "İşletme İşgali",
+    "category": "yaya_guvenligi",
+    "groupIds": ["kaldirim_isgali"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": false,
+    "keywords": [
+      "masa",
+      "sandalye",
+      "kafe",
+      "restoran",
+      "dükkan",
+      "işletme",
+      "esnaf",
+      "tezgah",
+      "duba koymuş",
+      "kaldırım işgali",
+      "işgal",
+      "tabela"
+    ],
+    "subOptions": [
+      {
+        "id": "tables_chairs",
+        "label": "Masa / sandalye / işletme",
+        "text": "masa, sandalye ve işletme ekipmanlarıyla"
+      },
+      {
+        "id": "signs_stands",
+        "label": "Tabela / tezgâh / izinsiz duba",
+        "text": "tabela, tezgâh veya izinsiz duba/engellerle"
+      },
+      {
+        "id": "materials_goods",
+        "label": "İnşaat malzemesi / eşya",
+        "text": "inşaat malzemesi veya eşya yığılarak"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde yapılan tespitte yaya kaldırımının {alt_secenek} işgal edildiği; bebek arabası, yaşlı ve engelli yayaların geçişinin engellendiği görülmüştür.\n\nHUKUKİ DAYANAK: (1) 5326 s. Kabahatler K. m. 38/1-2 (izinsiz kaldırım işgali/satış ve malzeme yığma yasağı); (2) Yaya Yolları Yön. m. 4/5 ve m. 12/1 (engel yasağı, geçici donanım/oturma yerleri net yürüme alanını daraltamaz); (3) Belediye Zabıta Yön. m. 10/1-a-14, 22 ve m. 11/1-a.\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ekiplerince denetim yapılarak işgalin sonlandırılmasını, yaya alanının açılmasını ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "İşletme ekipmanı, tabela veya malzeme kaynaklı kaldırım işgali için zabıta denetimi başvurusu."
+  },
+  {
+    "id": "construction_missing_pedestrian_path",
+    "title": "İnşaat / Yıkım Önünde Güvenli Yaya Koridoru Eksikliği",
+    "shortTitle": "İnşaat Yaya Yolu",
+    "category": "yaya_guvenligi",
+    "groupIds": ["kaldirim_isgali"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": false,
+    "keywords": [
+      "inşaat",
+      "şantiye",
+      "yaya yolu",
+      "yaya koridoru",
+      "geçit yok",
+      "kaldırım kapalı",
+      "iskele",
+      "çit",
+      "perde",
+      "taşıt yolu",
+      "şantiye önü",
+      "yıkım",
+      "kentsel dönüşüm"
+    ],
+    "subOptions": [
+      {
+        "id": "active_construction",
+        "label": "İnşaat şantiyesi",
+        "text": "devam eden inşaat çalışması"
+      },
+      {
+        "id": "demolition_site",
+        "label": "Bina yıkım / dönüşüm",
+        "text": "bina yıkım / kentsel dönüşüm çalışması"
+      },
+      {
+        "id": "utility_excavation",
+        "label": "Altyapı / kazı çalışması",
+        "text": "altyapı ve yol kazı çalışması"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {alt_secenek} nedeniyle kaldırımın kapatıldığı ve güvenli yaya geçiş koridoru bırakılmadığı görülmüştür. Yayalar taşıt yoluna inmek zorunda kalmaktadır.\n\nHUKUKİ DAYANAK: (1) 3194 s. İmar K. m. 34 ve 2918 s. KTK m. 13/d (kaldırım işgali yasağı, perde, gece aydınlatma ve güvenli geçiş); (2) Yaya Yolları Yön. m. 16 (net yürüme <150 cm ise alternatif güzergâh; uygun koşullarda ≥150 cm aydınlatılmış korumalı geçit); (3) 5326 s. K. m. 38/2 ve Binaların Yıkılması Yön. m. 9.\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ve yapı kontrol ekiplerince denetimle korumalı geçit tesisini, yaptırımı ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "İnşaat, yıkım veya kazı şantiyesi önünde güvenli yaya geçidi eksikliği için acil zabıta ve yapı kontrol başvurusu."
+  },
+  {
+    "id": "sidewalk_occupation_scooter",
+    "title": "E-Skuter / Bisiklet Kaldırım İşgali ve Sürüşü",
+    "shortTitle": "E-Skuter / Bisiklet",
+    "category": "yaya_guvenligi",
+    "groupIds": ["kaldirim_isgali"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": false,
+    "keywords": [
+      "skuter",
+      "scooter",
+      "e-skuter",
+      "martı",
+      "binbin",
+      "hop",
+      "elektrikli skuter",
+      "bisiklet",
+      "kaldırım",
+      "işgal",
+      "engel"
+    ],
+    "subOptions": [
+      {
+        "id": "parked_scooters",
+        "label": "Kaldırıma park edilen skuterler",
+        "text": "kaldırım ve engelli geçişini kapatacak şekilde park edilen elektrikli skuter(ler)"
+      },
+      {
+        "id": "riding_on_sidewalk",
+        "label": "Kaldırımda skuter/bisiklet sürüşü",
+        "text": "yaya kaldırımında sürülen elektrikli skuter/bisikletler"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {alt_secenek} nedeniyle yaya güvenliği ve erişilebilirlik engellenmektedir.\n\nHUKUKİ DAYANAK: (1) Elektrikli Skuter Yön. m. 5/1-a-4, 8 ve m. 21 (yaya yolunda sürüş ve yaya/engelli hareketini engelleyen park yasağı, belediye denetimi); (2) Bisiklet Yolları Yön. m. 4/27 (yaya kaldırımında bisiklet kullanım yasağı); (3) 5326 s. Kabahatler K. m. 38/1 ve 5378 s. Engelliler K. m. 7.\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ekiplerince denetim yapılarak kaldırımdaki engellerin kaldırılmasını, ilgili işletmeci/sorumlulara yaptırım uygulanmasını ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Kaldırımı kapatan veya kaldırımda sürülen e-skuter/bisiklet için zabıta denetimi başvurusu."
+  },
+  {
+    "id": "pedestrian_fall_hazard",
+    "title": "Düşme / Takılma Tehlikesi (Kapak, Kot Farkı, Korkuluk)",
+    "shortTitle": "Düşme Tehlikesi",
+    "category": "altyapi",
+    "groupIds": ["yaya_altyapi", "kaldirim_isgali"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": false,
+    "keywords": [
+      "düşme",
+      "takılma",
+      "tehlike",
+      "açık rögar",
+      "rögar",
+      "kapak",
+      "kırık kapak",
+      "korkuluk",
+      "kot farkı",
+      "basamak",
+      "kaygan",
+      "çukur",
+      "kablo"
+    ],
+    "subOptions": [
+      {
+        "id": "open_broken_cover",
+        "label": "Açık / kırık rögar-kapak",
+        "text": "açık, kırık veya çökmüş rögar/altyapı kapağı"
+      },
+      {
+        "id": "missing_guardrail",
+        "label": "Yüksek kot farkı / korkuluk yok",
+        "text": "korkuluk bulunmayan yüksek kot farkı (≥50 cm)"
+      },
+      {
+        "id": "broken_step_slippery",
+        "label": "Kırık basamak / kaygan zemin",
+        "text": "kırık basamak, seviye farkı veya kaygan zemin"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} noktasında, {tarih_saat} tarihinde tespit edilen {alt_secenek} yayalar için acil düşme ve yaralanma tehlikesi oluşturmaktadır.\n\nHUKUKİ DAYANAK: (1) Yaya Yolları Yön. m. 4/3-4, 8-9 (TS 13882 kaymaz düz yüzey, kapaklarda azami 6 mm kot farkı, kırık/açık kapaklarda acil uyarı ve bakım); (2) Yaya Yolları Yön. m. 15/1 (≥50 cm kot farkında asgari 90 cm korkuluk zorunluluğu); (3) 5393 s. Belediye K. m. 14/a ve Planlı Alanlar İmar Yön. m. 26/2.\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Acil güvenlik işaretlemesi yapılarak tehlikenin ivedilikle giderilmesini ve 3071 s. K. m. 7 gereğince sonucun bildirilmesini arz ve talep ederim.",
+    "optionalPromptHint": "Açık kapak, korkuluksuz kot farkı veya kaygan/kırık zemin kaynaklı düşme tehlikesi için acil belediye başvurusu."
+  },
+  {
+    "id": "sidewalk_bollard_request",
+    "title": "Kaldırım Metal Duba / Taşıt Engelleyici Talebi",
+    "shortTitle": "Metal Duba",
+    "category": "yaya_guvenligi",
+    "groupIds": ["yaya_altyapi"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "TALEP",
+    "requiresPlate": false,
+    "keywords": [
+      "duba",
+      "metal duba",
+      "mantar",
+      "bariyer",
+      "engelleyici",
+      "sürekli park",
+      "kaldırıma çıkıyor",
+      "koruma",
+      "sınır elemanı"
+    ],
+    "subOptions": [
+      {
+        "id": "chronic_sidewalk",
+        "label": "Sürekli park edilen kaldırım",
+        "text": "araçların sürekli çıktığı kaldırım kenarına"
+      },
+      {
+        "id": "school_hospital_zone",
+        "label": "Okul / hastane / yoğun aks",
+        "text": "okul, hastane veya yoğun yaya güzergâhındaki kaldırıma"
+      },
+      {
+        "id": "replace_broken_bollards",
+        "label": "Kırık / eksik dubaların yenilenmesi",
+        "text": "kırılmış veya sökülmüş mevcut dubaların yerine"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} güzergâhında ({tarih_saat} gözlemi) araçlar sürekli yaya kaldırımına çıkarak yaya güvenliğini tehlikeye atmaktadır; {alt_secenek} kalıcı koruyucu engel gerekmektedir.\n\nHUKUKİ DAYANAK: (1) Yaya Yolları Yön. m. 4/6, m. 5/7 ve m. 15/2-3 (TS 12716 standardında 70-90 cm yüksekliğinde, yaya emniyet şeridine, bebek arabası ve tekerlekli sandalye geçişini kapatmadan koruyucu engel); (2) 2918 s. KTK m. 10/b-1 ve UKOME yetkisi (5216 s. K. m. 9; Koord. Merk. Yön. m. 18).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Teknik inceleme yapılarak TS 12716 standartlarında metal duba montajını ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Sürekli araç park edilen kaldırıma TS 12716 uyumlu metal duba talebi."
+  },
+  {
+    "id": "crosswalk_request",
+    "title": "Yaya Geçidi / Trafik İşaretlemesi Talebi",
+    "shortTitle": "Yaya Geçidi",
+    "category": "trafik",
+    "groupIds": ["yaya_altyapi"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "TALEP",
+    "requiresPlate": false,
+    "keywords": [
+      "yaya geçidi",
+      "geçit",
+      "çizgi",
+      "silinmiş",
+      "karşıdan karşıya",
+      "kasis",
+      "hız",
+      "trafik",
+      "levha",
+      "ışık",
+      "sinyalizasyon",
+      "okul"
+    ],
+    "subOptions": [
+      {
+        "id": "missing_crosswalk",
+        "label": "Yaya geçidi çizgisi/levhası yok",
+        "text": "yaya geçidi çizgisi ve uyarı levhası bulunmamaktadır"
+      },
+      {
+        "id": "faded_markings",
+        "label": "Mevcut çizgiler silinmiş",
+        "text": "mevcut yaya geçidi çizgileri ve levhaları silinmiş/görünmez durumdadır"
+      },
+      {
+        "id": "speed_bump_signal",
+        "label": "Hız kesici / sinyalizasyon gerekli",
+        "text": "yaya geçidiyle birlikte hız kesici/sinyalizasyon düzenlemesine ihtiyaç vardır"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} noktasında ({tarih_saat} gözlemi) yaya yoğunluğu yüksek olmasına rağmen {alt_secenek}; karşıdan karşıya geçişlerde kaza riski oluşmaktadır.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 10/b-2 ve m. 74 (belediyenin levha/yer işaretleme görevi ve yaya ilk geçiş hakkı); (2) Trafik İşaretleri Yön. m. 3, 8, 10 (standart levha ve yol çizgileri); (3) Yaya Yolları Yön. m. 11/6, m. 17 ve UKOME yetkisi (5216 s. K. m. 9; Koord. Merk. Yön. m. 18).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Yerinde inceleme ile yaya geçidi işaretlemesi/düzenlemesi yapılmasını (gerekirse UKOME'ye iletilmesini) ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Yaya geçidi, yol çizgisi, uyarı levhası veya hız kesici düzenlemesi talebi."
+  },
+  {
+    "id": "water_pooling_road_repair",
+    "title": "Su Birikintisi / Bozuk Kaldırım & Zemin Onarımı",
+    "shortTitle": "Su Birikintisi / Zemin",
+    "category": "altyapi",
+    "groupIds": ["yaya_altyapi"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": false,
+    "keywords": [
+      "su",
+      "su birikintisi",
+      "su birikiyor",
+      "yağmur",
+      "mazgal",
+      "göl",
+      "çukur",
+      "kırık",
+      "bozuk",
+      "kaldırım taşı",
+      "parke",
+      "asfalt",
+      "onarım",
+      "tamir",
+      "çamur",
+      "sıçrıyor"
+    ],
+    "subOptions": [
+      {
+        "id": "sidewalk_puddle",
+        "label": "Kaldırımda su birikintisi",
+        "text": "yaya kaldırımı üzerinde yoğun su birikintisi oluşmakta ve yaya geçişi engellenmektedir"
+      },
+      {
+        "id": "roadside_puddle",
+        "label": "Kaldırım yanı yolda su birikintisi",
+        "text": "kaldırım yanındaki taşıt yolunda yoğun su birikmekte, geçen araçlar yayalara su sıçratmaktadır"
+      },
+      {
+        "id": "broken_pavement",
+        "label": "Bozuk / çökmüş kaldırım veya yol",
+        "text": "kaldırım/yol zemininde çökme, kırık taş ve mazgal arızası bulunmaktadır"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} noktasında, {tarih_saat} tarihinde yapılan tespitte {alt_secenek}.\n\nHUKUKİ DAYANAK: (1) Yaya Yolları Yön. m. 4/3-4 ve m. 5/10, 12 (çökme oluşturmayan kaplama, %1-2 enine eğim, göllenme yapmayan drenaj oluğu ve yağmursuyu ızgarası); (2) 5393 s. Belediye K. m. 14/a, m. 15/e (kentsel altyapı ve yağmur suyunun uzaklaştırılması); (3) 5216 s. K. m. 8 ve AYKOME Yön. m. 8 (altyapı/kazı sonrası onarım).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zemin bozukluğunun onarılmasını, drenaj ve mazgalların temizlenip kalıcı çözüm üretilmesini ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Kaldırımda veya kaldırım yanı yolda su birikintisi, tıkalı mazgal ya da bozuk zemin onarımı başvurusu."
+  },
+  {
+    "id": "accessibility_ramp_issue",
+    "title": "Engelli / Bebek Arabası Rampası ve Erişilebilirlik",
+    "shortTitle": "Rampa / Erişim",
+    "category": "yaya_guvenligi",
+    "groupIds": ["yaya_altyapi"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": false,
+    "keywords": [
+      "rampa",
+      "engelli",
+      "bebek arabası",
+      "tekerlekli sandalye",
+      "hissedilebilir",
+      "sarı çizgi",
+      "kaldırım yüksek",
+      "erişim",
+      "erişilebilirlik"
+    ],
+    "subOptions": [
+      {
+        "id": "missing_or_steep_ramp",
+        "label": "Rampa yok / çok dik",
+        "text": "kaldırım/yaya geçidi rampası bulunmamakta veya eğimi standart dışı diktir"
+      },
+      {
+        "id": "tactile_missing_damaged",
+        "label": "Hissedilebilir yüzey eksik/hasarlı",
+        "text": "hissedilebilir yürüme yüzeyi (sarı kılavuz/uyarıcı taş) eksik veya hasarlıdır"
+      },
+      {
+        "id": "high_curb_narrow_walk",
+        "label": "Kaldırım çok yüksek / dar",
+        "text": "kaldırım yüksekliği (>15 cm) veya dar net yürüme alanı (<150 cm) erişimi engellemektedir"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} noktasında ({tarih_saat} tespiti) {alt_secenek}; engelli, yaşlı ve bebek arabalı vatandaşların bağımsız ulaşımı engellenmektedir.\n\nHUKUKİ DAYANAK: (1) 5378 s. Engelliler K. m. 7 ve Geçici m. 2; (2) 3194 s. İmar K. Ek m. 1 ve Erişilebilirlik İzleme ve Denetleme Yön. m. 18 (TS 12576 zorunluluğu ve idari yaptırım); (3) Yaya Yolları Yön. m. 4/10-11 ve m. 5/16-22 (rampa eğimi ≤%8, genişlik ≥90 cm, 30 cm geride 60 cm uyarıcı yüzey, HYYİ bakımı).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Standartlara uygun rampa ve hissedilebilir yüzey düzenlemesi yapılmasını ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Engelli rampası, hissedilebilir yüzey veya kaldırım erişilebilirlik düzenlemesi başvurusu."
+  },
+  {
+    "id": "sidewalk_cleaning",
+    "title": "Kaldırım Temizliği / Çöp, Moloz ve Atık Kaldırma",
+    "shortTitle": "Kaldırım Temizliği",
+    "category": "temizlik",
+    "groupIds": ["temizlik_aydinlatma"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": false,
+    "keywords": [
+      "temizlik",
+      "çöp",
+      "kirli",
+      "pislik",
+      "koku",
+      "konteyner",
+      "cam kırığı",
+      "atık",
+      "süpürme",
+      "yıkama",
+      "moloz",
+      "hafriyat"
+    ],
+    "subOptions": [
+      {
+        "id": "trash_glass_dirt",
+        "label": "Çöp / cam kırığı / kirlilik",
+        "text": "biriken çöpler, cam kırıkları ve yoğun kirlilik"
+      },
+      {
+        "id": "rubble_excavation",
+        "label": "Moloz / hafriyat / inşaat atığı",
+        "text": "kaldırıma bırakılan moloz, hafriyat ve inşaat atıkları"
+      },
+      {
+        "id": "overflowing_container",
+        "label": "Taşan / yolu kapatan konteyner",
+        "text": "taşan ve kaldırım yürüme alanını kapatan çöp konteyneri"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} adresindeki yaya kaldırımında, {tarih_saat} tarihinde tespit edilen {alt_secenek} halk sağlığını ve yaya geçişini olumsuz etkilemektedir.\n\nHUKUKİ DAYANAK: (1) 5326 s. Kabahatler K. m. 41/1, 4 (evsel/inşaat atığı bırakma cezası ve kaldırma masrafı); (2) 2872 s. Çevre K. m. 8 ve Hafriyat/İnşaat Atıkları Yön. m. 13 (izinsiz döküm yasağı); (3) Atık Yönetimi Yön. m. 8, Yaya Yolları Yön. m. 5/5 ve Belediye Zabıta Yön. m. 10/1-c-2.\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Kaldırımın süpürülüp yıkanarak temizlenmesini, sorumlulara işlem yapılmasını ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Çöp, cam kırığı, moloz veya taşan konteyner kaynaklı kaldırım kirliliği başvurusu."
+  },
+  {
+    "id": "sidewalk_overgrown_vegetation",
+    "title": "Kaldırımı / Aydınlatmayı Kapatan Dal & Bitki Budama",
+    "shortTitle": "Dal / Bitki Engeli",
+    "category": "temizlik",
+    "groupIds": ["temizlik_aydinlatma", "kaldirim_isgali"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": false,
+    "keywords": [
+      "ağaç",
+      "dal",
+      "bitki",
+      "çalı",
+      "sarmaşık",
+      "budama",
+      "yaprak",
+      "kök",
+      "baş çarpıyor",
+      "lambayı kapatıyor",
+      "park bahçeler"
+    ],
+    "subOptions": [
+      {
+        "id": "low_branches",
+        "label": "Yaya geçişini kapatan dal/çalı",
+        "text": "yaya geçişini kapatan ve 220 cm altına sarkan ağaç dalları/çalılıklar"
+      },
+      {
+        "id": "blocking_streetlight",
+        "label": "Sokak lambasını kapatan ağaç",
+        "text": "sokak aydınlatmasının önünü kapatarak kaldırımı karanlıkta bırakan ağaç dalları"
+      },
+      {
+        "id": "roots_slippery_leaves",
+        "label": "Kaldırımı bozan kök / kaygan yaprak",
+        "text": "kaldırım taşlarını kabartan ağaç kökleri ve kaygan yaprak/meyve birikimi"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} adresindeki yaya kaldırımında, {tarih_saat} tarihinde tespit edilen {alt_secenek} yaya geçişini ve güvenliğini engellemektedir.\n\nHUKUKİ DAYANAK: (1) Yaya Yolları Yön. m. 9/1 ve m. 10/3 (yaya koridoru düşeyde en az 220 cm engelsiz baş açıklığı); (2) Yaya Yolları Yön. m. 10/4-5 (kaldırımı tahrip eden kök ve kaygan döküntü önlemi); (3) Yaya Yolları Yön. m. 11/3 ve 5393 s. Belediye K. m. 14/a (ağaçların aydınlatmaya engel olamaması ve yeşil alan bakımı).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Park ve Bahçeler ekiplerince gerekli budama/bakımın yapılarak 220 cm açıklık ve aydınlatmanın sağlanmasını, 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Kaldırıma sarkan dal, aydınlatmayı kapatan ağaç veya kaldırımı bozan kök için budama/bakım başvurusu."
+  },
+  {
+    "id": "street_lighting_safety",
+    "title": "Sokak Aydınlatması / Yaya Güvenliği Arızası",
+    "shortTitle": "Aydınlatma",
+    "category": "altyapi",
+    "groupIds": ["temizlik_aydinlatma"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": false,
+    "keywords": [
+      "aydınlatma",
+      "lamba",
+      "direk",
+      "karanlık",
+      "yanmıyor",
+      "elektrik",
+      "ışık",
+      "gece",
+      "güvenlik"
+    ],
+    "subOptions": [
+      {
+        "id": "lamp_out",
+        "label": "Sokak lambası yanmıyor",
+        "text": "sokak aydınlatma lambası/direği yanmamaktadır"
+      },
+      {
+        "id": "insufficient_lighting",
+        "label": "Yaya geçidi/kaldırım karanlık",
+        "text": "yaya geçidi ve kaldırım güzergâhında aydınlatma yetersizdir"
+      },
+      {
+        "id": "damaged_pole_cable",
+        "label": "Hasarlı direk / açıkta kablo",
+        "text": "hasarlı aydınlatma direği veya açıkta kablo tehlike oluşturmaktadır"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} güzergâhında ({tarih_saat} tespiti) {alt_secenek}; akşam saatlerinde yaya güvenliği ve trafik görünürlüğü açısından ciddi risk oluşmaktadır.\n\nHUKUKİ DAYANAK: (1) Genel Aydınlatma Yön. m. 5, 6, 7 (cadde, sokak, yürüyüş yolu ve yaya geçidi aydınlatması ile bakım-onarım yükümlülüğü); (2) Yaya Yolları Yön. m. 11/1, 5 (karanlık alan kalmama ve TSE CEN/TR 13201-1 standardı); (3) Elektrik Dağıtım Kalite Yön. m. 22 (başvuru kayıt ve hizmet kalitesi takibi).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: İlgili birim ve elektrik dağıtım şirketi koordinasyonuyla arızanın giderilmesini ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Yanmayan sokak lambası, karanlık yaya geçidi veya hasarlı direk için aydınlatma başvurusu."
+  }
+]

@@ -1,0 +1,861 @@
+(function (globalScope) {
+  "use strict";
+
+  const STREET_TYPE_ALIASES = {
+    CD: "CADDESI",
+    CAD: "CADDESI",
+    CADDE: "CADDESI",
+    CADDESI: "CADDESI",
+    SK: "SOKAK",
+    SOK: "SOKAK",
+    SOKAK: "SOKAK",
+    SOKAGI: "SOKAK",
+    BLV: "BULVARI",
+    BUL: "BULVARI",
+    BULVAR: "BULVARI",
+    BULVARI: "BULVARI",
+    MEY: "MEYDANI",
+    MEYDAN: "MEYDANI",
+    MEYDANI: "MEYDANI",
+    CKM: "CIKMAZI",
+    CIKM: "CIKMAZI",
+    CIKMAZ: "CIKMAZI",
+    CIKMAZI: "CIKMAZI",
+    YOL: "YOLU",
+    YOLU: "YOLU",
+    GEC: "GECIDI",
+    GECIT: "GECIDI",
+    GECIDI: "GECIDI",
+    YKS: "YOKUSU",
+    YOKUS: "YOKUSU",
+    YOKUSU: "YOKUSU",
+  };
+
+  /**
+   * Unicode NFD-safe Turkish -> ASCII uppercase normalization.
+   * Prevents JavaScript's 'İ'.toLowerCase() -> 'i\u0307' combining-dot mismatch.
+   */
+  function normAscii(str) {
+    return String(str || "")
+      .replace(/[ıİ]/g, "I")
+      .replace(/[şŞ]/g, "S")
+      .replace(/[ğĞ]/g, "G")
+      .replace(/[üÜ]/g, "U")
+      .replace(/[öÖ]/g, "O")
+      .replace(/[çÇ]/g, "C")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toUpperCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function parseStreetCanonical(raw) {
+    const fold = normAscii(raw).replace(/[^A-Z0-9\s]/g, " ");
+    const tokens = fold.split(/\s+/).filter(Boolean);
+    let streetType = null;
+    const coreTokens = [];
+    for (const t of tokens) {
+      if (STREET_TYPE_ALIASES[t]) {
+        if (!streetType) streetType = STREET_TYPE_ALIASES[t];
+      } else {
+        coreTokens.push(t);
+      }
+    }
+    return { core: coreTokens.join(" "), type: streetType };
+  }
+
+  function pickBestStreetOption(rawQuery, optionTexts) {
+    const q = parseStreetCanonical(rawQuery);
+    if (!q.core || !optionTexts || optionTexts.length === 0) {
+      return { status: "missing", index: -1, candidates: [] };
+    }
+
+    const scored = [];
+    optionTexts.forEach((opt, index) => {
+      const o = parseStreetCanonical(opt);
+      if (!o.core) return;
+      let score = 0;
+      if (o.core === q.core) {
+        if (q.type && o.type === q.type) score = 100;
+        else if (!q.type) score = 80;
+        else score = 40;
+      } else if (o.core.includes(q.core) || q.core.includes(o.core)) {
+        if (q.type && o.type === q.type) score = 70;
+        else if (!q.type) score = 55;
+      }
+      if (score >= 55) scored.push({ opt, index, score });
+    });
+
+    if (scored.length === 0) {
+      return { status: "missing", index: -1, candidates: [] };
+    }
+    scored.sort((a, b) => b.score - a.score);
+    const topScore = scored[0].score;
+    const tied = scored.filter((s) => s.score === topScore);
+    if (tied.length > 1) {
+      return {
+        status: "ambiguous",
+        index: -1,
+        candidates: tied.map((t) => t.opt),
+      };
+    }
+    return {
+      status: "matched",
+      index: scored[0].index,
+      matchedText: scored[0].opt,
+      candidates: scored.map((s) => s.opt),
+    };
+  }
+
+  function sleep(ms) {
+    return new Promise((r) => setTimeout(r, ms));
+  }
+
+  async function waitForSelector(selector, timeoutMs) {
+    const deadline = Date.now() + (timeoutMs || 8000);
+    while (Date.now() < deadline) {
+      const el = document.querySelector(selector);
+      if (el) return el;
+      await sleep(150);
+    }
+    return null;
+  }
+
+  // --- Visual Guided Highlights & Tooltips ---
+  function clearGuides() {
+    if (typeof document === "undefined") return;
+    document.querySelectorAll(".sikayet-guide-pill").forEach((el) => el.remove());
+    document.querySelectorAll("[data-sikayet-highlighted]").forEach((el) => {
+      el.style.outline = "";
+      el.style.outlineOffset = "";
+      el.style.boxShadow = "";
+      el.style.borderRadius = "";
+      el.removeAttribute("data-sikayet-highlighted");
+    });
+  }
+
+  function highlightField(el, message, kind) {
+    if (!el || typeof document === "undefined" || !document.createElement) return;
+    const palette =
+      kind === "photo"
+        ? { border: "#0277BD", bg: "#0277BD", glow: "rgba(2,119,189,0.22)" }
+        : kind === "success"
+        ? { border: "#2E7D32", bg: "#2E7D32", glow: "rgba(46,125,50,0.20)" }
+        : { border: "#E65100", bg: "#E65100", glow: "rgba(230,81,0,0.25)" };
+
+    el.setAttribute("data-sikayet-highlighted", kind || "warn");
+    el.style.outline = "3px solid " + palette.border;
+    el.style.outlineOffset = "2px";
+    el.style.borderRadius = "6px";
+    el.style.boxShadow = "0 0 0 5px " + palette.glow;
+
+    // Remove existing pill directly above this element if any
+    if (el.previousElementSibling && el.previousElementSibling.classList?.contains("sikayet-guide-pill")) {
+      el.previousElementSibling.remove();
+    }
+
+    const pill = document.createElement("div");
+    pill.className = "sikayet-guide-pill";
+    pill.textContent = message;
+    pill.style.cssText =
+      "display:block;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
+      "background:" + palette.bg + ";color:#fff;font-size:13px;font-weight:600;" +
+      "line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,0.20);z-index:9999;";
+
+    if (el.parentNode && el.parentNode.insertBefore) {
+      el.parentNode.insertBefore(pill, el);
+    }
+  }
+
+  function clearElementGuide(el) {
+    if (!el) return;
+    if (
+      el.previousElementSibling &&
+      el.previousElementSibling.classList?.contains("sikayet-guide-pill")
+    ) {
+      el.previousElementSibling.remove();
+    }
+    el.style.outline = "";
+    el.style.outlineOffset = "";
+    el.style.boxShadow = "";
+    el.style.borderRadius = "";
+    el.removeAttribute("data-sikayet-highlighted");
+  }
+
+  function highlightCaptchaBox(requiresSmsOtp) {
+    if (typeof document === "undefined") return null;
+    const iframe = document.querySelector('iframe[src*="recaptcha"]');
+    const box =
+      document.querySelector("div[vc-recaptcha], .g-recaptcha") ||
+      iframe?.parentElement?.parentElement ||
+      iframe?.parentElement ||
+      iframe;
+    if (!box) return null;
+    const msg = requiresSmsOtp
+      ? '🤖 SMS kodunu ve "Ben robot değilim" doğrulamasını tamamlayıp Gönder\'e basın'
+      : '🤖 "Ben robot değilim" doğrulamasını işaretleyip Gönder\'e basın';
+    highlightField(box, msg, "success");
+    if (typeof box.scrollIntoView === "function") {
+      setTimeout(
+        () => box.scrollIntoView({ behavior: "smooth", block: "center" }),
+        250
+      );
+    }
+    return box;
+  }
+
+  function highlightPhotoUploadButton(photoCount, alreadyUploaded) {
+    if (!photoCount || photoCount <= 0 || typeof document === "undefined") return null;
+    const fileInput = document.getElementById("webTicketImage") || document.querySelector('input[type="file"][accept*="image"]');
+    if (!fileInput) return null;
+
+    const hasExistingUpload =
+      alreadyUploaded === true ||
+      fileInput.dataset?.sikayetUploaded === "1" ||
+      (fileInput.files && fileInput.files.length > 0);
+    if (hasExistingUpload) {
+      return null;
+    }
+
+    const target =
+      fileInput.closest("label") ||
+      fileInput.closest("button") ||
+      (fileInput.parentElement && fileInput.parentElement.querySelector("button, a, i, span")) ||
+      fileInput.parentElement ||
+      fileInput;
+
+    const msg =
+      "📷 " +
+      photoCount +
+      " fotoğrafınız hazır — buraya dokunun, otomatik eklenecek";
+    highlightField(target, msg, "photo");
+
+    // Once user attaches photo(s), mark uploaded, remove photo guide, notify bridge, and focus reCAPTCHA!
+    if (!fileInput.dataset.sikayetWatched) {
+      fileInput.dataset.sikayetWatched = "1";
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files && fileInput.files.length > 0) {
+          fileInput.dataset.sikayetUploaded = "1";
+          clearElementGuide(target);
+          highlightCaptchaBox();
+          if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
+            globalScope.SikayetBridge.postMessage(
+              JSON.stringify({
+                ok: true,
+                fields: [
+                  {
+                    key: "photo",
+                    label: "Fotoğraf",
+                    status: "filled",
+                    mandatory: false,
+                    detail: "Fotoğraf eklendi",
+                  },
+                ],
+                filled: ["photo"],
+                skipped: [],
+                warnings: [],
+              })
+            );
+          }
+        }
+      });
+    }
+    return target;
+  }
+
+  function setAngularInput(el, value) {
+    if (!el || value === undefined || value === null || value === "") return false;
+    el.focus();
+    const proto =
+      el.tagName === "TEXTAREA"
+        ? globalScope.HTMLTextAreaElement?.prototype
+        : globalScope.HTMLInputElement?.prototype;
+    const setter = proto && Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    if (setter) setter.call(el, String(value));
+    else el.value = String(value);
+
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (globalScope.angular) {
+      try {
+        const ngEl = globalScope.angular.element(el);
+        ngEl.triggerHandler("input");
+        ngEl.triggerHandler("change");
+      } catch (_) {}
+    }
+    el.dispatchEvent(new Event("blur", { bubbles: true }));
+    return true;
+  }
+
+  function setNativeSelectByText(selectEl, text) {
+    if (!selectEl || !text) return false;
+    const target = normAscii(text);
+    const options = Array.from(selectEl.options || []);
+    const match = options.find(
+      (opt) => normAscii(opt.textContent) === target || normAscii(opt.value) === target
+    );
+    if (!match) return false;
+    selectEl.value = match.value;
+    selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+    if (globalScope.angular) {
+      try {
+        globalScope.angular.element(selectEl).triggerHandler("change");
+      } catch (_) {}
+    }
+    return true;
+  }
+
+  function findVisibleInput(selector) {
+    const candidates = Array.from(document.querySelectorAll(selector));
+    return candidates.find((el) => el.offsetParent !== null) || candidates[0] || null;
+  }
+
+  function getUiSelectContainer(ngModelAttr) {
+    const container = document.querySelector(`div[ng-model="${ngModelAttr}"]`);
+    if (!container) return null;
+    return container.querySelector('div[ng-hide="hasError"]') || container;
+  }
+
+  function getUiSelectSelectedText(ngModelAttr) {
+    const wrap = getUiSelectContainer(ngModelAttr);
+    if (!wrap) return "";
+    const matchEl = wrap.querySelector(".ui-select-match-text, .ui-select-match");
+    return (matchEl?.textContent || "").trim();
+  }
+
+  function openUiSelect(visibleWrap) {
+    const toggle = visibleWrap.querySelector(".ui-select-toggle");
+    if (!toggle) return false;
+    toggle.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    toggle.click();
+    return true;
+  }
+
+  async function waitUiSelectRows(visibleWrap, maxAttempts) {
+    for (let i = 0; i < (maxAttempts || 16); i++) {
+      await sleep(140);
+      // Query ONLY one level (inner preferred) so nested row + row-inner are never double-counted!
+      let rawRows = Array.from(
+        visibleWrap.querySelectorAll(".ui-select-choices-row-inner")
+      );
+      if (rawRows.length === 0) {
+        rawRows = Array.from(
+          visibleWrap.querySelectorAll(".ui-select-choices-row")
+        );
+      }
+      const seen = new Set();
+      const deduped = [];
+      for (const r of rawRows) {
+        const key = normAscii(r.textContent);
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          deduped.push(r);
+        }
+      }
+      if (deduped.length > 0) return deduped;
+    }
+    return [];
+  }
+
+  /**
+   * Resilient AngularJS ui-select selector:
+   * 1. Opens dropdown and reads ALL already-loaded rows WITHOUT typing first
+   *    (avoids AngularJS 1.x's broken Turkish 'İ'.toLowerCase() -> 'i\u0307' filter bug!).
+   * 2. Only types a safe search query if 0 rows rendered initially.
+   * 3. Uses NFD-safe normAscii for neighborhoods and smart Turkish abbreviation scoring for streets.
+   */
+  async function selectUiSelect(ngModelAttr, rawQuery, isStreet) {
+    if (!rawQuery) return { status: "skipped", element: getUiSelectContainer(ngModelAttr) };
+    const visibleWrap = getUiSelectContainer(ngModelAttr);
+    if (!visibleWrap) return { status: "missing", detail: "Alan bulunamadı", element: null };
+
+    if (!openUiSelect(visibleWrap)) {
+      return { status: "missing", detail: "Açılır liste bulunamadı", element: visibleWrap };
+    }
+
+    // Step A: Read directly rendered choices WITHOUT typing (fixes NİSBETİYE / İ bug!)
+    let rows = await waitUiSelectRows(visibleWrap, 14);
+
+    // Step B: Fallback search only if dropdown did not list rows until typed
+    if (rows.length === 0) {
+      const searchInput = visibleWrap.querySelector(
+        'input[type="search"], input.ui-select-search'
+      );
+      if (searchInput) {
+        const parsedStreet = isStreet ? parseStreetCanonical(rawQuery) : null;
+        // Avoid uppercase 'İ' in search input; use lowercase Turkish
+        const safeTerm = (
+          isStreet && parsedStreet && parsedStreet.core
+            ? parsedStreet.core
+            : rawQuery
+        ).toLocaleLowerCase("tr-TR");
+        setAngularInput(searchInput, safeTerm);
+        rows = await waitUiSelectRows(visibleWrap, 14);
+      }
+    }
+
+    if (rows.length === 0) {
+      return {
+        status: "missing",
+        detail: "Seçenek listelenmedi: " + rawQuery,
+        element: visibleWrap,
+      };
+    }
+
+    const texts = rows.map((r) => (r.textContent || "").trim());
+
+    if (isStreet) {
+      const picked = pickBestStreetOption(rawQuery, texts);
+      if (picked.status === "matched" && rows[picked.index]) {
+        rows[picked.index].click();
+        return { status: "filled", detail: picked.matchedText, element: visibleWrap };
+      }
+      if (picked.status === "ambiguous") {
+        return {
+          status: "ambiguous",
+          detail: "Birden fazla eşleşme: " + picked.candidates.slice(0, 3).join(", "),
+          element: visibleWrap,
+        };
+      }
+      return {
+        status: "missing",
+        detail: "Eşleşen sokak yok: " + rawQuery,
+        element: visibleWrap,
+      };
+    }
+
+    // Neighborhood matching (NFD-safe ASCII folded)
+    const qNorm = normAscii(rawQuery);
+    const exactIndices = [];
+    const partialIndices = [];
+    texts.forEach((t, idx) => {
+      const n = normAscii(t);
+      if (n === qNorm) exactIndices.push(idx);
+      else if (n.includes(qNorm) || qNorm.includes(n)) partialIndices.push(idx);
+    });
+
+    if (exactIndices.length === 1) {
+      rows[exactIndices[0]].click();
+      return { status: "filled", detail: texts[exactIndices[0]], element: visibleWrap };
+    }
+    if (partialIndices.length === 1) {
+      rows[partialIndices[0]].click();
+      return { status: "filled", detail: texts[partialIndices[0]], element: visibleWrap };
+    }
+    if (partialIndices.length > 1) {
+      return {
+        status: "ambiguous",
+        detail:
+          "Belirsiz eşleşme: " +
+          partialIndices
+            .slice(0, 3)
+            .map((i) => texts[i])
+            .join(", "),
+        element: visibleWrap,
+      };
+    }
+    return {
+      status: "missing",
+      detail: "Eşleşme bulunamadı: " + rawQuery,
+      element: visibleWrap,
+    };
+  }
+
+  let activeManualWatcher = null;
+
+  function watchManualFixAndResume(ngModelAttr, expectedHint, payload) {
+    if (typeof MutationObserver === "undefined") return;
+    if (activeManualWatcher) {
+      try {
+        activeManualWatcher.disconnect();
+      } catch (_) {}
+      activeManualWatcher = null;
+    }
+
+    const wrap = getUiSelectContainer(ngModelAttr);
+    if (!wrap) return;
+    const initialVal = normAscii(getUiSelectSelectedText(ngModelAttr));
+
+    const obs = new MutationObserver(async () => {
+      const currentVal = normAscii(getUiSelectSelectedText(ngModelAttr));
+      if (
+        currentVal &&
+        currentVal !== initialVal &&
+        !currentVal.includes("SECINIZ") &&
+        !currentVal.includes("MAHALLE")
+      ) {
+        obs.disconnect();
+        activeManualWatcher = null;
+        highlightField(
+          wrap,
+          "✅ Seçildi (" + getUiSelectSelectedText(ngModelAttr) + ") — kalan alanlar dolduruluyor...",
+          "success"
+        );
+        // Wait for cascading street API to load, then auto-fill remaining fields!
+        await sleep(900);
+        const resumedPayload = Object.assign({}, payload, {
+          skipNeighborhood: true,
+        });
+        const res = await runAutofill(resumedPayload);
+        if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
+          globalScope.SikayetBridge.postMessage(res);
+        }
+      }
+    });
+
+    obs.observe(wrap, { childList: true, subtree: true, characterData: true });
+    activeManualWatcher = obs;
+  }
+
+  async function runAutofill(payload) {
+    clearGuides();
+    const fields = [];
+    const warnings = [];
+    const filled = [];
+    const skipped = [];
+    let firstProblem = null;
+
+    function record(key, label, status, mandatory, detail, element, actionHint) {
+      fields.push({ key, label, status, mandatory, detail: detail || "" });
+      if (status === "filled") filled.push(key);
+      else skipped.push(key);
+
+      const isProblem = status === "missing" || status === "ambiguous";
+      if (isProblem) {
+        warnings.push(label + (detail ? ": " + detail : " doldurulamadı"));
+        if (!firstProblem && element) {
+          firstProblem = {
+            key,
+            label,
+            element,
+            message: actionHint || "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : ""),
+          };
+        }
+      }
+    }
+
+    try {
+      const readyEl = await waitForSelector(
+        'textarea[ng-model="form.content"], div[type="identityNumber"] input',
+        8000
+      );
+      if (!readyEl) {
+        const portalLabel = payload.portalName || "Belediye";
+        return JSON.stringify({
+          ok: false,
+          error: portalLabel + " form alanları yüklenmedi (sayfa yapısı değişmiş olabilir).",
+          fields,
+          filled,
+          skipped,
+          warnings: ["Form alanları zaman aşımına uğradı."],
+        });
+      }
+
+      // 1. İçerik Türü
+      const targetContent = normAscii(payload.contentType || "ŞİKAYET");
+      const wrappers = Array.from(document.querySelectorAll("span, label"));
+      let radioSelected = false;
+      for (const sp of wrappers) {
+        const txt = normAscii(sp.textContent);
+        if (txt === targetContent || txt.includes(targetContent)) {
+          const radio = sp.querySelector('input[type="radio"]');
+          if (radio) {
+            radio.click();
+            radioSelected = true;
+            break;
+          }
+        }
+      }
+      record(
+        "contentType",
+        "İçerik Türü",
+        radioSelected ? "filled" : "missing",
+        true,
+        radioSelected ? payload.contentType : "Seçilemedi",
+        null
+      );
+
+      await sleep(250);
+
+      // 2. TC Kimlik No
+      const tcInput = findVisibleInput(
+        'div[type="identityNumber"] div[ng-hide="hasError"] input, div[type="identityNumber"] input'
+      );
+      const tcOk = setAngularInput(tcInput, payload.identityNumber);
+      record(
+        "identityNumber",
+        "T.C. Kimlik No",
+        tcOk ? "filled" : "missing",
+        true,
+        "",
+        tcInput,
+        "⚠️ T.C. Kimlik numaranızı girin"
+      );
+
+      // 3. Doğum Tarihi
+      const daySel = document.querySelector('select[ng-model*="birthdateDay"]');
+      const monthSel = document.querySelector('select[ng-model*="birthdateMonth"]');
+      const yearSel = document.querySelector('select[ng-model*="birthdateYear"]');
+      const dobOk =
+        setNativeSelectByText(daySel, payload.birthDay) &&
+        setNativeSelectByText(monthSel, payload.birthMonth) &&
+        setNativeSelectByText(yearSel, payload.birthYear);
+      record(
+        "birthDate",
+        "Doğum Tarihi",
+        dobOk ? "filled" : "missing",
+        true,
+        "",
+        daySel?.parentElement || daySel,
+        "⚠️ Doğum tarihinizi seçin"
+      );
+
+      // 4. Ad Soyad
+      const nameInput = findVisibleInput(
+        'div[ng-model="form.title"] div[ng-hide="hasError"] input, div[ng-model="form.title"] input'
+      );
+      const nameOk = setAngularInput(nameInput, payload.fullName);
+      record(
+        "fullName",
+        "Ad Soyad",
+        nameOk ? "filled" : "missing",
+        true,
+        "",
+        nameInput,
+        "⚠️ Ad Soyad bilginizi girin"
+      );
+
+      // 5. Cep Telefonu
+      const phoneInput = findVisibleInput(
+        'aphel-phonebox div[ng-hide="hasError"] input, input.phonenumber'
+      );
+      const phoneOk = setAngularInput(phoneInput, payload.phone);
+      record(
+        "phone",
+        "Cep Telefonu",
+        phoneOk ? "filled" : "missing",
+        true,
+        "",
+        phoneInput,
+        "⚠️ Cep telefonu numaranızı girin"
+      );
+
+      // 6. E-Mail (opsiyonel)
+      if (payload.email) {
+        const emailInput = findVisibleInput(
+          'div[ng-model="form.emailAddress"] div[ng-hide="hasError"] input, div[ng-model="form.emailAddress"] input'
+        );
+        const emailOk = setAngularInput(emailInput, payload.email);
+        record("email", "E-Posta", emailOk ? "filled" : "missing", false, "", emailInput);
+      }
+
+      // 7. Mahalle & Cadde/Sokak
+      let mahStatus = "filled";
+      if (!payload.skipNeighborhood) {
+        const mahRes = await selectUiSelect(
+          "form.districtId",
+          payload.neighborhood,
+          false
+        );
+        mahStatus = mahRes.status;
+        record(
+          "neighborhood",
+          "Mahalle",
+          mahRes.status,
+          true,
+          mahRes.detail || payload.neighborhood,
+          mahRes.element,
+          "⚠️ Mahalle seçin: " +
+            (payload.neighborhood || "") +
+            " (seçince kalan alanlar otomatik dolacak)"
+        );
+        if (mahRes.status !== "filled") {
+          watchManualFixAndResume("form.districtId", payload.neighborhood, payload);
+        }
+      } else {
+        record("neighborhood", "Mahalle", "filled", true, getUiSelectSelectedText("form.districtId"));
+      }
+
+      if (mahStatus === "filled" && payload.street) {
+        await sleep(850);
+        const stRes = await selectUiSelect("form.streetId", payload.street, true);
+        record(
+          "street",
+          "Cadde / Sokak",
+          stRes.status,
+          false,
+          stRes.detail,
+          stRes.element,
+          "⚠️ Cadde / Sokak seçin: " + (stRes.detail || payload.street)
+        );
+      }
+
+      // 8. Dış Kapı No & Ek Adres
+      if (payload.doorNo) {
+        const doorInput = findVisibleInput(
+          'div[ng-model="form.exteriorDoorNumber"] input'
+        );
+        const ok = setAngularInput(doorInput, payload.doorNo);
+        record("doorNo", "Dış Kapı No", ok ? "filled" : "missing", false, "", doorInput);
+      }
+      if (payload.extraAddress) {
+        const extraInput = findVisibleInput(
+          'div[ng-model="form.address"] input, textarea[ng-model="form.address"], div[ng-model="form.extraAddress"] input'
+        );
+        const ok = setAngularInput(extraInput, payload.extraAddress);
+        record("extraAddress", "Ek Adres", ok ? "filled" : "missing", false, "", extraInput);
+      }
+
+      // 9. Açıklama
+      const descInput = document.querySelector(
+        'textarea[ng-model="form.content"], textarea.form-element-textarea'
+      );
+      const descOk = setAngularInput(descInput, payload.description);
+      record(
+        "description",
+        "Açıklama",
+        descOk ? "filled" : "missing",
+        true,
+        "",
+        descInput,
+        "⚠️ Açıklama metnini yapıştırın"
+      );
+
+      // 10. KVKK onayları (v2'de ng-repeat ile birden fazla onay kutusu olabilir)
+      const autoCheckConsents = payload.autoCheckConsents !== false;
+      const kvkkNodes = Array.from(
+        document.querySelectorAll(
+          'input#isKvkk, input[ng-model="kvkk.isKvkk"], input[ng-change="kvkkChanged()"]'
+        )
+      );
+      const uniqueKvkk = [];
+      for (const el of kvkkNodes) {
+        if (!uniqueKvkk.includes(el)) uniqueKvkk.push(el);
+      }
+      if (autoCheckConsents && uniqueKvkk.length > 0) {
+        uniqueKvkk.forEach((box) => {
+          if (!box.checked) box.click();
+        });
+        record(
+          "kvkk",
+          "KVKK Onayı",
+          "filled",
+          true,
+          uniqueKvkk.length > 1 ? uniqueKvkk.length + " onay işaretlendi" : ""
+        );
+      } else {
+        record("kvkk", "KVKK Onayı", "manual", true, "Kullanıcı onayı bekliyor");
+      }
+
+      // 11. Highlight Fotoğraf Yükle button ONLY if photos have not been uploaded yet
+      const fileInputCheck =
+        document.getElementById("webTicketImage") ||
+        document.querySelector('input[type="file"][accept*="image"]');
+      const photosDone =
+        payload.photosAlreadyUploaded === true ||
+        fileInputCheck?.dataset?.sikayetUploaded === "1" ||
+        (fileInputCheck?.files && fileInputCheck.files.length > 0);
+
+      const photoEl = photosDone
+        ? null
+        : highlightPhotoUploadButton(payload.photoCount || 0, false);
+
+      record(
+        "photo",
+        "Fotoğraf",
+        photosDone ? "filled" : "manual",
+        false,
+        photosDone
+          ? "Fotoğraf eklendi"
+          : (payload.photoCount || 0) > 0
+          ? payload.photoCount + " fotoğraf hazır — mavi işaretli butona dokunun"
+          : "İsterseniz fotoğraf ekleyin"
+      );
+
+      if (payload.requiresSmsOtp === true) {
+        record(
+          "smsOtp",
+          "SMS Doğrulama",
+          "manual",
+          true,
+          "Telefonunuza gelen SMS kodunu girin"
+        );
+      }
+
+      record(
+        "captcha",
+        "reCAPTCHA & Gönder",
+        "manual",
+        true,
+        payload.requiresSmsOtp === true
+          ? "SMS doğrulaması ve reCAPTCHA'yı tamamlayıp Gönder'e basın"
+          : "Doğrulamayı tamamlayıp Gönder'e basın"
+      );
+
+      // Focus guidance:
+      // 1) If there is a problem field, highlight & scroll to it
+      // 2) Else if user has photos waiting, highlight & scroll to photo button (reCAPTCHA highlights after upload)
+      // 3) Else highlight & scroll straight to reCAPTCHA!
+      if (firstProblem && firstProblem.element) {
+        highlightField(firstProblem.element, firstProblem.message, "warn");
+        if (typeof firstProblem.element.scrollIntoView === "function") {
+          firstProblem.element.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      } else if (photoEl && typeof photoEl.scrollIntoView === "function") {
+        photoEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else {
+        const captchaBox = highlightCaptchaBox(payload.requiresSmsOtp === true);
+        if (!captchaBox && descInput && typeof descInput.scrollIntoView === "function") {
+          descInput.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
+
+      const mandatoryFailed = fields.some(
+        (f) => f.mandatory && f.status !== "filled" && f.status !== "manual"
+      );
+
+      return JSON.stringify({
+        ok: !mandatoryFailed,
+        fields,
+        filled,
+        skipped,
+        warnings,
+      });
+    } catch (err) {
+      return JSON.stringify({
+        ok: false,
+        error: String(err),
+        fields,
+        filled,
+        skipped,
+        warnings: [...warnings, String(err)],
+      });
+    }
+  }
+
+  globalScope.__sikayetAutofill = runAutofill;
+  globalScope.__sikayetScrollToPhoto = function () {
+    const fileInput =
+      document.getElementById("webTicketImage") ||
+      document.querySelector('input[type="file"][accept*="image"]');
+    const target =
+      fileInput?.closest("label") ||
+      fileInput?.closest("button") ||
+      fileInput?.parentElement ||
+      fileInput;
+    if (target && typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  };
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = {
+      normAscii,
+      parseStreetCanonical,
+      pickBestStreetOption,
+      selectUiSelect,
+      runAutofill,
+    };
+  }
+})(typeof window !== "undefined" ? window : globalThis);

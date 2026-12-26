@@ -1,0 +1,317 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sikayet_uygulamasi/data/history/history_matcher.dart';
+import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
+import 'package:sikayet_uygulamasi/domain/models/complaint_template.dart';
+import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
+import 'package:sikayet_uygulamasi/portals/besiktas_adapter.dart';
+import 'package:sikayet_uygulamasi/portals/bridge360_adapter.dart';
+import 'package:sikayet_uygulamasi/portals/ihbar112_adapter.dart';
+import 'package:sikayet_uygulamasi/portals/istanbul_portals.dart';
+import 'package:sikayet_uygulamasi/portals/portal_adapter.dart';
+import 'package:sikayet_uygulamasi/portals/portal_registry.dart';
+import 'package:sikayet_uygulamasi/portals/whatsapp_adapter.dart';
+
+void main() {
+  const sampleProfile = UserProfile(
+    firstName: 'Deniz',
+    lastName: 'Yılmaz',
+    identityNumber: '10000000146',
+    birthDay: '15',
+    birthMonth: 'Mart',
+    birthYear: '1992',
+    phoneNumber: '0532 123 45 67',
+    email: 'deniz@example.com',
+    defaultNeighborhood: 'ABBASAĞA',
+  );
+
+  const sampleTemplate = ComplaintTemplate(
+    id: 'sidewalk_parking_vehicle',
+    title: 'Kaldırım İşgali (Hatalı Park / Araç)',
+    shortTitle: 'Hatalı Park',
+    category: 'yaya_guvenligi',
+    defaultPortals: ['ihbar_112', 'besiktas_bel'],
+    besiktasContentType: 'ŞİKAYET',
+    requiresPlate: true,
+    keywords: ['kaldırım', 'park', 'araç', 'plaka'],
+    bodyTemplate: 'Test',
+    optionalPromptHint: '',
+  );
+
+  final sampleDraft = ComplaintDraft(
+    templateId: sampleTemplate.id,
+    neighborhood: 'CİHANNÜMA',
+    street: 'BARBAROS BULVARI',
+    doorNo: '12',
+    extraAddress: 'Kafe önü, kaldırım.',
+    renderedDescription: 'Test şikayet açıklaması',
+  );
+
+  test('BesiktasPortalAdapter formats fullName and normalized 10-digit phone',
+      () {
+    const adapter = BesiktasPortalAdapter();
+    final payload = adapter.buildFillPayload(
+      profile: sampleProfile,
+      draft: sampleDraft,
+      template: sampleTemplate,
+    );
+    expect(payload['contentType'], 'ŞİKAYET');
+    expect(payload['fullName'], 'Deniz Yılmaz');
+    expect(payload['phone'], '5321234567');
+    expect(payload['neighborhood'], 'CİHANNÜMA');
+    expect(payload['street'], 'BARBAROS BULVARI');
+    expect(payload['description'], 'Test şikayet açıklaması');
+  });
+
+  test('Ihbar112PortalAdapter splits name/surname and strips punctuation', () {
+    const adapter = Ihbar112PortalAdapter();
+    final payload = adapter.buildFillPayload(
+      profile: sampleProfile,
+      draft: sampleDraft,
+      template: sampleTemplate,
+    );
+    expect(payload['firstName'], 'Deniz');
+    expect(payload['lastName'], 'Yılmaz');
+    expect(payload['phone'], '5321234567');
+    expect(payload['securityUnit'], 'EMNİYET');
+    expect((payload['address'] as String).contains(','), isFalse);
+    expect((payload['address'] as String).contains('.'), isFalse);
+  });
+
+  test('Adapters use per-portal description overrides when present', () {
+    final dualDraft = sampleDraft.copyWith(
+      portalDescriptions: const {
+        'ihbar_112': 'Kısa 112 acil ihbar metni.',
+        'besiktas_bel': 'Detaylı belediye dilekçe metni.',
+      },
+    );
+    const adapter112 = Ihbar112PortalAdapter();
+    const adapterBel = BesiktasPortalAdapter();
+
+    final p112 = adapter112.buildFillPayload(
+      profile: sampleProfile,
+      draft: dualDraft,
+      template: sampleTemplate,
+    );
+    final pBel = adapterBel.buildFillPayload(
+      profile: sampleProfile,
+      draft: dualDraft,
+      template: sampleTemplate,
+    );
+
+    expect(p112['description'], 'Kısa 112 acil ihbar metni.');
+    expect(pBel['description'], 'Detaylı belediye dilekçe metni.');
+  });
+
+  test('Ihbar112PortalAdapter respects shareFullAddressWith112 privacy toggle',
+      () {
+    const adapter112 = Ihbar112PortalAdapter();
+    final privateProfile = sampleProfile.copyWith(
+      defaultDistrict: 'BEŞİKTAŞ',
+      defaultAddress: 'Nisbetiye Mah. Gizli Ev Sk. No:5',
+      shareFullAddressWith112: false,
+    );
+    final openProfile = privateProfile.copyWith(shareFullAddressWith112: true);
+
+    final pPrivate = adapter112.buildFillPayload(
+      profile: privateProfile,
+      draft: sampleDraft,
+      template: sampleTemplate,
+    );
+    final pOpen = adapter112.buildFillPayload(
+      profile: openProfile,
+      draft: sampleDraft,
+      template: sampleTemplate,
+    );
+
+    expect(pPrivate['personalAddress'], 'BEŞİKTAŞ');
+    expect(pOpen['personalAddress'], 'Nisbetiye Mah Gizli Ev Sk No:5');
+  });
+
+  test('PortalCoverage.matchesLocation handles Turkish case and diacritics', () {
+    const besiktasCov = PortalCoverage(city: 'İSTANBUL', district: 'BEŞİKTAŞ');
+    const sisliCov = PortalCoverage(city: 'İSTANBUL', district: 'ŞİŞLİ');
+    const kadikoyCov = PortalCoverage(city: 'İSTANBUL', district: 'KADIKÖY');
+    const ibbCov = PortalCoverage(city: 'İSTANBUL');
+
+    expect(besiktasCov.matchesLocation(city: 'İstanbul', district: 'Beşiktaş'), isTrue);
+    expect(besiktasCov.matchesLocation(city: 'istanbul', district: 'besiktas'), isTrue);
+    expect(sisliCov.matchesLocation(city: 'İSTANBUL', district: 'Şişli'), isTrue);
+    expect(kadikoyCov.matchesLocation(city: 'ISTANBUL', district: 'Kadiköy'), isTrue);
+    expect(kadikoyCov.matchesLocation(city: 'İSTANBUL', district: 'BEŞİKTAŞ'), isFalse);
+    expect(ibbCov.matchesLocation(city: 'İstanbul', district: 'Adalar'), isTrue);
+    expect(ibbCov.matchesLocation(city: 'ANKARA', district: 'ÇANKAYA'), isFalse);
+  });
+
+  test('PortalRegistry registers 21 Bridge360 districts, WhatsApp lines, and 112 with unique IDs', () {
+    final registry = PortalRegistry();
+    expect(kIstanbulDistricts, hasLength(39));
+    expect(kIstanbulBridge360Adapters, hasLength(21));
+
+    final ids = registry.all.map((a) => a.id).toList();
+    expect(ids.toSet().length, ids.length);
+    for (final a in registry.all) {
+      final uri = Uri.parse(a.entryUrl);
+      expect(uri.scheme, 'https', reason: 'Portal ${a.id} must use HTTPS');
+      expect(a.allowedHostnames, isNotEmpty);
+    }
+    expect(registry.byId('besiktas_bel'), isNotNull);
+    expect(registry.byId('kadikoy_bel'), isNotNull);
+    expect(registry.byId('sisli_bel'), isNotNull);
+    expect(registry.byId('ibb_whatsapp'), isNotNull);
+    expect(registry.byId('ihbar_112'), isNotNull);
+  });
+
+  test('PortalRegistry resolves available and default portals by role and location', () {
+    final registry = PortalRegistry();
+    const municipalOnlyTemplate = ComplaintTemplate(
+      id: 'broken_sidewalk',
+      title: 'Bozuk Kaldırım',
+      shortTitle: 'Kaldırım',
+      category: 'altyapi',
+      defaultPortals: ['besiktas_bel'],
+      besiktasContentType: 'ŞİKAYET',
+      requiresPlate: false,
+      keywords: ['kaldırım'],
+      bodyTemplate: 'Test',
+      optionalPromptHint: '',
+    );
+    const parkingOnly112Template = ComplaintTemplate(
+      id: 'sidewalk_parking',
+      title: 'Hatalı Park',
+      shortTitle: 'Park',
+      category: 'yaya_guvenligi',
+      defaultPortals: ['ihbar_112'],
+      besiktasContentType: 'ŞİKAYET',
+      requiresPlate: true,
+      keywords: ['park'],
+      bodyTemplate: 'Test',
+      portalBodyTemplates: {'ihbar_112': 'Kısa ihbar'},
+      optionalPromptHint: '',
+    );
+
+    expect(
+      registry.resolveDefaultPortalIds(
+        template: municipalOnlyTemplate,
+        city: 'İSTANBUL',
+        district: 'KADIKÖY',
+      ),
+      ['kadikoy_bel'],
+    );
+    expect(
+      registry
+          .availablePortalsFor(
+            template: municipalOnlyTemplate,
+            city: 'İSTANBUL',
+            district: 'KADIKÖY',
+          )
+          .map((p) => p.id)
+          .toList(),
+      ['kadikoy_bel', 'ibb_whatsapp'],
+    );
+
+    expect(
+      registry.resolveDefaultPortalIds(
+        template: parkingOnly112Template,
+        city: 'İSTANBUL',
+        district: 'BEŞİKTAŞ',
+      ),
+      ['ihbar_112'],
+    );
+    expect(
+      registry
+          .availablePortalsFor(
+            template: parkingOnly112Template,
+            city: 'İSTANBUL',
+            district: 'BEŞİKTAŞ',
+          )
+          .map((p) => p.id)
+          .toList(),
+      ['ihbar_112', 'besiktas_bel', 'ibb_whatsapp'],
+    );
+
+    expect(
+      registry.resolveDefaultPortalIds(
+        template: municipalOnlyTemplate,
+        city: 'İSTANBUL',
+        district: 'BAĞCILAR',
+      ),
+      ['bagcilar_whatsapp'],
+    );
+    expect(
+      registry
+          .availablePortalsFor(
+            template: municipalOnlyTemplate,
+            city: 'İSTANBUL',
+            district: 'BAĞCILAR',
+          )
+          .map((p) => p.id)
+          .toList(),
+      ['bagcilar_whatsapp', 'ibb_whatsapp'],
+    );
+
+    expect(
+      registry.resolveDefaultPortalIds(
+        template: municipalOnlyTemplate,
+        city: 'İSTANBUL',
+        district: 'ADALAR',
+      ),
+      ['ibb_whatsapp'],
+    );
+  });
+
+  test('Bridge360PortalAdapter sets v2 and SMS OTP flags for Sisli/Beykoz/Kadikoy', () {
+    final registry = PortalRegistry();
+    final sisli = registry.byId('sisli_bel') as Bridge360PortalAdapter;
+    final kadikoy = registry.byId('kadikoy_bel') as Bridge360PortalAdapter;
+    final beykoz = registry.byId('beykoz_bel') as Bridge360PortalAdapter;
+
+    expect(sisli.config.isV2, isTrue);
+    expect(sisli.config.requiresSmsOtp, isTrue);
+    expect(sisli.verificationMode, PortalVerificationMode.recaptchaAndSmsOtp);
+    expect(kadikoy.config.requiresSmsOtp, isTrue);
+    expect(beykoz.entryUrl, contains('tscf=3'));
+
+    final payload = sisli.buildFillPayload(
+      profile: sampleProfile,
+      draft: sampleDraft.copyWith(district: 'ŞİŞLİ'),
+      template: sampleTemplate,
+    );
+    expect(payload['portalName'], 'Şişli Belediyesi');
+    expect(payload['isV2'], isTrue);
+    expect(payload['requiresSmsOtp'], isTrue);
+    expect(payload['phone'], '5321234567');
+  });
+
+  test('WhatsAppPortalAdapter builds valid wa.me launch URIs', () {
+    final registry = PortalRegistry();
+    final ibb = registry.byId('ibb_whatsapp') as WhatsAppPortalAdapter;
+
+    final withText = ibb.buildLaunchUri(
+      profile: sampleProfile,
+      draft: sampleDraft,
+      template: sampleTemplate,
+      includePrefilledText: true,
+    );
+    expect(withText.scheme, 'https');
+    expect(withText.host, 'wa.me');
+    expect(withText.path, '/905521530034');
+    expect(withText.queryParameters['text'], 'Test şikayet açıklaması');
+
+    final empty = ibb.buildLaunchUri(
+      profile: sampleProfile,
+      draft: sampleDraft,
+      template: sampleTemplate,
+      includePrefilledText: false,
+    );
+    expect(empty.toString(), 'https://wa.me/905521530034');
+  });
+
+  test('CitationFormatter resolves display names across all registered portals', () {
+    expect(CitationFormatter.portalDisplayName('kadikoy_bel'), 'Kadıköy Belediyesi');
+    expect(
+      CitationFormatter.portalDisplayName('ibb_whatsapp'),
+      'İBB Çözüm Merkezi (WhatsApp 153)',
+    );
+    expect(CitationFormatter.portalDisplayName('besiktas_bel'), 'Beşiktaş Belediyesi');
+  });
+}

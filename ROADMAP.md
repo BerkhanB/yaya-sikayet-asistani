@@ -1,0 +1,73 @@
+# ROADMAP — `sikayet_uygulamasi`
+
+## Şu An (Aktif Durum)
+- **Aktif Faz:** Faz 1.5 (Güvenilirlik, Güvenlik & Saha Doğrulaması) — P0/P1 sertleştirme turu ve tüm otomatik testler tamamlandı; gerçek Android cihazda son doğrulama bekliyor
+- **Son Doğrulama (2026-12-26):**
+  - `node --test test/adapters/js_adapters_test.mjs`: 13/13 geçti (Beşiktaş `NİSBETİYE`/`büyükdere cd` + 112 v1.1.39 3 adım zorunlu alan, AntD seçim doğrulama ve fotoğraf yükleme hata kontrolleri)
+  - `flutter analyze`: 0 sorun
+  - `flutter test`: 70/70 test geçti (şifreleme anahtar yönetimi, sessiz veri kaybı engeli, silinen taslak yarış koşulu, WebView navigasyon izin listesi, JSON dosya yolu doğrulaması, EXIF/GPS yarış/eski fotoğraf koruması, kurum bazlı metin/karakter sınırı, mükerrer kontrol)
+  - `scripts/check_agent_kit.ps1`: OK
+- **Sıradaki Adım:** Gerçek Android cihazda son doğrulama, ardından kullanıcı onayıyla GitHub'a push.
+
+---
+
+Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalışan her ajan, tamamladığı adımları `[x]` olarak işaretler, yukarıdaki **Şu An** bloğunu güncel tutar ve sıradaki fazı bozmadan ilerler.
+
+---
+
+## Faz 0 — Ajan Ortamı, Planlama ve Geliştirme Altyapısı
+- [x] Beşiktaş Belediyesi (`bridge360.besiktas.bel.tr`) ve 112 İhbar Web (`ihbar.ng112.gov.tr`) teknik incelemesi
+- [x] Proje anayasası (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), karar günlüğü (`docs/DECISIONS.md`), genel plan (`docs/PROJECT_PLAN.md`), portal standardı (`docs/PORTAL_ADAPTERS.md`), skill dizini (`SKILLS.md`), `.agents/skills/` ve `scripts/check_agent_kit.ps1` kurulumu
+- [x] Windows geliştirme ortamına Flutter 3.50.4, taşınabilir JDK 17 (`C:\Android\jdk-17`) ve Android SDK (35/36/37) kurulumu
+- [x] `sikayet_uygulamasi/` içinde `flutter create` ile Android + iOS + Web iskeletinin oluşturulması
+
+---
+
+## Faz 1 — Kişisel PoC (Çekirdek İmplementasyon Tamamlandı)
+- [x] Kişisel profil ekranı (T.C. Kimlik algoritma doğrulaması, 10 haneli telefon formatı, doğum tarihi, varsayılan adresler)
+- [x] 9 yaya öncelikli şablon (`assets/templates/pedestrian_templates.json` — inşaat önü yaya yolu eksikliği dahil, doğrulanmamış kesin varsayımlar temizlenmiş)
+- [x] `TemplateEngine`, `KeywordTemplateMatcher` ve pasif `TextEnhancerService` (`PassthroughEnhancer`)
+- [x] Fotoğraf çekme/seçme + Android "Paylaş → Uygulama" (`ShareIntakeService`)
+- [x] EXIF GPS & çekim zamanı (`observedAt`) + canlı GPS fallback + Beşiktaş 23 mahalle & Türkçe sokak kısaltma eşleştirmesi
+- [x] On-device ML Kit plaka tanıma + kullanıcı doğrulamalı `PlateCandidate` akışı
+- [x] Beşiktaş Belediyesi (`besiktas_bel`) ve 112 İhbar Web (`ihbar_112`) WebView adaptörleri
+
+---
+
+## Faz 1.5 — Güvenilirlik, Gizlilik ve Saha Doğrulaması
+*Kod ve otomatik testler tamamlandı; gerçek cihaz doğrulaması açık.*
+
+- [x] **Şifreli yerel depolama, anahtar yönetimi & sessiz veri kaybı engeli:** Profil, geçmiş ve otomatik taslak AES-256-GCM + Android Keystore (`resetOnError` kaldırıldı; okuma hatasında anahtar rotasyonu ve üzerine yazma engelli, kullanıcıya uyarı banner'ı gösterilir), JSON içe aktarmada `SafePathValidator` ile dosya yolu/kimlik doğrulaması, `allowBackup=false`, `data_extraction_rules.xml`, **"Tüm Yerel Verileri Sil"**
+- [x] **WebView HTTPS & navigasyon güvenliği:** `PortalSecurityGuard.isAllowedNavigation` ile ana çerçeve/alt çerçeve (yalnızca CAPTCHA alt çerçeveleri izinli), `SikayetBridge` köprü mesajı ve dosya seçici doğrulaması
+- [x] **Taslak sıfırlama, kurtarma & yarış koşulu koruması:** Gönderim sonrası temiz taslak, monoton nesil/epoch korumasıyla silinen taslağın yeniden kaydedilmemesi ve eski OCR/EXIF/GPS callback'lerinin yeni taslağa sızmaması, 6 saatten eski fotoğraflarda canlı GPS'in otomatik uygulanmaması, "Yeniden Kullan" akışında eski fotoğrafların taşınmaması
+- [x] **112 3-adımlı zorunlu alan & fotoğraf yükleme doğrulaması:** Adım 1 (5 zorunlu alan + AntD seçim onayı + Emniyet radio), Adım 2 (50–3000 karakter + JPG/PNG & 15 MB + `.ant-upload-list-item-error` kontrolü), Adım 3 (6 zorunlu alan + `kvkk1..3` `.checked` doğrulaması)
+- [x] **Kuruma özel gönderim metni & nihai karakter sınırları:** `PortalSubmission.submittedDescription` ile kurum bazlı gönderilen metnin ayrı saklanması; gönderim öncesi `PortalSecurityGuard.validateDescriptions` (Beşiktaş 10–2000, 112 50–3000 karakter); harici adres çözümlemenin (`allowExternalGeocoding`) varsayılan kapalı olması
+- [x] **Sağlam JS adaptörleri & sokak kısaltma motoru:** `normAscii` tutarlılığı (`ŞİKAYET`/`EMNİYET`), `büyükdere cd` → `BÜYÜKDERE CADDESİ` token/kısaltma eşleştiricisi + belirsiz çoklu eşleşme uyarısı, DOM hazır bekleme, alan bazlı durum özeti paneli
+- [x] **Olay (Incident) + Çoklu Kurum Başvurusu veri modeli:** Tek olay altında 112 + Beşiktaş ayrı takip no/durum/metin takibi, kalıcı yerel fotoğraf depolama, çözülmüş/taslak kayıtların atıf ve mükerrer kontrolünden hariç tutulması, kurum adlı atıf metni
+- [x] **Otomatik güvenlik, sertleştirme & JS DOM testleri:** `safe_path_validator_test`, `portal_security_guard_test`, `encrypted_storage_test`, `draft_plates_and_incident_test`, `hardening_regression_test`, `geo_utils_test`, `test/adapters/js_adapters_test.mjs`
+- [ ] Gerçek Android cihazda Beşiktaş Belediyesi & 112 İhbar Web canlı form doldurma, dosya seçici ve CAPTCHA doğrulaması (sahte başvuru göndermeden)
+
+---
+
+## Faz 2 — Web (Hafif Mod), iOS Hazırlığı ve Kullanılabilirlik
+- [x] Flutter Web derlemesi (`flutter build web`) ve Web hafif modu (hassas T.C. istemeden şablon + GPS + geçmiş + kopyala/aç)
+- [ ] iOS izin/yapılandırma düzenlemeleri (`Info.plist`, Share Extension) ve iOS derlemesi
+- [ ] Opsiyonel tamamen çevrimdışı Beşiktaş mahalle/sokak GeoJSON veritabanı & harita pin ince ayarı (`flutter_map`)
+- [ ] Release APK boyut optimizasyonu (`--split-per-abi`, R8/ProGuard)
+- [ ] Opsiyonel yüksek doğruluklu plaka tanıma desteği (on-device ONNX FastALPR veya yerel FastAPI köprüsü)
+
+---
+
+## Faz 3 — Modüler AI Yönlendirmesi ve Akıllı Şablon Eşleştirme
+- [ ] `AiHandoffEnhancer`: Mevcut aboneliklerle (ChatGPT, Claude, Gemini) sıfır API maliyetli 1-dokunuş prompt + fotoğraf yönlendirme ve pano dönüş algılama
+- [ ] Opsiyonel BYOK (kendi API anahtarını giren kullanıcılar için direkt metin iyileştirme)
+- [ ] `LocalModelTemplateMatcher`: Serbest yazılan şikayet metnini en uygun şablona ve hedef kuruma eşleyen küçük yerel (on-device) model
+
+---
+
+## Faz 4 — Çoklu Belediye, CİMER, Resmi Sistemler ve Topluluk Sürümü
+- [x] Konuma (İl/İlçe) göre otomatik ilgili belediye adaptörünü önerme (İstanbul 39 ilçe seçimi + rol tabanlı yönlendirme)
+- [x] Bridge 360 ortak adaptörü (`bridge360.js` v1/v2 + SMS OTP) ile 21 İstanbul ilçesi + WhatsApp alternatifi (`ibb_whatsapp` İBB 153 + 6 ilçe)
+- [ ] Kalan İstanbul belediyeleri: ulakBELL (8 ilçe), Universal e-Belediye (3 ilçe), Esenler OMIS ve İBB Web (`/yeni-basvuru` oturumlu inceleme)
+- [ ] **CİMER ve e-Devlet tabanlı resmi sistemler:** Güvenli manuel e-Devlet girişi sonrası yardımcı doldurma / rehberli kopyala-yapıştır adaptörü
+- [ ] Topluluk şablon paketleri ve mağaza dağıtım hazırlığı

@@ -1,0 +1,277 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sikayet_uygulamasi/data/templates/keyword_template_matcher.dart';
+import 'package:sikayet_uygulamasi/data/templates/template_engine.dart';
+import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
+import 'package:sikayet_uygulamasi/domain/models/complaint_template.dart';
+
+void main() {
+  late List<ComplaintTemplate> templates;
+  late TemplateEngine engine;
+  late KeywordTemplateMatcher matcher;
+
+  setUpAll(() {
+    final raw =
+        File('assets/templates/pedestrian_templates.json').readAsStringSync();
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    templates = decoded
+        .map((e) => ComplaintTemplate.fromJson(e as Map<String, dynamic>))
+        .toList();
+    engine = TemplateEngine();
+    matcher = KeywordTemplateMatcher();
+  });
+
+  group('pedestrian_templates.json integrity', () {
+    test(
+        'preserves all 9 legacy ids, has 14 unique templates, valid portals & groups, and < 750 char municipal bodies',
+        () {
+      expect(templates.length, 14);
+      const legacyIds = {
+        'sidewalk_parking_vehicle',
+        'sidewalk_occupation_business',
+        'construction_missing_pedestrian_path',
+        'sidewalk_bollard_request',
+        'crosswalk_request',
+        'water_pooling_road_repair',
+        'sidewalk_cleaning',
+        'accessibility_ramp_issue',
+        'street_lighting_safety',
+      };
+      final ids = <String>{};
+      const validPortals = {'besiktas_bel', 'ihbar_112'};
+      final validGroupIds = kTemplateGroups.map((g) => g.id).toSet();
+
+      for (final t in templates) {
+        expect(ids.add(t.id), isTrue, reason: 'Duplicate id ${t.id}');
+        expect(t.keywords.length, greaterThanOrEqualTo(4));
+        expect(t.defaultPortals, isNotEmpty);
+        expect(t.groupIds, isNotEmpty, reason: 'Missing groupIds in ${t.id}');
+        for (final g in t.groupIds) {
+          expect(validGroupIds.contains(g), isTrue, reason: 'Invalid group $g');
+        }
+        for (final p in t.defaultPortals) {
+          expect(validPortals.contains(p), isTrue);
+        }
+        // Municipal raw bodyTemplate must stay strictly under 750 characters.
+        expect(
+          t.bodyTemplate.length,
+          lessThan(750),
+          reason: '${t.id} bodyTemplate is ${t.bodyTemplate.length} chars (>= 750)',
+        );
+        // Flat-HTML safe structured markers + 3071 petition right citation.
+        expect(t.bodyTemplate, contains('OLAY:'));
+        expect(t.bodyTemplate, contains('HUKUKİ DAYANAK:'));
+        expect(t.bodyTemplate, contains('TALEP:'));
+        expect(t.bodyTemplate, contains('3071'));
+
+        if (t.defaultPortals.contains('ihbar_112')) {
+          final short112 = t.portalBodyTemplates['ihbar_112'];
+          expect(short112, isNotNull, reason: 'Missing ihbar_112 short body in ${t.id}');
+          expect(short112!.length, lessThan(320));
+          expect(short112.contains('3071'), isFalse);
+        }
+      }
+
+      for (final legacy in legacyIds) {
+        expect(ids.contains(legacy), isTrue, reason: 'Missing legacy id $legacy');
+      }
+
+      // Cross-group check: vehicle parking must appear under BOTH hatali_park and kaldirim_isgali.
+      final parkTpl =
+          templates.firstWhere((t) => t.id == 'sidewalk_parking_vehicle');
+      expect(parkTpl.groupIds, containsAll(['hatali_park', 'kaldirim_isgali']));
+      expect(parkTpl.defaultPortals, ['ihbar_112']);
+      expect(parkTpl.allowedPortalIds, ['ihbar_112', 'besiktas_bel']);
+
+      // Non-112 templates (e.g. crosswalk request) must NOT offer ihbar_112.
+      final crosswalkTpl =
+          templates.firstWhere((t) => t.id == 'crosswalk_request');
+      expect(crosswalkTpl.supports112, isFalse);
+      expect(crosswalkTpl.allowedPortalIds, ['besiktas_bel']);
+    });
+
+    test('renders cleanly with empty optional fields (no leftover braces)', () {
+      for (final t in templates) {
+        final draft = ComplaintDraft(
+          templateId: t.id,
+          neighborhood: 'ABBASAĞA',
+          observedAt: DateTime(2026, 12, 26, 15, 30),
+        );
+        final rendered = engine.render(template: t, draft: draft);
+        expect(rendered.contains('{'), isFalse, reason: 'Leftover { in ${t.id}');
+        expect(rendered.contains('}'), isFalse, reason: 'Leftover } in ${t.id}');
+        expect(rendered.contains('\n\n\n'), isFalse);
+        expect(rendered, contains('ABBASAĞA Mahallesi'));
+        expect(rendered, contains('26.12.2026 15:30'));
+
+        if (t.portalBodyTemplates.containsKey('ihbar_112')) {
+          final short112 = engine.render(
+            template: t,
+            draft: draft,
+            portalId: 'ihbar_112',
+          );
+          expect(short112.contains('{'), isFalse);
+          expect(short112.contains('}'), isFalse);
+          expect(short112, contains('ABBASAĞA Mahallesi'));
+          expect(short112, contains('bir araç'));
+        }
+      }
+    });
+
+    test('renders 112 short text with plate + optional brand/color cleanly', () {
+      final parkRamp =
+          templates.firstWhere((t) => t.id == 'sidewalk_parking_ramp');
+      final draft = ComplaintDraft(
+        templateId: parkRamp.id,
+        selectedSubOptionId: 'in_front_of_ramp',
+        neighborhood: 'SİNANPAŞA',
+        street: 'Barbaros Bulvarı',
+        detectedPlates: const ['34 ABC 123'],
+        vehicleDescription: 'beyaz Fiat Egea',
+        userNote: 'Geçiş tamamen kapalı',
+        observedAt: DateTime(2026, 12, 26, 10, 15),
+      );
+      final map = engine.renderAllPortals(template: parkRamp, draft: draft);
+      final text112 = map['ihbar_112']!;
+      final textBel = map['besiktas_bel']!;
+
+      expect(text112, contains('34 ABC 123 plakalı beyaz Fiat Egea araç'));
+      expect(text112, contains('engelli rampasının önüne'));
+      expect(text112, contains('Geçiş tamamen kapalı.'));
+      expect(text112.contains('HUKUKİ DAYANAK'), isFalse);
+
+      expect(textBel, contains('HUKUKİ DAYANAK:'));
+      expect(textBel, contains('Tespit Edilen Araç/Plaka: 34 ABC 123 (beyaz Fiat Egea)'));
+      expect(textBel, contains('3071'));
+    });
+
+    test('substitutes subOptions for sidewalk vs roadside water pooling', () {
+      final water =
+          templates.firstWhere((t) => t.id == 'water_pooling_road_repair');
+      final sidewalkDraft = ComplaintDraft(
+        templateId: water.id,
+        selectedSubOptionId: 'sidewalk_puddle',
+        neighborhood: 'ABBASAĞA',
+        observedAt: DateTime(2026, 12, 26, 9, 0),
+      );
+      final roadsideDraft = sidewalkDraft.copyWith(
+        selectedSubOptionId: 'roadside_puddle',
+      );
+
+      final sidewalkText = engine.render(template: water, draft: sidewalkDraft);
+      final roadsideText = engine.render(template: water, draft: roadsideDraft);
+
+      expect(sidewalkText, contains('yaya kaldırımı üzerinde yoğun su birikintisi'));
+      expect(roadsideText, contains('kaldırım yanındaki taşıt yolunda yoğun su birikmekte'));
+    });
+
+    test('includes GPS coordinates in konum_satiri when available and enabled',
+        () {
+      final park =
+          templates.firstWhere((t) => t.id == 'sidewalk_parking_vehicle');
+      final withGps = ComplaintDraft(
+        templateId: park.id,
+        neighborhood: 'ABBASAĞA',
+        street: 'Bağdat Caddesi',
+        latitude: 41.078951,
+        longitude: 29.011942,
+        locationSource: LocationSource.exif,
+        observedAt: DateTime(2026, 12, 26, 11, 20),
+      );
+
+      final belWithGps = engine.render(template: park, draft: withGps);
+      final s112WithGps = engine.render(
+        template: park,
+        draft: withGps,
+        portalId: 'ihbar_112',
+      );
+      expect(belWithGps, contains('(GPS: 41.07895, 29.01194)'));
+      expect(s112WithGps, contains('(GPS: 41.07895, 29.01194)'));
+
+      final optOut = withGps.copyWith(includeCoordinatesInText: false);
+      expect(
+        engine.render(template: park, draft: optOut).contains('GPS:'),
+        isFalse,
+      );
+      expect(
+        engine
+            .render(template: park, draft: optOut, portalId: 'ihbar_112')
+            .contains('GPS:'),
+        isFalse,
+      );
+    });
+  });
+
+  group('KeywordTemplateMatcher', () {
+    test('ranks sidewalk vehicle parking first for parked car note', () async {
+      final ranked = await matcher.rankTemplates(
+        'Kaldırıma araba park etmiş geçilmiyor',
+        templates,
+        hasPlate: true,
+      );
+      expect(ranked.first.template.id, 'sidewalk_parking_vehicle');
+    });
+
+    test('ranks ramp parking first for engelli rampası önüne park note',
+        () async {
+      final ranked = await matcher.rankTemplates(
+        'Engelli rampası önüne araç park etmiş sarı çizgi kapalı',
+        templates,
+        hasPlate: true,
+      );
+      expect(ranked.first.template.id, 'sidewalk_parking_ramp');
+    });
+
+    test('ranks water pooling first for rain puddle note', () async {
+      final ranked = await matcher.rankTemplates(
+        'Yağmur yağınca yolda su birikiyor mazgal tıkalı araçlar su sıçratıyor',
+        templates,
+      );
+      expect(ranked.first.template.id, 'water_pooling_road_repair');
+    });
+
+    test('ranks metal bollard first for duba request', () async {
+      final ranked = await matcher.rankTemplates(
+        'Araçlar sürekli kaldırıma çıkıyor metal duba takılmasını istiyoruz',
+        templates,
+      );
+      expect(ranked.first.template.id, 'sidewalk_bollard_request');
+    });
+
+    test('ranks construction missing pedestrian path first for şantiye note',
+        () async {
+      final ranked = await matcher.rankTemplates(
+        'İnşaat şantiye önünde kaldırım kapalı yaya yolu yok taşıt yolundan yürüyoruz',
+        templates,
+      );
+      expect(ranked.first.template.id, 'construction_missing_pedestrian_path');
+    });
+
+    test('ranks scooter occupation first for e-skuter note', () async {
+      final ranked = await matcher.rankTemplates(
+        'Kaldırıma elektrikli skuter martı bırakmışlar engel oluyor',
+        templates,
+      );
+      expect(ranked.first.template.id, 'sidewalk_occupation_scooter');
+    });
+
+    test('ranks fall hazard first for open manhole / guardrail note', () async {
+      final ranked = await matcher.rankTemplates(
+        'Açık rögar kırık kapak düşme tehlikesi var korkuluk yok',
+        templates,
+      );
+      expect(ranked.first.template.id, 'pedestrian_fall_hazard');
+    });
+
+    test('ranks overgrown vegetation first for overhanging branch note',
+        () async {
+      final ranked = await matcher.rankTemplates(
+        'Ağaç dalları budama yapılmamış lambayı kapatıyor baş çarpıyor',
+        templates,
+      );
+      expect(ranked.first.template.id, 'sidewalk_overgrown_vegetation');
+    });
+  });
+}

@@ -1,0 +1,67 @@
+---
+description: Core architectural rules, safety boundaries, and operating guidelines for all agents working on sikayet_uygulamasi.
+---
+
+# AGENTS.md — `sikayet_uygulamasi`
+
+Bu dosya, `sikayet_uygulamasi` projesi üzerinde çalışan tüm yapay zeka ajanları (Antigravity, Claude Code, Codex, Cursor vb.) ve geliştiriciler için **bağlayıcı proje anayasasıdır**. Kod yazmadan, paket eklemeden veya mimari karar almadan önce buradaki kuralları ve ilgili plan belgelerini kontrol et.
+
+## 1. Proje Özeti ve Vizyon
+
+`sikayet_uygulamasi`, vatandaşların özellikle **yaya öncelikli kentsel sorunları** (kaldırım işgali, hatalı park, metal duba / yaya geçidi talebi, su biriken/bozuk yol, kaldırım temizliği vb.) telefonlarından saniyeler içinde resmi kurumlara bildirebilmesini sağlayan, **Flutter** tabanlı, modüler ve **cihaz-öncelikli (local-first)** bir uygulamadır.
+
+- **İlk hedef (PoC):** Android APK — Beşiktaş Belediyesi (`bridge360.besiktas.bel.tr`) + 112 İhbar Web (`ihbar.ng112.gov.tr`).
+- **Orta/uzun vade:** iOS desteği, indirmeden çalışabilen **Flutter Web (hafif mod)**, başka vatandaşlarla paylaşılabilirlik, yeni belediyeler (İBB, Kadıköy, Şişli vb.) ve CİMER dahil diğer resmi sistemler.
+- **Klasör adı kuralı:** Windows/Gradle Unicode hatalarını önlemek için klasör ve Dart paket adı daima ASCII (`sikayet_uygulamasi`) kalır. Arayüzde görünen isim Türkçe olabilir.
+
+## 2. Zorunlu Güvenlik, Hukuk ve Mahremiyet Kuralları
+
+Bu kurallar **hiçbir koşulda esnetilemez**:
+
+1. **CAPTCHA / Bot Koruması Aşılmaz:** reCAPTCHA, hCaptcha, Cloudflare Turnstile veya SMS/OTP doğrulamalarını çözen, atlayan, bekleten veya gizleyen hiçbir kod, servis ya da otomasyon eklenmez. Tüm portal adaptörleri formu doldurup **son onayı ve CAPTCHA'yı görünür WebView'da kullanıcıya bırakır** (*human-in-the-loop*).
+2. **e-Devlet / Resmi Kimlik Bilgisi Saklanmaz:** CİMER gibi e-Devlet girişi gerektiren sistemlerde şifre/giriş otomasyonu yapılmaz; kullanıcı resmi oturumu kendisi açar.
+3. **Kişisel Veri Cihazda Kalır (Zero-Backend PII):** T.C. Kimlik No, doğum tarihi, telefon, adres ve şikayet geçmişi hiçbir harici sunucuya gönderilmez. Yerel güvenli depolama kullanılır.
+4. **Gerçek Kişisel Veri Repoya Girmez:** Testlerde sadece sahte/örnek veriler kullanılır. Üst dizindeki `personal_info.json` dosyası okunmaz veya kopyalanmaz.
+5. **Ücretli Harici API Zorunluluğu Yok:** Konum (EXIF + OS Geocoder / OSM Nominatim), plaka tanıma (on-device ML Kit) ve şablon metin üretimi varsayılan olarak **sıfır API maliyetiyle** çalışmalıdır.
+
+## 3. Mimari İlkeler (Bozulmaması Gereken Kontratlar)
+
+Tüm özellikler aşağıdaki modüler arayüzler üzerinden geliştirilir; UI widget'ları doğrudan platform/portal detayına bağlanmaz:
+
+1. **Platform Soyutlaması (Android + iOS + Web):**
+   - Native-only eklentiler (`webview_flutter`, `google_mlkit_text_recognition`, `receive_sharing_intent`, `sqflite`, native `geocoding`) doğrudan UI'dan import edilmez.
+   - Her yetenek bir servis arayüzü arkasında durur (`PortalSubmissionService`, `PlateRecognitionService`, `GeocodingService`, `HistoryRepository`, `ShareIntakeService`).
+   - **Web (hafif mod) kuralı:** Uygulama Web'de derlendiğinde derleme hatası veya runtime crash vermemelidir. Web'de desteklenmeyen yetenekler (ör. cross-origin WebView JS enjeksiyonu, ML Kit) temiz fallback'e düşer (ör. *"Metni Kopyala & Portalı Aç"*, manuel plaka girişi).
+2. **Portal Adaptör Sistemi:**
+   - Her resmi kurum (`besiktas_bel`, `ihbar_112`, ileride `ibb`, `cimer` vb.) `PortalAdapter` arayüzünü uygular ve kendi metadata + WebView JS betiğini taşır.
+   - Yeni belediye/kurum eklemek çekirdek akışı değiştirmeden yalnızca yeni bir adaptör kaydetmekle mümkün olmalıdır. (Detay: `docs/PORTAL_ADAPTERS.md`)
+3. **Şablon Motoru (AI-Öncesi İlk Sürüm):**
+   - Başlangıç sürümünde **aktif AI entegrasyonu yoktur**. Şablonlar yapılandırılmış JSON (`assets/templates.json`) olarak tutulur ve yer tutucularla (`{mahalle}`, `{sokak}`, `{plaka}`, `{not}`, `{onceki_sikayetler}` vb.) deterministik olarak doldurulur.
+4. **Gelecek AI ve Yerel Sınıflandırıcı Kancaları:**
+   - `TextEnhancerService`: Şimdilik `PassthroughEnhancer` (devre dışı/pasif). İleride ChatGPT/Claude/Gemini yönlendirme (`AiHandoffEnhancer`) veya opsiyonel API takılacaktır.
+   - `TemplateMatcherService`: Şimdilik hafif yerel Türkçe anahtar-kelime/skor eşleştirici (`KeywordTemplateMatcher`). İleride küçük bir yerel on-device model (TFLite / embedding) aynı arayüze takılacaktır.
+5. **Geçmiş ve Atıf Motoru:**
+   - Gönderilen her kayıt tarih, koordinat, adres, şablon, plaka, hedef portal ve takip numarası ile yerel olarak saklanır.
+   - Yeni şikayet hazırlanırken aynı yakın konum (~75 m) + aynı kategori veya aynı plaka ile eşleşen geçmiş kayıtlar otomatik önerilir ve tek dokunuşla resmi atıf cümlesi üretilir.
+
+## 4. Proje Belgeleri, Test ve İletişim Disiplini
+
+- **Karar Günlüğü:** `docs/DECISIONS.md` (soru sormadan veya tasarım değiştirmeden önce kontrol et)
+- **Plan:** `docs/PROJECT_PLAN.md`
+- **Portal Standardı:** `docs/PORTAL_ADAPTERS.md`
+- **Yol Haritası:** `ROADMAP.md` (en üstteki "Şu An" bloğu güncel durumu gösterir)
+- **Skill Dizini:** `SKILLS.md` ve `.agents/skills/`
+- **Doküman Kontrolü:** `scripts/check_agent_kit.ps1` (boyut limitleri, skill eşleşmesi ve kırık yollar)
+
+### Test Dürüstlüğü ve Kod Disiplini
+1. **Testler cevabı koddan kopyalamaz:** Beklenen test değerleri kodun kendi çıktısından değil kuraldan/formülden türetilir (ör. T.C. Kimlik algoritması, Haversine mesafesi, TR plaka regexi, şablon çıktısı).
+2. **Yeşile çekmek için test zayıflatılmaz:** Assertion silinmez, tolerans gevşetilmez, skip eklenmez. Mevcut bir testin beklentisi gerçekten yanlışsa neden değiştiği 1 satır açıklanır.
+3. **Direkt ilerle, gereksiz katman ekleme:** "Ne olur ne olmaz" feature flag veya kullanılmayan yedek kod bırakma (planlı `TextEnhancerService` ve `TemplateMatcherService` arayüzleri hariç). Yeni kod yazmadan önce mevcut servis/adaptörün tekrar kullanılıp kullanılamayacağını kontrol et.
+
+### Hızlı İletişim ve Çalışma Protokolü
+1. Göreve başlamadan önce `ROADMAP.md` ("Şu An" bloğu) ve `docs/DECISIONS.md` dosyalarına bak; kapsam dışına kayma.
+2. İlgili workspace skill'ini (`.agents/skills/`) oku.
+3. Cevabı `docs/DECISIONS.md`'de belli olan veya tek mantıklı yolu bulunan konularda soru sorma — yap ve 1 satırda bildir. Gerçek bir karar gerekiyorsa kısa **A / B + öneri** formatında sor.
+4. Uzun log veya diff yapıştırma; kısa özet + dosya linki ver.
+5. Yeni bir karar alındığında aynı turda `docs/DECISIONS.md`'ye 1 satır ekle; faz/görev bittiğinde `ROADMAP.md` kutucuğunu ve "Şu An" bloğunu güncelle.
+6. Kod değişikliğinden sonra `flutter analyze` ve `flutter test` çalıştır; doküman/skill değiştiyse `scripts/check_agent_kit.ps1` ile doğrula. GitHub push ve yayın adımlarını kullanıcı onayı olmadan yapma.

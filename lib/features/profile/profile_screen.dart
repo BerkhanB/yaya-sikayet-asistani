@@ -1,0 +1,507 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/app_controller.dart';
+import '../../core/platform/platform_capabilities.dart';
+import '../../core/validators/turkish_validators.dart';
+import '../../portals/istanbul_portals.dart';
+
+class ProfileScreen extends StatefulWidget {
+  final AppController controller;
+  final ValueChanged<bool>? onDirtyChanged;
+
+  const ProfileScreen({
+    super.key,
+    required this.controller,
+    this.onDirtyChanged,
+  });
+
+  @override
+  State<ProfileScreen> createState() => ProfileScreenState();
+}
+
+class ProfileScreenState extends State<ProfileScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late TextEditingController _firstNameCtrl;
+  late TextEditingController _lastNameCtrl;
+  late TextEditingController _tcCtrl;
+  late TextEditingController _phoneCtrl;
+  late TextEditingController _emailCtrl;
+  late TextEditingController _neighborhoodCtrl;
+  late TextEditingController _streetCtrl;
+  late TextEditingController _addressCtrl;
+
+  String _birthDay = '';
+  String _birthMonth = '';
+  String _birthYear = '';
+  String _district = 'BEŞİKTAŞ';
+  String _neighborhood = '';
+  bool _autoCheckConsents = true;
+  bool _allowExternalGeocoding = false;
+  bool _shareFullAddressWith112 = false;
+
+  static final List<String> _days =
+      List.generate(31, (i) => (i + 1).toString());
+  static final List<String> _years =
+      List.generate(95, (i) => (2020 - i).toString());
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFromController();
+  }
+
+  void _syncFromController() {
+    final p = widget.controller.profile;
+    _firstNameCtrl = TextEditingController(text: p.firstName);
+    _lastNameCtrl = TextEditingController(text: p.lastName);
+    _tcCtrl = TextEditingController(text: p.identityNumber);
+    _phoneCtrl = TextEditingController(text: p.phoneNumber);
+    _emailCtrl = TextEditingController(text: p.email);
+    _neighborhoodCtrl = TextEditingController(text: p.defaultNeighborhood);
+    _streetCtrl = TextEditingController(text: p.defaultStreet);
+    _addressCtrl = TextEditingController(text: p.defaultAddress);
+    _birthDay = p.birthDay;
+    _birthMonth = p.birthMonth;
+    _birthYear = p.birthYear;
+    _district = _resolveIstanbulDistrict(p.defaultDistrict) ?? 'BEŞİKTAŞ';
+    _neighborhood = p.defaultNeighborhood;
+    _autoCheckConsents = p.autoCheckConsents;
+    _allowExternalGeocoding = p.allowExternalGeocoding;
+    _shareFullAddressWith112 = p.shareFullAddressWith112;
+
+    for (final c in [
+      _firstNameCtrl,
+      _lastNameCtrl,
+      _tcCtrl,
+      _phoneCtrl,
+      _emailCtrl,
+      _neighborhoodCtrl,
+      _streetCtrl,
+      _addressCtrl,
+    ]) {
+      c.addListener(_notifyDirty);
+    }
+  }
+
+  String? _resolveIstanbulDistrict(String raw) {
+    final folded = TurkishValidators.foldToAsciiUpper(raw);
+    if (folded.isEmpty) return null;
+    for (final d in kIstanbulDistricts) {
+      if (TurkishValidators.foldToAsciiUpper(d) == folded) return d;
+    }
+    return null;
+  }
+
+  bool get _isBesiktasSelected =>
+      TurkishValidators.foldToAsciiUpper(_district) == 'BESIKTAS';
+
+  bool get hasUnsavedChanges {
+    final p = widget.controller.profile;
+    final currentMah =
+        _isBesiktasSelected ? _neighborhood : _neighborhoodCtrl.text.trim();
+    return _firstNameCtrl.text.trim() != p.firstName ||
+        _lastNameCtrl.text.trim() != p.lastName ||
+        _tcCtrl.text.trim() != p.identityNumber ||
+        _phoneCtrl.text.trim() != p.phoneNumber ||
+        _emailCtrl.text.trim() != p.email ||
+        _streetCtrl.text.trim() != p.defaultStreet ||
+        _addressCtrl.text.trim() != p.defaultAddress ||
+        _birthDay != p.birthDay ||
+        _birthMonth != p.birthMonth ||
+        _birthYear != p.birthYear ||
+        TurkishValidators.foldToAsciiUpper(_district) !=
+            TurkishValidators.foldToAsciiUpper(p.defaultDistrict) ||
+        currentMah != p.defaultNeighborhood ||
+        _autoCheckConsents != p.autoCheckConsents ||
+        _allowExternalGeocoding != p.allowExternalGeocoding ||
+        _shareFullAddressWith112 != p.shareFullAddressWith112;
+  }
+
+  void _notifyDirty() {
+    widget.onDirtyChanged?.call(hasUnsavedChanges);
+  }
+
+  Future<bool> saveProfileFromExternal() => _save();
+
+  @override
+  void dispose() {
+    _firstNameCtrl.dispose();
+    _lastNameCtrl.dispose();
+    _tcCtrl.dispose();
+    _phoneCtrl.dispose();
+    _emailCtrl.dispose();
+    _neighborhoodCtrl.dispose();
+    _streetCtrl.dispose();
+    _addressCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<bool> _save() async {
+    if (!_formKey.currentState!.validate()) return false;
+    final resolvedMah =
+        _isBesiktasSelected ? _neighborhood : _neighborhoodCtrl.text.trim();
+    final updated = widget.controller.profile.copyWith(
+      firstName: _firstNameCtrl.text.trim(),
+      lastName: _lastNameCtrl.text.trim(),
+      identityNumber: _tcCtrl.text.trim(),
+      birthDay: _birthDay,
+      birthMonth: _birthMonth,
+      birthYear: _birthYear,
+      phoneNumber: _phoneCtrl.text.trim(),
+      email: _emailCtrl.text.trim(),
+      defaultDistrict: _district,
+      defaultNeighborhood: resolvedMah,
+      defaultStreet: _streetCtrl.text.trim(),
+      defaultAddress: _addressCtrl.text.trim(),
+      autoCheckConsents: _autoCheckConsents,
+      allowExternalGeocoding: _allowExternalGeocoding,
+      shareFullAddressWith112: _shareFullAddressWith112,
+    );
+    await widget.controller.saveProfile(updated);
+    _notifyDirty();
+    if (!mounted) return true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Profil bilgileri şifreli olarak bu cihaza kaydedildi.'),
+      ),
+    );
+    return true;
+  }
+
+  Future<void> _wipeAllData() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tüm Yerel Verileri Sil'),
+        content: const Text(
+          'Kişisel profiliniz, şifreleme anahtarınız, tüm şikayet geçmişiniz ve kaydedilmiş olay fotoğrafları bu cihazdan kalıcı olarak silinecek. Emin misiniz?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('İptal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Hepsini Sil'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    await widget.controller.wipeAllLocalData();
+    if (!mounted) return;
+    setState(() {
+      _firstNameCtrl.clear();
+      _lastNameCtrl.clear();
+      _tcCtrl.clear();
+      _phoneCtrl.clear();
+      _emailCtrl.clear();
+      _neighborhoodCtrl.clear();
+      _streetCtrl.clear();
+      _addressCtrl.clear();
+      _birthDay = '';
+      _birthMonth = '';
+      _birthYear = '';
+      _district = 'BEŞİKTAŞ';
+      _neighborhood = '';
+      _autoCheckConsents = true;
+      _allowExternalGeocoding = false;
+      _shareFullAddressWith112 = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Tüm yerel veriler kalıcı olarak silindi.')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final neighborhoods = widget.controller.besiktasNeighborhoods;
+    final isWeb = PlatformCapabilities.isWeb;
+
+    return Form(
+      key: _formKey,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        children: [
+          Card(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: ListTile(
+              leading: const Icon(Icons.enhanced_encryption_outlined),
+              title: Text(
+                isWeb
+                    ? 'Web Hafif Modu — Hassas Bilgi Gerekmez'
+                    : 'Şifreli Yerel Depolama (Bulut Yedeklemesi Kapalı)',
+              ),
+              subtitle: Text(
+                isWeb
+                    ? 'Web modunda otomatik form doldurma yapılamadığından T.C. Kimlik ve telefon girmeniz gerekmez; yalnızca varsayılan mahalle/sokak seçebilirsiniz.'
+                    : 'Kişisel bilgileriniz ve şikayet geçmişiniz AES-256-GCM + Android Keystore ile yalnızca bu cihazda şifreli saklanır; bulut yedeklemesine dahil edilmez.',
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (!isWeb) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _firstNameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Ad *',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Zorunlu' : null,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextFormField(
+                    controller: _lastNameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Soyad *',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Zorunlu' : null,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _tcCtrl,
+              keyboardType: TextInputType.number,
+              maxLength: 11,
+              decoration: const InputDecoration(
+                labelText: 'T.C. Kimlik No *',
+                border: OutlineInputBorder(),
+              ),
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return 'Zorunlu';
+                if (!TurkishValidators.isValidTcKimlik(v)) {
+                  return 'Geçerli 11 haneli T.C. Kimlik No giriniz';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Doğum Tarihi (Belediye formları için)',
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('d_$_birthDay'),
+                    initialValue: _days.contains(_birthDay) ? _birthDay : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Gün',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: _days
+                        .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                        .toList(),
+                    onChanged: (v) => setState(() => _birthDay = v ?? ''),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 2,
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('m_$_birthMonth'),
+                    initialValue:
+                        TurkishValidators.turkishMonths.contains(_birthMonth)
+                            ? _birthMonth
+                            : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Ay',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: TurkishValidators.turkishMonths
+                        .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                        .toList(),
+                    onChanged: (v) => setState(() => _birthMonth = v ?? ''),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 2,
+                  child: DropdownButtonFormField<String>(
+                    key: ValueKey('y_$_birthYear'),
+                    initialValue:
+                        _years.contains(_birthYear) ? _birthYear : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Yıl',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: _years
+                        .map((y) => DropdownMenuItem(value: y, child: Text(y)))
+                        .toList(),
+                    onChanged: (v) => setState(() => _birthYear = v ?? ''),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _phoneCtrl,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Cep Telefonu *',
+                hintText: '5XXXXXXXXX',
+                border: OutlineInputBorder(),
+              ),
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return 'Zorunlu';
+                if (TurkishValidators.normalizeTurkishPhone(v) == null) {
+                  return 'Geçerli bir cep telefonu (5XX...) giriniz';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'E-Posta (112 İhbar için zorunlu)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+          Text(
+            'Varsayılan Adres (GPS kullanılmadığında)',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            key: ValueKey('dist_$_district'),
+            initialValue: _resolveIstanbulDistrict(_district),
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Varsayılan İlçe (İstanbul)',
+              border: OutlineInputBorder(),
+            ),
+            items: kIstanbulDistricts
+                .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                .toList(),
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() {
+                final prevWasBesiktas = _isBesiktasSelected;
+                _district = v;
+                if (prevWasBesiktas != _isBesiktasSelected) {
+                  _neighborhood = '';
+                  _neighborhoodCtrl.clear();
+                }
+              });
+              _notifyDirty();
+            },
+          ),
+          const SizedBox(height: 10),
+          if (_isBesiktasSelected)
+            DropdownButtonFormField<String>(
+              key: ValueKey('mah_$_neighborhood'),
+              initialValue:
+                  neighborhoods.contains(_neighborhood) ? _neighborhood : null,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Varsayılan Beşiktaş Mahallesi',
+                border: OutlineInputBorder(),
+              ),
+              items: neighborhoods
+                  .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                  .toList(),
+              onChanged: (v) {
+                setState(() => _neighborhood = v ?? '');
+                _notifyDirty();
+              },
+            )
+          else
+            TextFormField(
+              controller: _neighborhoodCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Varsayılan Mahalle',
+                hintText: 'Örn: Caferağa veya Moda',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: _streetCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Varsayılan Cadde / Sokak',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: _addressCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Açık Adres (112 İhbar için varsayılan)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('112 ile tam adresi paylaş'),
+            subtitle: const Text(
+              'Kapalıyken 112 "Adresiniz" alanına yalnızca ilçe (örn. BEŞİKTAŞ) yazılır; açıkken yukarıdaki açık adresiniz paylaşılır.',
+            ),
+            value: _shareFullAddressWith112,
+            onChanged: (v) {
+              setState(() => _shareFullAddressWith112 = v);
+              _notifyDirty();
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('KVKK ve onay kutularını otomatik işaretle'),
+            subtitle: const Text(
+              'Kapatırsanız KVKK / açık rıza kutularını formda kendiniz işaretlersiniz.',
+            ),
+            value: _autoCheckConsents,
+            onChanged: (v) {
+              setState(() => _autoCheckConsents = v);
+              _notifyDirty();
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('GPS koordinatından otomatik adres çöz'),
+            subtitle: const Text(
+              'Varsayılan olarak kapalıdır (gizlilik için). Açarsanız GPS koordinatlarınız sokak/mahalle çözümlemek için OS veya OpenStreetMap Nominatim servisine gönderilir.',
+            ),
+            value: _allowExternalGeocoding,
+            onChanged: (v) {
+              setState(() => _allowExternalGeocoding = v);
+              _notifyDirty();
+            },
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: _save,
+            icon: const Icon(Icons.save_outlined),
+            label: const Text('Profili Şifreli Kaydet'),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: _wipeAllData,
+            icon: const Icon(Icons.delete_forever_outlined),
+            label: const Text('Tüm Yerel Verileri Sil'),
+          ),
+        ],
+      ),
+    );
+  }
+}

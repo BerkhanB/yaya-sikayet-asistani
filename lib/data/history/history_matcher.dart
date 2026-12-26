@@ -1,0 +1,236 @@
+import '../../core/geo/geo_utils.dart';
+import '../../core/validators/turkish_validators.dart';
+import '../../domain/models/complaint_draft.dart';
+import '../../domain/models/complaint_record.dart';
+import '../../portals/portal_registry.dart';
+
+enum MatchReason { samePlate, nearbySameTopic, sameStreetSameTemplate }
+
+class PriorComplaintMatch {
+  final ComplaintRecord record;
+  final MatchReason reason;
+  final double? distanceMeters;
+
+  const PriorComplaintMatch({
+    required this.record,
+    required this.reason,
+    this.distanceMeters,
+  });
+
+  String get reasonLabel {
+    switch (reason) {
+      case MatchReason.samePlate:
+        return 'Aynı plaka';
+      case MatchReason.nearbySameTopic:
+        final m = distanceMeters?.round();
+        return m == null ? 'Yakın konum' : 'Yakın konum (${m}m)';
+      case MatchReason.sameStreetSameTemplate:
+        return 'Aynı mahalle/sokak';
+    }
+  }
+}
+
+/// Finds related historical incidents so the user can cite them in one tap,
+/// and checks for recent duplicate submissions to the same portal.
+class HistoryMatcher {
+  static const double defaultRadiusMeters = 75.0;
+
+  static List<PriorComplaintMatch> findRelated({
+    required ComplaintDraft draft,
+    required String templateCategory,
+    required List<ComplaintRecord> history,
+    double radiusMeters = defaultRadiusMeters,
+  }) {
+    final draftPlates = draft.detectedPlates
+        .map(TurkishValidators.canonicalPlate)
+        .where((p) => p.isNotEmpty)
+        .toSet();
+
+    final hasDraftGps = draft.latitude != null && draft.longitude != null;
+    final draftMah = TurkishValidators.foldToAsciiUpper(draft.neighborhood);
+    final draftStreetCore =
+        GeoUtils.parseStreetCanonical(draft.street).core;
+
+    final results = <PriorComplaintMatch>[];
+
+    for (final rec in history) {
+      // Only cite active open submitted incidents (exclude drafts and resolved ones).
+      if (!rec.isActiveForCitation) continue;
+
+      // 1. Same verified license plate (highest priority, distance-independent)
+      if (draftPlates.isNotEmpty && rec.plates.isNotEmpty) {
+        final recPlates = rec.plates
+            .map(TurkishValidators.canonicalPlate)
+            .where((p) => p.isNotEmpty)
+            .toSet();
+        if (draftPlates.intersection(recPlates).isNotEmpty) {
+          results.add(
+            PriorComplaintMatch(record: rec, reason: MatchReason.samePlate),
+          );
+          continue;
+        }
+      }
+
+      final sameTopic =
+          rec.templateId == draft.templateId || rec.category == templateCategory;
+
+      // 2. Nearby coordinates (<= 75 m) + same category or template
+      if (sameTopic &&
+          hasDraftGps &&
+          rec.latitude != null &&
+          rec.longitude != null) {
+        final dist = GeoUtils.haversineDistanceMeters(
+          draft.latitude!,
+          draft.longitude!,
+          rec.latitude!,
+          rec.longitude!,
+        );
+        if (dist <= radiusMeters) {
+          results.add(
+            PriorComplaintMatch(
+              record: rec,
+              reason: MatchReason.nearbySameTopic,
+              distanceMeters: dist,
+            ),
+          );
+        }
+        // When both draft and record have GPS, NEVER fall back to street matching
+        // (avoids matching two points 500 m apart on the same long avenue).
+        continue;
+      }
+
+      // 3. Fallback ONLY when GPS is unavailable on either side: same neighborhood + street + template
+      if (!hasDraftGps &&
+          rec.templateId == draft.templateId &&
+          draftMah.isNotEmpty &&
+          draftStreetCore.isNotEmpty) {
+        final recMah = TurkishValidators.foldToAsciiUpper(rec.neighborhood);
+        final recStreetCore = GeoUtils.parseStreetCanonical(rec.street).core;
+        if (recMah == draftMah && recStreetCore == draftStreetCore) {
+          results.add(
+            PriorComplaintMatch(
+              record: rec,
+              reason: MatchReason.sameStreetSameTemplate,
+            ),
+          );
+        }
+      }
+    }
+
+    results.sort((a, b) {
+      if (a.reason == MatchReason.samePlate &&
+          b.reason != MatchReason.samePlate) {
+        return -1;
+      }
+      if (b.reason == MatchReason.samePlate &&
+          a.reason != MatchReason.samePlate) {
+        return 1;
+      }
+      return b.record.createdAt.compareTo(a.record.createdAt);
+    });
+
+    return results;
+  }
+
+  /// Detects if a very similar incident was already submitted to `portalId`
+  /// within [window] (default 2 hours), helping prevent accidental duplicates.
+  static ComplaintRecord? findRecentDuplicate({
+    required ComplaintDraft draft,
+    required String portalId,
+    required List<ComplaintRecord> history,
+    Duration window = const Duration(hours: 2),
+    DateTime? now,
+  }) {
+    final cutoff = (now ?? DateTime.now()).subtract(window);
+    final draftPlates = draft.detectedPlates
+        .map(TurkishValidators.canonicalPlate)
+        .where((p) => p.isNotEmpty)
+        .toSet();
+    final draftMah = TurkishValidators.foldToAsciiUpper(draft.neighborhood);
+    final draftStreetCore = GeoUtils.parseStreetCanonical(draft.street).core;
+
+    for (final rec in history) {
+      final sub = rec.submissionFor(portalId);
+      if (sub == null ||
+          sub.status != ComplaintStatus.submitted ||
+          sub.submittedAt.isBefore(cutoff)) {
+        continue;
+      }
+
+      if (draftPlates.isNotEmpty && rec.plates.isNotEmpty) {
+        final recPlates =
+            rec.plates.map(TurkishValidators.canonicalPlate).toSet();
+        if (draftPlates.intersection(recPlates).isNotEmpty) return rec;
+      }
+
+      if (rec.templateId == draft.templateId) {
+        if (draft.latitude != null &&
+            draft.longitude != null &&
+            rec.latitude != null &&
+            rec.longitude != null) {
+          final dist = GeoUtils.haversineDistanceMeters(
+            draft.latitude!,
+            draft.longitude!,
+            rec.latitude!,
+            rec.longitude!,
+          );
+          if (dist <= 50.0) return rec;
+        } else if (draftMah.isNotEmpty &&
+            draftStreetCore.isNotEmpty &&
+            draftMah == TurkishValidators.foldToAsciiUpper(rec.neighborhood) &&
+            draftStreetCore == GeoUtils.parseStreetCanonical(rec.street).core) {
+          return rec;
+        }
+      }
+    }
+    return null;
+  }
+}
+
+/// Formats formal Turkish prior-complaint citation paragraphs including portal names.
+class CitationFormatter {
+  static final PortalRegistry _registry = PortalRegistry();
+
+  static String portalDisplayName(String portalId) {
+    if (portalId == 'ihbar_112') return '112 İhbar Web';
+    return _registry.displayNameFor(portalId);
+  }
+
+  static String _formatRecordRef(ComplaintRecord r) {
+    final activeSubs = r.submissions
+        .where((s) => s.status == ComplaintStatus.submitted)
+        .toList();
+    final subsToUse = activeSubs.isNotEmpty ? activeSubs : r.submissions;
+
+    final trackParts = <String>[];
+    for (final s in subsToUse) {
+      if (s.trackingNumber.trim().isNotEmpty) {
+        trackParts.add(
+          '${portalDisplayName(s.portalId)} Takip No: ${s.trackingNumber.trim()}',
+        );
+      }
+    }
+    if (trackParts.isEmpty) return '';
+    return ' (${trackParts.join('; ')})';
+  }
+
+  static String formatPriorCitations(List<ComplaintRecord> records) {
+    if (records.isEmpty) return '';
+
+    final sorted = List<ComplaintRecord>.from(records)
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+    if (sorted.length == 1) {
+      final r = sorted.first;
+      final track = _formatRecordRef(r);
+      return 'Not: Bu konu/konum hakkında daha önce ${r.formattedDate} tarihinde$track bildirim yapılmış olup sorun devam etmektedir.';
+    }
+
+    final items = sorted.map((r) => '${r.formattedDate}${_formatRecordRef(r)}').toList();
+    final joined = items.length == 2
+        ? '${items[0]} ve ${items[1]}'
+        : '${items.sublist(0, items.length - 1).join(', ')} ve ${items.last}';
+
+    return 'Not: Bu konu/konum hakkında daha önce $joined tarihlerinde toplam ${sorted.length} kez daha bildirim yapılmış olup sorunun kalıcı olarak çözülmesini rica ederim.';
+  }
+}

@@ -1,0 +1,460 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../data/alpr/plate_recognition_factory.dart';
+import '../data/enhancers/passthrough_enhancer.dart';
+import '../data/geo/geocoding_service_impl.dart';
+import '../data/history/history_matcher.dart';
+import '../data/share/share_intake_factory.dart';
+import '../data/storage/aes_gcm_cipher.dart';
+import '../data/storage/incident_photo_store_factory.dart';
+import '../data/storage/local_draft_repository.dart';
+import '../data/storage/local_history_repository.dart';
+import '../data/storage/local_profile_repository.dart';
+import '../data/storage/secure_kv_store.dart';
+import '../data/templates/keyword_template_matcher.dart';
+import '../data/templates/template_engine.dart';
+import '../domain/models/complaint_draft.dart';
+import '../domain/models/complaint_record.dart';
+import '../domain/models/complaint_template.dart';
+import '../domain/models/user_profile.dart';
+import '../domain/services/service_interfaces.dart';
+import '../portals/portal_registry.dart';
+
+class PhotoExifAnalysis {
+  final DateTime? takenAt;
+  final ResolvedAddress? address;
+
+  const PhotoExifAnalysis({this.takenAt, this.address});
+}
+
+class AppController extends ChangeNotifier {
+  final SecureKeyValueStore secureStore;
+  final AesGcmCipher? cipher;
+  final ProfileRepository profileRepo;
+  final HistoryRepository historyRepo;
+  final LocalDraftRepository draftRepo;
+  final PlatformIncidentPhotoStore photoStore;
+  final TemplateEngine templateEngine;
+  final TemplateMatcherService templateMatcher;
+  final TextEnhancerService textEnhancer;
+  final PlateRecognitionService plateService;
+  final GeocodingService geocodingService;
+  final ShareIntakeService shareIntakeService;
+  final PortalRegistry portalRegistry;
+
+  bool isInitialized = false;
+  UserProfile profile = const UserProfile();
+  List<ComplaintTemplate> templates = const [];
+  List<String> besiktasNeighborhoods = const [];
+  List<ComplaintRecord> history = const [];
+  SavedDraftEntry? pendingRecoveredDraft;
+
+  List<String> pendingSharedPhotos = const [];
+  StreamSubscription<List<String>>? _shareSub;
+  int _draftSaveGeneration = 0;
+
+  /// Non-null when encrypted storage could not be decrypted on startup or read.
+  /// Surfaced to the UI so data loss or keystore failures are never silent.
+  String? get storageWarning {
+    final warnings = <String>[];
+    if (profileRepo is LocalProfileRepository) {
+      final err = (profileRepo as LocalProfileRepository).lastError;
+      if (err != null && err.isNotEmpty) warnings.add(err);
+    }
+    if (historyRepo is LocalHistoryRepository) {
+      final err = (historyRepo as LocalHistoryRepository).lastError;
+      if (err != null && err.isNotEmpty) warnings.add(err);
+    }
+    final draftErr = draftRepo.lastError;
+    if (draftErr != null && draftErr.isNotEmpty) warnings.add(draftErr);
+    if (warnings.isEmpty) return null;
+    return warnings.join('\n');
+  }
+
+  AppController._internal({
+    required this.secureStore,
+    this.cipher,
+    required this.profileRepo,
+    required this.historyRepo,
+    required this.draftRepo,
+    required this.photoStore,
+    required this.templateEngine,
+    required this.templateMatcher,
+    required this.textEnhancer,
+    required this.plateService,
+    required this.geocodingService,
+    required this.shareIntakeService,
+    required this.portalRegistry,
+  });
+
+  factory AppController({
+    SecureKeyValueStore? secureStore,
+    ProfileRepository? profileRepo,
+    HistoryRepository? historyRepo,
+    LocalDraftRepository? draftRepo,
+    PlatformIncidentPhotoStore? photoStore,
+    TemplateEngine? templateEngine,
+    TemplateMatcherService? templateMatcher,
+    TextEnhancerService? textEnhancer,
+    PlateRecognitionService? plateService,
+    GeocodingService? geocodingService,
+    ShareIntakeService? shareIntakeService,
+    PortalRegistry? portalRegistry,
+  }) {
+    final store = secureStore ?? FlutterSecureStorageKvStore();
+    final cipher = AesGcmCipher(store);
+    return AppController._internal(
+      secureStore: store,
+      cipher: cipher,
+      profileRepo:
+          profileRepo ?? LocalProfileRepository(secureStore: store, cipher: cipher),
+      historyRepo:
+          historyRepo ?? LocalHistoryRepository(secureStore: store, cipher: cipher),
+      draftRepo:
+          draftRepo ?? LocalDraftRepository(secureStore: store, cipher: cipher),
+      photoStore: photoStore ?? PlatformIncidentPhotoStore(),
+      templateEngine: templateEngine ?? TemplateEngine(),
+      templateMatcher: templateMatcher ?? KeywordTemplateMatcher(),
+      textEnhancer: textEnhancer ?? const PassthroughEnhancer(),
+      plateService: plateService ?? PlatformPlateRecognitionService(),
+      geocodingService: geocodingService ?? FreeGeocodingService(),
+      shareIntakeService: shareIntakeService ?? PlatformShareIntakeService(),
+      portalRegistry: portalRegistry ?? PortalRegistry(),
+    );
+  }
+
+  Future<void> initialize() async {
+    final results = await Future.wait([
+      profileRepo.load(),
+      templateEngine.loadTemplates(),
+      templateEngine.loadBesiktasNeighborhoods(),
+      historyRepo.loadAll(),
+      draftRepo.loadIfFresh(),
+    ]);
+
+    profile = results[0] as UserProfile;
+    templates = results[1] as List<ComplaintTemplate>;
+    besiktasNeighborhoods = results[2] as List<String>;
+    history = results[3] as List<ComplaintRecord>;
+    pendingRecoveredDraft = results[4] as SavedDraftEntry?;
+
+    if (shareIntakeService.isSupported) {
+      final initialPhotos =
+          await shareIntakeService.getInitialSharedPhotoPaths();
+      if (initialPhotos.isNotEmpty) {
+        pendingSharedPhotos = initialPhotos;
+      }
+      _shareSub = shareIntakeService.sharedPhotoPathsStream.listen((paths) {
+        if (paths.isNotEmpty) {
+          pendingSharedPhotos = paths;
+          notifyListeners();
+        }
+      });
+    }
+
+    isInitialized = true;
+    notifyListeners();
+  }
+
+  List<String> consumePendingSharedPhotos() {
+    final photos = List<String>.from(pendingSharedPhotos);
+    pendingSharedPhotos = const [];
+    return photos;
+  }
+
+  Future<void> saveProfile(UserProfile updated) async {
+    profile = updated;
+    await profileRepo.save(updated);
+    notifyListeners();
+  }
+
+  Future<void> autosaveDraft(
+    ComplaintDraft draft, {
+    bool manualDescriptionEdited = false,
+    bool manual112Edited = false,
+  }) async {
+    final gen = ++_draftSaveGeneration;
+    if (draft.hasMeaningfulWork(
+      defaultNeighborhood: profile.defaultNeighborhood,
+      defaultStreet: profile.defaultStreet,
+    )) {
+      if (gen != _draftSaveGeneration) return;
+      await draftRepo.save(
+        draft,
+        manualDescriptionEdited: manualDescriptionEdited,
+        manual112Edited: manual112Edited,
+      );
+      // If clearSavedDraft() was invoked while save was in-flight, clean up immediately!
+      if (gen != _draftSaveGeneration) {
+        await draftRepo.clearSaved();
+      }
+    } else {
+      if (gen != _draftSaveGeneration) return;
+      await draftRepo.clearSaved();
+    }
+  }
+
+  Future<void> clearSavedDraft() async {
+    _draftSaveGeneration++;
+    pendingRecoveredDraft = null;
+    await draftRepo.clearSaved();
+    notifyListeners();
+  }
+
+  void dismissRecoveredDraftBanner() {
+    pendingRecoveredDraft = null;
+    notifyListeners();
+  }
+
+  /// Wipes all encrypted local profile data, incident history, keys, and photos.
+  Future<void> wipeAllLocalData() async {
+    await profileRepo.clear();
+    await historyRepo.clearAll();
+    await draftRepo.clearSaved();
+    await photoStore.clearAll();
+    await secureStore.deleteAll();
+    cipher?.clearCachedKey();
+    profile = const UserProfile();
+    history = const [];
+    pendingRecoveredDraft = null;
+    notifyListeners();
+  }
+
+  ComplaintTemplate? templateById(String id) {
+    for (final t in templates) {
+      if (t.id == id) return t;
+    }
+    return templates.isNotEmpty ? templates.first : null;
+  }
+
+  /// Returns the user's most frequently used templates based on local history,
+  /// padded with high-frequency defaults when history is sparse.
+  List<ComplaintTemplate> mostUsedTemplates({int limit = 4}) {
+    if (templates.isEmpty) return const [];
+    final counts = <String, int>{};
+    for (final rec in history) {
+      counts[rec.templateId] = (counts[rec.templateId] ?? 0) + 1;
+    }
+
+    final rankedIds = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    final result = <ComplaintTemplate>[];
+    final added = <String>{};
+
+    void addById(String id) {
+      if (result.length >= limit || added.contains(id)) return;
+      for (final t in templates) {
+        if (t.id == id) {
+          result.add(t);
+          added.add(id);
+          return;
+        }
+      }
+    }
+
+    for (final entry in rankedIds) {
+      addById(entry.key);
+    }
+
+    const defaults = [
+      'sidewalk_parking_vehicle',
+      'sidewalk_occupation_business',
+      'construction_missing_pedestrian_path',
+      'water_pooling_road_repair',
+    ];
+    for (final id in defaults) {
+      addById(id);
+    }
+    for (final t in templates) {
+      if (result.length >= limit) break;
+      if (added.add(t.id)) result.add(t);
+    }
+    return result;
+  }
+
+  Future<List<TemplateMatch>> suggestTemplates(
+    String text, {
+    bool hasPlate = false,
+  }) {
+    return templateMatcher.rankTemplates(text, templates, hasPlate: hasPlate);
+  }
+
+  List<PriorComplaintMatch> findRelatedHistory(
+    ComplaintDraft draft,
+    ComplaintTemplate template,
+  ) {
+    return HistoryMatcher.findRelated(
+      draft: draft,
+      templateCategory: template.category,
+      history: history,
+    );
+  }
+
+  ComplaintRecord? findRecentDuplicate(ComplaintDraft draft, String portalId) {
+    return HistoryMatcher.findRecentDuplicate(
+      draft: draft,
+      portalId: portalId,
+      history: history,
+    );
+  }
+
+  String renderDescription(
+    ComplaintDraft draft,
+    ComplaintTemplate template, {
+    String? portalId,
+  }) {
+    final refs = history
+        .where((r) => draft.referencedRecordIds.contains(r.id))
+        .toList();
+    return templateEngine.render(
+      template: template,
+      draft: draft,
+      referencedRecords: refs,
+      portalId: portalId,
+    );
+  }
+
+  Map<String, String> renderPortalDescriptions(
+    ComplaintDraft draft,
+    ComplaintTemplate template,
+  ) {
+    final refs = history
+        .where((r) => draft.referencedRecordIds.contains(r.id))
+        .toList();
+    return templateEngine.renderAllPortals(
+      template: template,
+      draft: draft,
+      referencedRecords: refs,
+    );
+  }
+
+  Future<PhotoExifAnalysis> analyzePhotoExif(Uint8List bytes) async {
+    final exif = await geocodingService.readPhotoExif(bytes);
+    ResolvedAddress? addr;
+    if (exif.hasCoordinates) {
+      addr = await geocodingService.reverseGeocode(
+        exif.latitude!,
+        exif.longitude!,
+        besiktasNeighborhoods,
+        source: LocationSource.exif,
+        takenAt: exif.takenAt,
+        allowExternalService: profile.allowExternalGeocoding,
+      );
+    }
+    return PhotoExifAnalysis(takenAt: exif.takenAt, address: addr);
+  }
+
+  Future<ResolvedAddress?> detectCurrentGpsLocation() {
+    return geocodingService.resolveCurrentLocation(
+      besiktasNeighborhoods,
+      allowExternalService: profile.allowExternalGeocoding,
+    );
+  }
+
+  Future<List<String>> detectPlatesFromPath(String path) {
+    if (!plateService.isSupported) return Future.value(const []);
+    return plateService.recognizePlatesFromPath(path);
+  }
+
+  Future<List<DetectedPlateBox>> detectPlateBoxesFromPath(String path) {
+    if (!plateService.isSupported) return Future.value(const []);
+    return plateService.recognizePlateBoxesFromPath(path);
+  }
+
+  /// Records a portal submission under a shared Incident (`incidentId`), copying
+  /// photos into private local app storage once so multi-portal submissions stay
+  /// linked to the same real-world incident.
+  Future<ComplaintRecord> recordIncidentSubmission({
+    required String incidentId,
+    required ComplaintDraft draft,
+    required ComplaintTemplate template,
+    required String portalId,
+    required String trackingNumber,
+    ComplaintStatus status = ComplaintStatus.submitted,
+  }) async {
+    final now = DateTime.now();
+    final portalSubmittedText = draft.descriptionForPortal(portalId).trim();
+    final submission = PortalSubmission(
+      portalId: portalId,
+      trackingNumber: trackingNumber.trim(),
+      status: status,
+      submittedAt: now,
+      submittedDescription: portalSubmittedText,
+    );
+
+    final existingIdx = history.indexWhere((r) => r.id == incidentId);
+    if (existingIdx >= 0) {
+      final updated = history[existingIdx].upsertSubmission(submission);
+      await historyRepo.update(updated);
+      history = await historyRepo.loadAll();
+      notifyListeners();
+      return updated;
+    }
+
+    final persistedPhotos = await photoStore.persistPhotos(
+      incidentId: incidentId,
+      sourcePaths: draft.photoPaths,
+    );
+
+    final created = ComplaintRecord(
+      id: incidentId,
+      createdAt: now,
+      observedAt: draft.observedAt,
+      submissions: [submission],
+      templateId: template.id,
+      templateTitle: template.title,
+      category: template.category,
+      latitude: draft.latitude,
+      longitude: draft.longitude,
+      city: draft.city,
+      district: draft.district,
+      neighborhood: draft.neighborhood,
+      street: draft.street,
+      doorNo: draft.doorNo,
+      extraAddress: draft.extraAddress,
+      plates: draft.detectedPlates,
+      description: draft.renderedDescription.trim().isNotEmpty
+          ? draft.renderedDescription.trim()
+          : portalSubmittedText,
+      photoPaths: persistedPhotos,
+      referencedRecordIds: draft.referencedRecordIds,
+    );
+
+    await historyRepo.add(created);
+    history = await historyRepo.loadAll();
+    notifyListeners();
+    return created;
+  }
+
+  Future<void> updateHistoryRecord(ComplaintRecord record) async {
+    await historyRepo.update(record);
+    history = await historyRepo.loadAll();
+    notifyListeners();
+  }
+
+  Future<void> deleteHistoryRecord(String id) async {
+    await historyRepo.delete(id);
+    await photoStore.deleteIncidentPhotos(id);
+    history = await historyRepo.loadAll();
+    notifyListeners();
+  }
+
+  Future<String> exportHistoryJson() => historyRepo.exportJson();
+
+  Future<int> importHistoryJson(String rawJson) async {
+    final count = await historyRepo.importJson(rawJson);
+    history = await historyRepo.loadAll();
+    notifyListeners();
+    return count;
+  }
+
+  @override
+  void dispose() {
+    _shareSub?.cancel();
+    shareIntakeService.dispose();
+    super.dispose();
+  }
+}
