@@ -1914,6 +1914,8 @@ class _ComposerScreenState extends State<ComposerScreen>
                   final selected = _draft.selectedPortals.contains(portal.id);
                   final hasSms = portal.verificationMode ==
                           PortalVerificationMode.recaptchaAndSmsOtp ||
+                      portal.verificationMode ==
+                          PortalVerificationMode.imageCaptchaAndSmsOtp ||
                       portal.verificationMode == PortalVerificationMode.smsOtp;
                   return FilterChip(
                     avatar: portal.isWhatsAppChannel

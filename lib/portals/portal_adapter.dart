@@ -19,6 +19,8 @@ enum PortalVerificationMode {
   turnstile,
   smsOtp,
   recaptchaAndSmsOtp,
+  imageCaptcha,
+  imageCaptchaAndSmsOtp,
 }
 
 enum PortalFillCapability { webViewAutofill, guidedCopyPaste, whatsappHandoff }

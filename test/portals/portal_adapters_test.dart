@@ -9,6 +9,8 @@ import 'package:sikayet_uygulamasi/portals/ihbar112_adapter.dart';
 import 'package:sikayet_uygulamasi/portals/istanbul_portals.dart';
 import 'package:sikayet_uygulamasi/portals/portal_adapter.dart';
 import 'package:sikayet_uygulamasi/portals/portal_registry.dart';
+import 'package:sikayet_uygulamasi/portals/ulakbel_adapter.dart';
+import 'package:sikayet_uygulamasi/portals/universal_ebelediye_adapter.dart';
 import 'package:sikayet_uygulamasi/portals/whatsapp_adapter.dart';
 
 void main() {
@@ -146,6 +148,8 @@ void main() {
     final registry = PortalRegistry();
     expect(kIstanbulDistricts, hasLength(39));
     expect(kIstanbulBridge360Adapters, hasLength(21));
+    expect(kIstanbulUlakbelAdapters, hasLength(8));
+    expect(kIstanbulUniversalAdapters, hasLength(3));
 
     final ids = registry.all.map((a) => a.id).toList();
     expect(ids.toSet().length, ids.length);
@@ -312,6 +316,131 @@ void main() {
       CitationFormatter.portalDisplayName('ibb_whatsapp'),
       'İBB Çözüm Merkezi (WhatsApp 153)',
     );
-    expect(CitationFormatter.portalDisplayName('besiktas_bel'), 'Beşiktaş Belediyesi');
+    expect(
+      CitationFormatter.portalDisplayName('besiktas_bel'),
+      'Beşiktaş Belediyesi',
+    );
+    expect(
+      CitationFormatter.portalDisplayName('kagithane_bel'),
+      'Kağıthane Belediyesi',
+    );
+    expect(
+      CitationFormatter.portalDisplayName('esenyurt_bel'),
+      'Esenyurt Belediyesi',
+    );
+  });
+
+  test('PortalRegistry resolves Universal and ulakBELL defaults and prioritizes WebView over WhatsApp', () {
+    final registry = PortalRegistry();
+    const municipalOnlyTemplate = ComplaintTemplate(
+      id: 'broken_sidewalk',
+      title: 'Bozuk Kaldırım',
+      shortTitle: 'Kaldırım',
+      category: 'altyapi',
+      defaultPortals: ['besiktas_bel'],
+      besiktasContentType: 'ŞİKAYET',
+      requiresPlate: false,
+      keywords: ['kaldırım'],
+      bodyTemplate: 'Test',
+      optionalPromptHint: '',
+    );
+
+    expect(
+      registry.resolveDefaultPortalIds(
+        template: municipalOnlyTemplate,
+        city: 'İSTANBUL',
+        district: 'KAĞITHANE',
+      ),
+      ['kagithane_bel'],
+    );
+    expect(
+      registry
+          .availablePortalsFor(
+            template: municipalOnlyTemplate,
+            city: 'İSTANBUL',
+            district: 'KAĞITHANE',
+          )
+          .map((p) => p.id)
+          .toList(),
+      ['kagithane_bel', 'ibb_whatsapp'],
+    );
+
+    expect(
+      registry.resolveDefaultPortalIds(
+        template: municipalOnlyTemplate,
+        city: 'İSTANBUL',
+        district: 'ESENYURT',
+      ),
+      ['esenyurt_bel'],
+    );
+    expect(
+      registry
+          .availablePortalsFor(
+            template: municipalOnlyTemplate,
+            city: 'İSTANBUL',
+            district: 'ESENYURT',
+          )
+          .map((p) => p.id)
+          .toList(),
+      ['esenyurt_bel', 'esenyurt_whatsapp', 'ibb_whatsapp'],
+    );
+
+    expect(
+      registry.resolveDefaultPortalIds(
+        template: municipalOnlyTemplate,
+        city: 'İSTANBUL',
+        district: 'ZEYTİNBURNU',
+      ),
+      ['zeytinburnu_bel'],
+    );
+    expect(registry.byId('zeytinburnu_bel')?.entryUrl, contains(':8880'));
+  });
+
+  test('UniversalEbelediyeAdapter formats DD.MM.YYYY birthDate, splits name, and expands street', () {
+    final registry = PortalRegistry();
+    final kagithane = registry.byId('kagithane_bel') as UniversalEbelediyeAdapter;
+    final sancaktepe =
+        registry.byId('sancaktepe_bel') as UniversalEbelediyeAdapter;
+
+    expect(sancaktepe.verificationMode, PortalVerificationMode.recaptchaAndSmsOtp);
+    expect(kagithane.verificationMode, PortalVerificationMode.recaptchaV2);
+
+    final payload = kagithane.buildFillPayload(
+      profile: sampleProfile.copyWith(birthDay: '5', birthMonth: 'Mart', birthYear: '1992'),
+      draft: sampleDraft.copyWith(district: 'KAĞITHANE', street: 'büyükdere cd'),
+      template: sampleTemplate,
+    );
+    expect(payload['birthDate'], '05.03.1992');
+    expect(payload['firstName'], 'Deniz');
+    expect(payload['lastName'], 'Yılmaz');
+    expect(payload['phone'], '5321234567');
+    expect(payload['street'], 'BÜYÜKDERE CADDESİ');
+    expect(payload['subject'], sampleTemplate.title);
+  });
+
+  test('UlakbelPortalAdapter formats 3-part and DD.MM.YYYY dates, incidentAddress, and flags', () {
+    final registry = PortalRegistry();
+    final esenyurt = registry.byId('esenyurt_bel') as UlakbelPortalAdapter;
+    final bahcelievler =
+        registry.byId('bahcelievler_bel') as UlakbelPortalAdapter;
+
+    expect(esenyurt.config.isWebForm, isTrue);
+    expect(esenyurt.verificationMode, PortalVerificationMode.imageCaptcha);
+    expect(
+      bahcelievler.verificationMode,
+      PortalVerificationMode.imageCaptchaAndSmsOtp,
+    );
+
+    final payload = esenyurt.buildFillPayload(
+      profile: sampleProfile.copyWith(birthDay: '5', birthMonth: 'Mart', birthYear: '1992'),
+      draft: sampleDraft.copyWith(district: 'ESENYURT', neighborhood: 'CUMHURİYET'),
+      template: sampleTemplate,
+    );
+    expect(payload['birthDayPadded'], '05');
+    expect(payload['birthMonthNumber'], '03');
+    expect(payload['birthDate'], '05.03.1992');
+    expect(payload['isWebForm'], isTrue);
+    expect(payload['incidentAddress'], contains('CUMHURİYET Mahallesi'));
+    expect(payload['incidentAddress'], contains('BARBAROS BULVARI'));
   });
 }

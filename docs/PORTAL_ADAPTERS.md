@@ -88,7 +88,19 @@ class PortalCoverage {
   - **İlçe WhatsApp alternatifleri:** Arnavutköy (`905309195000`), Ataşehir (`905301664873`), Bağcılar (`905524100600`), Bakırköy (`905529127336`), Beykoz (`905338131010`), Esenyurt (`905338970000`).
 - **Kapsanan sonraki aşamalar:** ulakBELL (8 ilçe) ve Universal e-Belediye (3 ilçe) ortak adaptörleri + İBB Web (`/yeni-basvuru` giriş sonrası manuel oturumlu `authHostnames`).
 
-### 3.5 CİMER ve e-Devlet Kapılı Resmi Sistemler (`cimer`, ...) — **Faz 4**
+### 3.5 ulakBELL Ortak Adaptörü (8 İstanbul İlçesi) — **Eklendi (`feat/ulakbel-universal`)**
+- `UlakbelPortalAdapter` + `assets/adapters/ulakbel.js` (`WebBasvuru` 3-parçalı `field-birthDate` ve `WebForm` tek `GG.AA.YYYY` + `Olay Adresi` + KVKK varyantlarını tek betikte destekler; görsel CAPTCHA input'una ve `"Kişi Bilgilerimi Gizle"` kutusuna asla dokunmaz):
+  - **WebBasvuru:** Gaziosmanpaşa, Sultangazi, Zeytinburnu (`:8880` HTTPS).
+  - **WebBasvuru + SMS OTP:** Bahçelievler, Sultanbeyli.
+  - **WebForm:** Büyükçekmece, Esenyurt.
+  - **WebForm + SMS OTP:** Tuzla.
+
+### 3.6 Universal Yazılım e-Belediye Ortak Adaptörü (3 İstanbul İlçesi) — **Eklendi (`feat/ulakbel-universal`)**
+- `UniversalEbelediyeAdapter` + `assets/adapters/universal_ebelediye.js` (`/SikayetOneri/DilekSikayetOlustur` — girişsiz, reCAPTCHA, `#KonumAddress_MahalleKodu` → `#KonumAddress_SokakKodu` kademeli AJAX + `#KonumAddress_SokakAdi` fallback; `#uyrukCheckbox` ve `#GizliSikayet`'e asla dokunmaz):
+  - **reCAPTCHA:** Bayrampaşa, Kağıthane.
+  - **reCAPTCHA + SMS OTP:** Sancaktepe.
+
+### 3.7 CİMER ve e-Devlet Kapılı Resmi Sistemler (`cimer`, ...) — **Faz 4**
 - **Kimlik / Doğrulama:** `PortalAuthMode.edevletManual` — e-Devlet girişi kesinlikle kullanıcı tarafından yapılır.
 - **Önerilen Akış:**
   1. Kullanıcı uygulamada şikayet metnini (şablon + adres + geçmiş atıf) hazırlar.

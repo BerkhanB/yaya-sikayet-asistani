@@ -5,6 +5,7 @@ import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
 import 'package:sikayet_uygulamasi/portals/besiktas_adapter.dart';
 import 'package:sikayet_uygulamasi/portals/ihbar112_adapter.dart';
 import 'package:sikayet_uygulamasi/portals/portal_adapter.dart';
+import 'package:sikayet_uygulamasi/portals/portal_registry.dart';
 import 'package:sikayet_uygulamasi/portals/portal_security_guard.dart';
 
 class _TestAuthPortal extends PortalAdapter {
@@ -198,6 +199,28 @@ void main() {
           'http://giris.ibb.istanbul/',
           authPortal,
         ),
+        isFalse,
+      );
+    });
+
+    test('allows Zeytinburnu HTTPS :8880 origin and blocks HTTP downgrade', () {
+      final zeytinburnu = PortalRegistry().byId('zeytinburnu_bel')!;
+      const httpsUrl = 'https://ulakbel.zeytinburnu.bel.tr:8880/WebBasvuru//#/';
+      const httpUrl = 'http://ulakbel.zeytinburnu.bel.tr:8880/WebBasvuru//#/';
+      expect(
+        PortalSecurityGuard.isAllowedUrlString(httpsUrl, zeytinburnu),
+        isTrue,
+      );
+      expect(
+        PortalSecurityGuard.isAllowedNavigation(
+          Uri.parse(httpsUrl),
+          zeytinburnu,
+          isMainFrame: true,
+        ),
+        isTrue,
+      );
+      expect(
+        PortalSecurityGuard.isAllowedUrlString(httpUrl, zeytinburnu),
         isFalse,
       );
     });

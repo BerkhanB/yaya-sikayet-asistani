@@ -13,6 +13,8 @@ class PortalRegistry {
       : _adapters = adapters ??
             const [
               ...kIstanbulBridge360Adapters,
+              ...kIstanbulUlakbelAdapters,
+              ...kIstanbulUniversalAdapters,
               ...kIstanbulWhatsAppAdapters,
               Ihbar112PortalAdapter(),
             ];

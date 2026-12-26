@@ -1,6 +1,8 @@
 import 'besiktas_adapter.dart';
 import 'bridge360_adapter.dart';
 import 'portal_adapter.dart';
+import 'ulakbel_adapter.dart';
+import 'universal_ebelediye_adapter.dart';
 import 'whatsapp_adapter.dart';
 
 /// All 39 official Istanbul districts in Turkish uppercase (alphabetical).
@@ -316,5 +318,137 @@ const List<PortalAdapter> kIstanbulWhatsAppAdapters = [
     whatsappPhone: '905338970000',
     coverage: PortalCoverage(city: 'İSTANBUL', district: 'ESENYURT'),
     role: PortalRole.districtMunicipality,
+  ),
+];
+
+/// Verified Istanbul district municipalities running ulakBELL
+/// (`WebBasvuru` or `WebForm`).
+const List<PortalAdapter> kIstanbulUlakbelAdapters = [
+  UlakbelPortalAdapter(
+    UlakbelPortalConfig(
+      id: 'bahcelievler_bel',
+      displayName: 'Bahçelievler Belediyesi',
+      shortName: 'Bahçelievler Bel.',
+      district: 'BAHÇELİEVLER',
+      entryUrl: 'https://ulakbel.bahcelievler.bel.tr/WebBasvuru#/',
+      hostname: 'ulakbel.bahcelievler.bel.tr',
+      requiresSmsOtp: true,
+    ),
+  ),
+  UlakbelPortalAdapter(
+    UlakbelPortalConfig(
+      id: 'buyukcekmece_bel',
+      displayName: 'Büyükçekmece Belediyesi',
+      shortName: 'Büyükçekmece Bel.',
+      district: 'BÜYÜKÇEKMECE',
+      entryUrl: 'https://ulakbel.bcekmece.bel.tr/WebForm',
+      hostname: 'ulakbel.bcekmece.bel.tr',
+      isWebForm: true,
+    ),
+  ),
+  UlakbelPortalAdapter(
+    UlakbelPortalConfig(
+      id: 'esenyurt_bel',
+      displayName: 'Esenyurt Belediyesi',
+      shortName: 'Esenyurt Bel.',
+      district: 'ESENYURT',
+      entryUrl:
+          'https://ulakbel.esenyurt.bel.tr/WebForm/istek-sikayet-bilgi-edinme',
+      hostname: 'ulakbel.esenyurt.bel.tr',
+      isWebForm: true,
+    ),
+  ),
+  UlakbelPortalAdapter(
+    UlakbelPortalConfig(
+      id: 'gaziosmanpasa_bel',
+      displayName: 'Gaziosmanpaşa Belediyesi',
+      shortName: 'Gaziosmanpaşa Bel.',
+      district: 'GAZİOSMANPAŞA',
+      entryUrl: 'https://beyazmasa.gaziosmanpasa.bel.tr/WebBasvuru/#/',
+      hostname: 'beyazmasa.gaziosmanpasa.bel.tr',
+    ),
+  ),
+  UlakbelPortalAdapter(
+    UlakbelPortalConfig(
+      id: 'sultanbeyli_bel',
+      displayName: 'Sultanbeyli Belediyesi',
+      shortName: 'Sultanbeyli Bel.',
+      district: 'SULTANBEYLİ',
+      entryUrl: 'https://ulakbel.sultanbeyli.bel.tr/WebBasvuru/isteksikayet#/',
+      hostname: 'ulakbel.sultanbeyli.bel.tr',
+      requiresSmsOtp: true,
+    ),
+  ),
+  UlakbelPortalAdapter(
+    UlakbelPortalConfig(
+      id: 'sultangazi_bel',
+      displayName: 'Sultangazi Belediyesi',
+      shortName: 'Sultangazi Bel.',
+      district: 'SULTANGAZİ',
+      entryUrl:
+          'https://ulakbel.sultangazi.bel.tr/WebBasvuru/istekvesikayet-web',
+      hostname: 'ulakbel.sultangazi.bel.tr',
+    ),
+  ),
+  UlakbelPortalAdapter(
+    UlakbelPortalConfig(
+      id: 'tuzla_bel',
+      displayName: 'Tuzla Belediyesi',
+      shortName: 'Tuzla Bel.',
+      district: 'TUZLA',
+      entryUrl: 'https://ulakbel.tuzla.bel.tr/WebForm',
+      hostname: 'ulakbel.tuzla.bel.tr',
+      isWebForm: true,
+      requiresSmsOtp: true,
+    ),
+  ),
+  UlakbelPortalAdapter(
+    UlakbelPortalConfig(
+      id: 'zeytinburnu_bel',
+      displayName: 'Zeytinburnu Belediyesi',
+      shortName: 'Zeytinburnu Bel.',
+      district: 'ZEYTİNBURNU',
+      entryUrl: 'https://ulakbel.zeytinburnu.bel.tr:8880/WebBasvuru//#/',
+      hostname: 'ulakbel.zeytinburnu.bel.tr',
+    ),
+  ),
+];
+
+/// Verified Istanbul district municipalities running Universal Yazılım
+/// e-Belediye (`/SikayetOneri/DilekSikayetOlustur`).
+const List<PortalAdapter> kIstanbulUniversalAdapters = [
+  UniversalEbelediyeAdapter(
+    UniversalPortalConfig(
+      id: 'bayrampasa_bel',
+      displayName: 'Bayrampaşa Belediyesi',
+      shortName: 'Bayrampaşa Bel.',
+      district: 'BAYRAMPAŞA',
+      entryUrl:
+          'https://ebelediye.bayrampasa.bel.tr/SikayetOneri/DilekSikayetOlustur',
+      hostname: 'ebelediye.bayrampasa.bel.tr',
+    ),
+  ),
+  UniversalEbelediyeAdapter(
+    UniversalPortalConfig(
+      id: 'kagithane_bel',
+      displayName: 'Kağıthane Belediyesi',
+      shortName: 'Kağıthane Bel.',
+      district: 'KAĞITHANE',
+      entryUrl:
+          'https://e-belediye.kagithane.bel.tr/SikayetOneri/DilekSikayetOlustur/',
+      hostname: 'e-belediye.kagithane.bel.tr',
+    ),
+  ),
+  UniversalEbelediyeAdapter(
+    UniversalPortalConfig(
+      id: 'sancaktepe_bel',
+      displayName: 'Sancaktepe Belediyesi',
+      shortName: 'Sancaktepe Bel.',
+      district: 'SANCAKTEPE',
+      entryUrl:
+          'https://e-belediye.sancaktepe.bel.tr/SikayetOneri/DilekSikayetOlustur/',
+      hostname: 'e-belediye.sancaktepe.bel.tr',
+      requiresSmsOtp: true,
+    ),
   ),
 ];

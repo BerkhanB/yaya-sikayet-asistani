@@ -1,4 +1,4 @@
-// Real Node.js unit & DOM-simulation tests for bridge360.js and ihbar_112.js
+// Real Node.js unit & DOM-simulation tests for bridge360.js, ihbar_112.js, universal_ebelediye.js, and ulakbel.js
 // Run with: node --test test/adapters/js_adapters_test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -7,6 +7,8 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const besiktas = require("../../assets/adapters/bridge360.js");
 const ihbar112 = require("../../assets/adapters/ihbar_112.js");
+const universal = require("../../assets/adapters/universal_ebelediye.js");
+const ulakbel = require("../../assets/adapters/ulakbel.js");
 
 test("bridge360 v2 checks multiple kvkk checkboxes, fills form.address, and records smsOtp as manual", async () => {
   globalThis.Event = class Event { constructor(t) { this.type = t; } };
@@ -591,4 +593,268 @@ test("besiktas runAutofill does NOT re-prompt photo upload once photosAlreadyUpl
   const photoField = parsed.fields.find((f) => f.key === "photo");
   assert.equal(photoField.status, "filled");
   assert.equal(photoField.detail, "Fotoğraf eklendi");
+});
+
+test("universal_ebelediye fills fields, matches MAH/MAHALLE, cascades street or falls back, and never clicks uyruk/GizliSikayet", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeInput = (tag = "INPUT") => ({
+    tagName: tag,
+    value: "",
+    focus() {},
+    dispatchEvent() {},
+    scrollIntoView() {},
+  });
+  let uyrukClicked = false;
+  let gizliClicked = false;
+  const streetSel = {
+    options: [{ value: "", textContent: "Seçiniz" }],
+    value: "",
+    dispatchEvent() {},
+  };
+  const mahSel = {
+    options: [
+      { value: "", textContent: "Seçiniz" },
+      { value: "10", textContent: "ÇELİKTEPE MAHALLE" },
+      { value: "20", textContent: "ATATÜRK MAH." },
+    ],
+    value: "",
+    dispatchEvent(e) {
+      if (e.type === "change" && this.value === "10") {
+        streetSel.options = [
+          { value: "", textContent: "Seçiniz" },
+          { value: "101", textContent: "BÜYÜKDERE SOKAK" },
+          { value: "102", textContent: "BÜYÜKDERE CADDESİ" },
+        ];
+      }
+    },
+  };
+  const districtSel = {
+    options: [
+      { value: "", textContent: "Seçiniz" },
+      { value: "1", textContent: "KAĞITHANE" },
+    ],
+    value: "",
+    dispatchEvent() {},
+  };
+  const byId = {
+    Ad: makeInput(),
+    Soyad: makeInput(),
+    TcKimlikNoTextBox: makeInput(),
+    CepTelefonu: makeInput(),
+    Email: makeInput(),
+    DogumTarihInputKisi: makeInput(),
+    KonumAddress_IlceKodu: districtSel,
+    KonumAddress_MahalleKodu: mahSel,
+    KonumAddress_SokakKodu: streetSel,
+    KonumAddress_SokakAdi: makeInput(),
+    KonumAddress_KapiNo: makeInput(),
+    KonuBasligi: makeInput(),
+    KonuAciklamasi: makeInput("TEXTAREA"),
+    uyrukCheckbox: { checked: false, click() { uyrukClicked = true; } },
+    GizliSikayet: { checked: false, click() { gizliClicked = true; } },
+  };
+  globalThis.document = {
+    getElementById(id) { return byId[id] || null; },
+    querySelector(sel) {
+      if (sel.includes("#Ad")) return byId.Ad;
+      return null;
+    },
+    querySelectorAll() { return []; },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+
+  const raw = await universal.runAutofill({
+    portalName: "Kağıthane Belediyesi",
+    firstName: "Deniz",
+    lastName: "Yılmaz",
+    identityNumber: "10000000146",
+    birthDate: "05.03.1992",
+    phone: "5321234567",
+    email: "deniz@example.com",
+    district: "KAĞITHANE",
+    neighborhood: "Çeliktepe Mahallesi",
+    street: "büyükdere cd",
+    doorNo: "12",
+    subject: "Kaldırım İşgali",
+    description: "Kaldırım işgali şikayet metni.",
+    autoCheckConsents: true,
+    photoCount: 0,
+  });
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.ok, true);
+  assert.equal(byId.Ad.value, "Deniz");
+  assert.equal(byId.DogumTarihInputKisi.value, "05.03.1992");
+  assert.equal(mahSel.value, "10");
+  assert.equal(streetSel.value, "102");
+  assert.equal(uyrukClicked, false);
+  assert.equal(gizliClicked, false);
+});
+
+test("ulakbel WebBasvuru fills 3-part birthDate, maps TALEP->İstek, and never fills CAPTCHA", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeInput = (tag = "INPUT") => ({
+    tagName: tag,
+    value: "",
+    focus() {},
+    dispatchEvent() {},
+    scrollIntoView() {},
+  });
+  const daySel = {
+    options: [
+      { value: "-1", textContent: "Gün" },
+      { value: "05", textContent: "05" },
+    ],
+    value: "-1",
+    dispatchEvent() {},
+  };
+  const monthSel = {
+    options: [
+      { value: "-1", textContent: "Ay" },
+      { value: "03", textContent: "Mart" },
+    ],
+    value: "-1",
+    dispatchEvent() {},
+  };
+  const yearInput = makeInput();
+  const birthGroup = {
+    querySelectorAll(sel) { return sel === "select" ? [daySel, monthSel] : []; },
+    querySelector() { return yearInput; },
+  };
+  const mahSel = {
+    options: [
+      { value: "", textContent: "--- seçin ---" },
+      { value: "40454", textContent: "BAĞLARBAŞI" },
+    ],
+    value: "",
+    dispatchEvent() {},
+  };
+  const typeSel = {
+    options: [
+      { value: "", textContent: "---------" },
+      { value: "1", textContent: "İstek" },
+      { value: "2", textContent: "Şikayet" },
+    ],
+    value: "",
+    dispatchEvent() {},
+  };
+  const captchaInput = makeInput();
+  const byId = {
+    "kimlik-no": makeInput(),
+    ad: makeInput(),
+    soyad: makeInput(),
+    "cep-telefonu": makeInput(),
+    email: makeInput(),
+    mahalle_id: mahSel,
+    incident_type_id: typeSel,
+    "bavuru-metni": makeInput("TEXTAREA"),
+  };
+  globalThis.document = {
+    getElementById(id) { return byId[id] || null; },
+    querySelector(sel) {
+      if (sel === ".field-birthDate") return birthGroup;
+      if (sel.includes("#kimlik-no")) return byId["kimlik-no"];
+      if (sel.includes("Resimdekileri")) return captchaInput;
+      return null;
+    },
+    querySelectorAll() { return []; },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+
+  const raw = await ulakbel.runAutofill({
+    portalName: "Gaziosmanpaşa Belediyesi",
+    contentType: "TALEP",
+    firstName: "Deniz",
+    lastName: "Yılmaz",
+    identityNumber: "10000000146",
+    birthDay: "5",
+    birthDayPadded: "05",
+    birthMonth: "Mart",
+    birthMonthNumber: "03",
+    birthYear: "1992",
+    phone: "5321234567",
+    email: "deniz@example.com",
+    neighborhood: "Bağlarbaşı Mah.",
+    description: "Metal duba talebidir.",
+    autoCheckConsents: true,
+    photoCount: 0,
+  });
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.ok, true);
+  assert.equal(daySel.value, "05");
+  assert.equal(monthSel.value, "03");
+  assert.equal(yearInput.value, "1992");
+  assert.equal(mahSel.value, "40454");
+  assert.equal(typeSel.value, "1");
+  assert.equal(byId["bavuru-metni"].value, "Metal duba talebidir.");
+  assert.equal(captchaInput.value, "");
+});
+
+test("ulakbel WebForm fills GG.AA.YYYY birthDate, Olay Adresi, checks KVKK, and never clicks Gizle", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeInput = (tag = "INPUT", placeholder = "") => ({
+    tagName: tag,
+    value: "",
+    focus() {},
+    dispatchEvent() {},
+    scrollIntoView() {},
+    getAttribute(a) { return a === "placeholder" ? placeholder : null; },
+  });
+  let gizleClicked = false;
+  const gizleCb = {
+    id: "gizle",
+    name: "gizle",
+    checked: false,
+    click() { gizleClicked = true; },
+    closest() { return { textContent: "Kişi Bilgilerimi Gizle" }; },
+  };
+  const kvkkCb = {
+    id: "kvkk_ok",
+    name: "kvkk",
+    checked: false,
+    click() { this.checked = true; },
+    closest() { return { textContent: "KVKK Metnini okudum kabul ediyorum." }; },
+  };
+  const byId = {
+    "kimlik-no": makeInput(),
+    ad: makeInput(),
+    soyad: makeInput(),
+    "cep-telefonu": makeInput(),
+    "dogum-tarihi": makeInput("INPUT", "GG.AA.YYYY"),
+    "olay-adresi": makeInput("TEXTAREA", "Olay adresini bu alana yazınız."),
+    "bavuru-metni": makeInput("TEXTAREA", "Başvuru metnini bu alana yazınız."),
+  };
+  globalThis.document = {
+    getElementById(id) { return byId[id] || null; },
+    querySelector(sel) {
+      if (sel === ".field-birthDate") return null;
+      if (sel.includes("#kimlik-no")) return byId["kimlik-no"];
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === 'input[type="checkbox"]') return [gizleCb, kvkkCb];
+      return [];
+    },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+
+  const raw = await ulakbel.runAutofill({
+    portalName: "Büyükçekmece Belediyesi",
+    isWebForm: true,
+    contentType: "ŞİKAYET",
+    firstName: "Deniz",
+    lastName: "Yılmaz",
+    identityNumber: "10000000146",
+    birthDate: "05.03.1992",
+    phone: "5321234567",
+    incidentAddress: "Cumhuriyet Mahallesi, Barbaros Bulvarı, No: 12",
+    description: "Kaldırım bozukluğu şikayeti.",
+    autoCheckConsents: true,
+    photoCount: 0,
+  });
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.ok, true);
+  assert.equal(byId["dogum-tarihi"].value, "05.03.1992");
+  assert.equal(byId["olay-adresi"].value, "Cumhuriyet Mahallesi, Barbaros Bulvarı, No: 12");
+  assert.equal(kvkkCb.checked, true);
+  assert.equal(gizleClicked, false);
 });
