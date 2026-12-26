@@ -29,14 +29,14 @@ Bu kurallar **hiçbir koşulda esnetilemez**:
 Tüm özellikler aşağıdaki modüler arayüzler üzerinden geliştirilir; UI widget'ları doğrudan platform/portal detayına bağlanmaz:
 
 1. **Platform Soyutlaması (Android + iOS + Web):**
-   - Native-only eklentiler (`webview_flutter`, `google_mlkit_text_recognition`, `receive_sharing_intent`, `sqflite`, native `geocoding`) doğrudan UI'dan import edilmez.
-   - Her yetenek bir servis arayüzü arkasında durur (`PortalSubmissionService`, `PlateRecognitionService`, `GeocodingService`, `HistoryRepository`, `ShareIntakeService`).
+   - Native-only eklentiler (`dart:io`, `webview_flutter`, `google_mlkit_text_recognition`, `receive_sharing_intent`, `geocoding`) yalnızca `*_mobile.dart` dosyalarında import edilir; Web karşılığı `*_stub.dart` / `*_web.dart`, seçim `*_factory.dart` koşullu export'u ile yapılır.
+   - Her yetenek `lib/domain/services/service_interfaces.dart` içindeki bir arayüzün arkasında durur (`PlateRecognitionService`, `GeocodingService`, `ProfileRepository`, `HistoryRepository`, `ShareIntakeService`). Portal gönderimi ekran düzeyinde ayrılır (`PortalSubmissionScreen`, mobil/web).
    - **Web (hafif mod) kuralı:** Uygulama Web'de derlendiğinde derleme hatası veya runtime crash vermemelidir. Web'de desteklenmeyen yetenekler (ör. cross-origin WebView JS enjeksiyonu, ML Kit) temiz fallback'e düşer (ör. *"Metni Kopyala & Portalı Aç"*, manuel plaka girişi).
 2. **Portal Adaptör Sistemi:**
    - Her resmi kurum (`besiktas_bel`, `ihbar_112`, ileride `ibb`, `cimer` vb.) `PortalAdapter` arayüzünü uygular ve kendi metadata + WebView JS betiğini taşır.
    - Yeni belediye/kurum eklemek çekirdek akışı değiştirmeden yalnızca yeni bir adaptör kaydetmekle mümkün olmalıdır. (Detay: `docs/PORTAL_ADAPTERS.md`)
 3. **Şablon Motoru (AI-Öncesi İlk Sürüm):**
-   - Başlangıç sürümünde **aktif AI entegrasyonu yoktur**. Şablonlar yapılandırılmış JSON (`assets/templates.json`) olarak tutulur ve yer tutucularla (`{mahalle}`, `{sokak}`, `{plaka}`, `{not}`, `{onceki_sikayetler}` vb.) deterministik olarak doldurulur.
+   - Başlangıç sürümünde **aktif AI entegrasyonu yoktur**. Şablonlar `assets/templates/pedestrian_templates.json` içinde tutulur ve yer tutucularla (`{konum_satiri}`, `{tarih_saat}`, `{alt_secenek}` vb.; tam liste `pedestrian-templates` skill'inde) deterministik olarak doldurulur.
 4. **Gelecek AI ve Yerel Sınıflandırıcı Kancaları:**
    - `TextEnhancerService`: Şimdilik `PassthroughEnhancer` (devre dışı/pasif). İleride ChatGPT/Claude/Gemini yönlendirme (`AiHandoffEnhancer`) veya opsiyonel API takılacaktır.
    - `TemplateMatcherService`: Şimdilik hafif yerel Türkçe anahtar-kelime/skor eşleştirici (`KeywordTemplateMatcher`). İleride küçük bir yerel on-device model (TFLite / embedding) aynı arayüze takılacaktır.
@@ -50,21 +50,25 @@ Tüm özellikler aşağıdaki modüler arayüzler üzerinden geliştirilir; UI w
 - **Plan:** `docs/PROJECT_PLAN.md`
 - **Portal Standardı:** `docs/PORTAL_ADAPTERS.md`
 - **Yol Haritası:** `ROADMAP.md` (en üstteki "Şu An" bloğu güncel durumu gösterir)
+- **Açık Sorunlar:** `docs/ACIK_SORUNLAR.md` (bilinen hatalar; düzelten ajan aynı commit'te maddeyi siler)
 - **Skill Dizini:** `SKILLS.md` ve `.agents/skills/`
-- **Doküman Kontrolü:** `scripts/check_agent_kit.ps1` (boyut limitleri, skill eşleşmesi ve kırık yollar)
+- **Tek Komutla Doğrulama:** `scripts/verify.ps1` (analiz + Flutter testleri + JS testleri + belge denetimi `scripts/check_agent_kit.ps1`)
 
 ### Test Dürüstlüğü ve Kod Disiplini
 1. **Testler cevabı koddan kopyalamaz:** Beklenen test değerleri kodun kendi çıktısından değil kuraldan/formülden türetilir (ör. T.C. Kimlik algoritması, Haversine mesafesi, TR plaka regexi, şablon çıktısı).
 2. **Yeşile çekmek için test zayıflatılmaz:** Assertion silinmez, tolerans gevşetilmez, skip eklenmez. Mevcut bir testin beklentisi gerçekten yanlışsa neden değiştiği 1 satır açıklanır.
 3. **Direkt ilerle, gereksiz katman ekleme:** "Ne olur ne olmaz" feature flag veya kullanılmayan yedek kod bırakma (planlı `TextEnhancerService` ve `TemplateMatcherService` arayüzleri hariç). Yeni kod yazmadan önce mevcut servis/adaptörün tekrar kullanılıp kullanılamayacağını kontrol et.
+4. **Hata düzeltmesi testle gelir:** Önce hatayı gösteren test yazılır. Form, geri tuşu ve kayıt hatası akışları widget testiyle, portal betikleri DOM testiyle sınanır.
+5. **"Doğrulandı" kanıt ister:** Otomatik test ile gerçek cihaz denemesi ayrı yazılır; cihazda denenmemiş portal "doğrulandı" sayılmaz (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
 
 ### Hızlı İletişim ve Çalışma Protokolü
 1. Göreve başlamadan önce `ROADMAP.md` ("Şu An" bloğu) ve `docs/DECISIONS.md` dosyalarına bak; kapsam dışına kayma.
 2. İlgili workspace skill'ini (`.agents/skills/`) oku.
 3. Cevabı `docs/DECISIONS.md`'de belli olan veya tek mantıklı yolu bulunan konularda soru sorma — yap ve 1 satırda bildir. Gerçek bir karar gerekiyorsa kısa **A / B + öneri** formatında sor.
 4. Uzun log veya diff yapıştırma; kısa özet + dosya linki ver.
-5. Yeni bir karar alındığında aynı turda `docs/DECISIONS.md`'ye 1 satır ekle; faz/görev bittiğinde `ROADMAP.md` kutucuğunu ve "Şu An" bloğunu güncelle.
-6. Kod değişikliğinden sonra `flutter analyze` ve `flutter test` çalıştır; doküman/skill değiştiyse `scripts/check_agent_kit.ps1` ile doğrula. GitHub push ve yayın adımlarını kullanıcı onayı olmadan yapma.
+5. Yeni bir karar alındığında aynı turda `docs/DECISIONS.md`'ye 1 satır ekle; faz/görev bittiğinde `ROADMAP.md` kutucuğunu güncelle ("Şu An" bloğu: Bölüm 5).
+6. Sınıf, dosya yolu, enum, depolama biçimi veya şablon değişince onu anlatan belge ve skill **aynı commit'te** güncellenir.
+7. İş bitince `scripts/verify.ps1` çalıştır. GitHub push ve yayın adımlarını kullanıcı onayı olmadan yapma.
 
 ## 5. Git, Branch ve Çoklu Ajan Çalışma Kuralı
 
@@ -76,6 +80,8 @@ Tüm özellikler aşağıdaki modüler arayüzler üzerinden geliştirilir; UI w
   ```
   İş bitip testler geçince `main`'e merge edilir ve worktree silinir (`git worktree remove ../yaya-wt-<konu>`).
 - **Commit / Push / Merge Kapısı:**
-  1. Commit öncesi `flutter analyze`, `flutter test`, JS adaptörü değiştiyse `node --test test/adapters/js_adapters_test.mjs`, belge/skill değiştiyse `scripts/check_agent_kit.ps1` çalıştırılır.
+  1. Commit öncesi `pwsh -NoProfile -File scripts/verify.ps1` geçmelidir; aynı denetim `main` ve PR için GitHub Actions'ta da çalışır.
   2. Başlamadan önce `git status` ve `git pull --ff-only` (veya `git fetch`) ile güncel `main` kontrol edilir; başka ajanın commit edilmemiş değişikliği sessizce ezilmez.
-  3. `git push`, `main`'e merge ve repo görünürlüğü değişikliği (private → public) **yalnızca kullanıcı onayıyla** yapılır; `--force` push ve `git reset --hard` kullanılmaz.
+  3. Paralel dallar uzun yaşamaz: önce hata düzeltme dalı, sonra özellik dalı `main`'e alınır; ikincisi güncel `main` ile birleştirilip yeniden doğrulanır. Çakışma ön kontrolü: `git merge-tree --write-tree <dal1> <dal2>`.
+  4. `ROADMAP.md` "Şu An" bloğu yalnızca `main`'e alınacak son hâlde güncellenir (dallar birbirinin durumunu ezmesin).
+  5. `git push`, `main`'e merge ve repo görünürlüğü değişikliği (private → public) **yalnızca kullanıcı onayıyla** yapılır; `--force` push ve `git reset --hard` kullanılmaz.

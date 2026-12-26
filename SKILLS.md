@@ -5,7 +5,7 @@ Bu dosya, `sikayet_uygulamasi` projesinde tanımlı uzmanlık rehberlerinin (**W
 | Skill Adı | Konum | Ne Zaman Kullanılır? |
 | :--- | :--- | :--- |
 | **`portal-adapter`** | [SKILL.md](.agents/skills/portal-adapter/SKILL.md) | Yeni bir belediye, 112, CİMER veya resmi kurum portalını incelerken, JS otomatik doldurma adaptörü yazarken ya da mevcut adaptörün selector'larını güncellerken. |
-| **`pedestrian-templates`** | [SKILL.md](.agents/skills/pedestrian-templates/SKILL.md) | Yaya öncelikli şablonları (`assets/templates.json`) oluştururken, yer tutucu (placeholder) kurallarını, hedef kurum eşleştirmesini veya yerel anahtar kelime skorlarını güncellerken. |
+| **`pedestrian-templates`** | [SKILL.md](.agents/skills/pedestrian-templates/SKILL.md) | Yaya öncelikli şablonları (`assets/templates/pedestrian_templates.json`) oluştururken, yer tutucu (placeholder) kurallarını, hedef kurum eşleştirmesini veya yerel anahtar kelime skorlarını güncellerken. |
 | **`flutter-cross-platform`** | [SKILL.md](.agents/skills/flutter-cross-platform/SKILL.md) | Platforma özel kod (Android/iOS WebView, ML Kit, Share Intent, Geocoder) ile Flutter Web hafif mod uyumluluğunu kurarken, test veya APK/Web build alırken. |
 | **`complaint-history-citation`** | [SKILL.md](.agents/skills/complaint-history-citation/SKILL.md) | Şikayet geçmişi şemasını, yakın konum/kategori/plaka eşleştirme algoritmasını, takip numarası kaydını ve resmi Türkçe atıf metni üretimini geliştirirken. |
 

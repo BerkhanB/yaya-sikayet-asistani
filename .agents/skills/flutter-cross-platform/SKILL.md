@@ -2,7 +2,7 @@
 name: flutter-cross-platform
 description: >-
   Use this skill when adding Flutter dependencies, implementing platform-specific
-  services (Android/iOS WebView, ML Kit, Share Intent, Geocoder, SQLite) while
+  services (Android/iOS WebView, ML Kit, Share Intent, Geocoder, storage) while
   keeping Flutter Web compatible, or running analyze, test, and Android/Web builds.
 ---
 
@@ -12,15 +12,15 @@ Bu skill, tek Flutter kod tabanının **Android (tam özellikli PoC)**, **iOS (F
 
 ## Platform Soyutlama Kuralları
 
-1. **UI'da doğrudan native import yasak:** `lib/features/**` altındaki hiçbir dosya doğrudan `dart:io`, `webview_flutter`, `google_mlkit_text_recognition`, `receive_sharing_intent`, `sqflite` veya `geocoding` import etmez.
+1. **UI'da doğrudan native import yasak:** `dart:io`, `webview_flutter`, `google_mlkit_text_recognition`, `receive_sharing_intent` ve `geocoding` yalnızca `*_mobile.dart` dosyalarında import edilir (ör. `lib/features/submission/portal_webview_mobile.dart`); diğer dosyalar `*_factory.dart` üzerinden erişir.
 2. **Servis Arayüzü + Conditional Export:**
    - Arayüz `lib/domain/services/` içinde tanımlanır.
    - Mobil ve Web implementasyonları ayrı dosyalarda yazılır ve Dart conditional import ile bağlanır:
      ```dart
      export 'plate_recognition_stub.dart'
-         if (dart.library.io) 'plate_recognition_mobile.dart'
-         if (dart.library.html) 'plate_recognition_web.dart';
+         if (dart.library.io) 'plate_recognition_mobile.dart';
      ```
+     Varsayılan (stub) dosya Web'de de kullanılır; ayrı Web davranışı gerekiyorsa `*_web.dart` varsayılan yapılır.
 3. **Yetenek Bayrakları (`PlatformCapabilities`):**
    - `supportsWebViewAutofill` (Android/iOS: `true`, Web: `false`)
    - `supportsOnDeviceAlpr` (Android/iOS: `true`, Web: `false`)
@@ -30,6 +30,7 @@ Bu skill, tek Flutter kod tabanının **Android (tam özellikli PoC)**, **iOS (F
 ## Kişisel Veri ve Bağımlılık Disiplini
 
 - Yeni paket eklemeden önce Android, iOS ve Web uyumluluğunu kontrol et.
+- Yeni izin gerekiyorsa `AndroidManifest.xml` ve `Info.plist` dosyalarını aynı değişiklikte güncelle; iOS'ta eksik açıklama uygulamayı çökertir.
 - Ücretli API anahtarı gerektiren harita/OCR/AI paketlerini varsayılan bağımlılık yapma.
 - `sikayet_uygulamasi` dizin ve paket adını daima ASCII tut.
 
@@ -38,8 +39,7 @@ Bu skill, tek Flutter kod tabanının **Android (tam özellikli PoC)**, **iOS (F
 Kod değişikliğinden sonra `sikayet_uygulamasi/` içinde çalıştır:
 
 ```powershell
-flutter analyze
-flutter test
+pwsh -NoProfile -File scripts/verify.ps1
 ```
 
 Platform derleme kontrolleri (ilgili fazda):

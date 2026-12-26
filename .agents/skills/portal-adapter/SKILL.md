@@ -29,26 +29,29 @@ Bu skill, `sikayet_uygulamasi` projesine yeni bir belediye veya resmi kurum baş
   - Kimlik doğrulama (`authMode`) ve bot koruması (`verificationMode`)
   - Varsa takip numarası ekranı veya `Talep Sorgula` akışı
 
-### 2. JS Doldurma Betiğini Yaz (`assets/adapters/<portal_id>.js`)
+### 2. JS Doldurma Betiğini Yaz (`assets/adapters/<altyapı>.js`)
 - Tüm betiği IIFE `(function() { ... })()` içine sar ve global isim alanı kirletme.
 - Tek bir giriş noktası tanımla: `window.__sikayetAutofill(payload)`.
 - Framework'e uygun değer ataması yap:
   - **React / Next.js:** `HTMLInputElement.prototype.value` / `HTMLTextAreaElement.prototype.value` native setter + `input`, `change`, `blur` event'leri (referans: `../ihbar_web/ihbar_autofill_extension/content.js`).
   - **AngularJS 1.x:** Input event'leri + gerekiyorsa `angular.element(el).triggerHandler('input')` / scope `$apply`.
   - **Aramalı dropdown (`ui-select`, `ant-select`):** Kademeli alanlar için sabit `sleep` yerine kısa timeout'lu DOM polling beklemesi kullan.
-- Türkçe büyük/küçük harf karşılaştırmalarında mutlaka `.toLocaleUpperCase('tr-TR')` / `.toLocaleLowerCase('tr-TR')` kullan (`i/İ`, `ı/I` hatasını önlemek için).
-- Hata durumunda sessiz çökme; doldurulan ve doldurulamayan alanların özetini JSON olarak döndür (`{ filled: [...], skipped: [...], warnings: [...] }`).
+- Karşılaştırmalarda mevcut betiklerdeki `normAscii` yöntemini kullan (Türkçe harfleri ASCII'ye katlar, birleşik noktayı temizler). Arama kutusuna yazılacak metin için `.toLocaleLowerCase('tr-TR')` uygundur.
+- Hatayı yutma; `AutofillExecutionReport` ile uyumlu JSON döndür: `{ ok, error, fields: [{ key, label, status, mandatory, detail }], warnings }`. `status`: `filled` | `missing` | `ambiguous` | `manual` | `skipped`.
+- **`filled` demeden önce alanı geri oku:** `value`, `.checked` veya seçilen metin gerçekten değişmediyse `missing` döndür.
+- **Tekrar çalışmaya dayanıklı ol:** Betik her "Doldur"da yeniden enjekte edilir. Zamanlayıcı ve gözlemciyi `window` üzerinde tekil tut, kullanıcının elle düzelttiği alanı ezme.
 - Ortak altyapı kullanan belediyeler (ör. başka bir `Bridge360` belediyesi) için kodu kopyalamak yerine ortak taban adaptörü parametreleştir.
 
 ### 3. Dart Adaptörünü Oluştur ve Kaydet
 - `lib/portals/<portal_id>_adapter.dart` içinde `PortalAdapter` arayüzünü uygula.
-- `buildFillPayload(UserProfile, ComplaintDraft)` metodunda:
+- `buildFillPayload({profile, draft, template})` metodunda:
   - Telefonu portalın beklediği formata dönüştür (`core/validators`).
   - Ad/Soyad ayrımı veya birleşimi (`fullName`) portal gereksinimine göre üret.
-  - Web (hafif mod) için `buildClipboardSummary(ComplaintDraft)` çıktısını da sağla.
-- Adaptörü `lib/portals/portal_registry.dart` içine kaydet.
+  - Olay konumunu yalnızca taslaktan al; boşsa boş gönder. Profildeki ev adresini olay yeri olarak kullanma.
+  - Web (hafif mod) için `buildClipboardSummary({profile, draft, template})` çıktısını da sağla.
+- İstanbul portallarını `lib/portals/istanbul_portals.dart`, diğerlerini `lib/portals/portal_registry.dart` içine kaydet.
 
 ### 4. Doğrulama
-- Payload üretimini ve formatlamayı `test/portals/<portal_id>_adapter_test.dart` ile unit test et.
-- `flutter analyze` ve `flutter test` komutlarının temiz geçtiğini doğrula.
-- `ROADMAP.md` ve `docs/PORTAL_ADAPTERS.md` dosyalarını güncelle.
+- Payload üretimini `test/portals/portal_adapters_test.dart`, betiği `test/adapters/js_adapters_test.mjs` içinde test et (başarılı, belirsiz, eksik alan ve iki kez çalıştırma durumları).
+- `scripts/verify.ps1` temiz geçmelidir.
+- `docs/PORTAL_ADAPTERS.md` içindeki enum listesini, portal bölümünü ve doğrulama seviyesini güncelle; cihazda denenmeyen portalı K3 yazma.

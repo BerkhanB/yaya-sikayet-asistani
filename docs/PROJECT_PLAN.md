@@ -17,14 +17,14 @@ Tek **Flutter** kod tabanı 3 hedefe derlenir; yetenek matrisi platform sınırl
 
 | Katman | Android (Faz 1) | iOS (Faz 2) | Web — İndirmeden (Faz 2) |
 | :--- | :--- | :--- | :--- |
-| Profil & Şablon Motoru | Tam (yerel şifreli) | Tam (yerel şifreli) | Tam (`localStorage` / IndexedDB) |
-| Geçmiş & Atıf Motoru | Tam (SQLite) | Tam (SQLite) | Hafif (IndexedDB + JSON dışa aktarım) |
-| GPS + EXIF Konum | Native Geocoder + Nominatim | Native CLGeocoder + Nominatim | Browser GPS + EXIF + Nominatim |
+| Profil & Şablon Motoru | Tam (yerel şifreli) | Tam (yerel şifreli) | Tam (tarayıcı `localStorage`, şifreli) |
+| Geçmiş & Atıf Motoru | Tam (şifreli SharedPreferences kaydı) | Tam (şifreli SharedPreferences kaydı) | Hafif (`localStorage` + JSON dışa aktarım) |
+| GPS + EXIF Konum | Native Geocoder + Nominatim (adres çözme izni varsayılan kapalı) | Native CLGeocoder + Nominatim (aynı izin) | Browser GPS + EXIF + Nominatim (aynı izin) |
 | Fotoğraf Paylaşma | Native Share Intent | iOS Share Extension | Dosya seç / sürükle-bırak |
 | Plaka Tanıma | On-device ML Kit (ücretsiz) | On-device ML Kit (ücretsiz) | Manuel giriş (veya opsiyonel eklenti) |
 | Portal Gönderimi | Gömülü WebView + JS otomatik doldurma (CAPTCHA kullanıcıda) | Gömülü WebView + JS otomatik doldurma (CAPTCHA kullanıcıda) | **"Metni Kopyala & Portalı Yeni Sekmede Aç"** (tarayıcı Same-Origin kısıtı nedeniyle) |
 
-**Kural:** Web derlemesi her zaman çalışır durumda tutulur; hiçbir UI dosyası doğrudan `dart:io` veya mobile-only paket import etmez.
+**Kural:** Web derlemesi her zaman çalışır durumda tutulur; `dart:io` ve mobile-only paketler yalnızca koşullu export ile seçilen `*_mobile.dart` dosyalarında import edilir.
 
 ---
 
@@ -37,7 +37,11 @@ sikayet_uygulamasi/
 ├── SKILLS.md                         # Workspace skill dizini
 ├── docs/
 │   ├── PROJECT_PLAN.md               # Bu belge (genel mimari & veri modeli)
-│   └── PORTAL_ADAPTERS.md            # Belediye / 112 / CİMER adaptör standardı
+│   ├── PORTAL_ADAPTERS.md            # Belediye / 112 / CİMER adaptör standardı
+│   ├── DECISIONS.md                  # Karar günlüğü
+│   ├── ACIK_SORUNLAR.md              # Bilinen hatalar ve kabul ölçütleri
+│   └── mevzuat/                      # Şablonların dayandığı mevzuat arşivi
+├── scripts/                          # verify.ps1 (tek komut) ve check_agent_kit.ps1
 ├── .agents/skills/                   # Otomatik keşfedilen proje skill'leri
 ├── assets/
 │   ├── templates/
@@ -49,17 +53,19 @@ sikayet_uygulamasi/
 │       └── ihbar_112.js              # 112 İhbar Web React/AntD doldurucu
 └── lib/
     ├── main.dart
-    ├── app/                          # Tema, router, DI (servis kayıtları)
+    ├── app/                          # AppController: durum yönetimi ve servis kayıtları
     ├── core/
     │   ├── validators/               # T.C. Kimlik, TR telefon, TR plaka doğrulama
     │   ├── geo/                      # Haversine mesafe, Türkçe fuzzy eşleştirme
     │   └── platform/                 # Platform yetenek algılama & conditional exports
     ├── domain/
-    │   ├── models/                   # UserProfile, ComplaintDraft, ComplaintRecord, Template, PortalMetadata
-    │   └── services/                 # Arayüzler: PortalSubmissionService, PlateRecognitionService,
-    │                                 # GeocodingService, TemplateMatcherService, TextEnhancerService
+    │   ├── models/                   # UserProfile, ComplaintDraft, ComplaintRecord, ComplaintTemplate
+    │   └── services/                 # Arayüzler: PlateRecognitionService, GeocodingService, ShareIntakeService,
+    │                                 # ProfileRepository, HistoryRepository, TemplateMatcherService, TextEnhancerService
     ├── data/
-    │   ├── storage/                  # Profil & geçmiş repository implementasyonları (SQLite / Web)
+    │   ├── storage/                  # AES-GCM şifreleme; profil, geçmiş, taslak ve fotoğraf depoları
+    │   ├── history/                  # HistoryMatcher & CitationFormatter
+    │   ├── share/                    # Paylaşılan fotoğrafı alma (ve Web stub)
     │   ├── templates/                # JSON yükleyici, TemplateEngine, KeywordTemplateMatcher
     │   ├── enhancers/                # PassthroughEnhancer (Faz 1), gelecekteki AiHandoffEnhancer (Faz 3)
     │   ├── geo/                      # EXIF + OS Geocoder + Nominatim servisleri
@@ -67,7 +73,11 @@ sikayet_uygulamasi/
     ├── portals/
     │   ├── portal_adapter.dart       # PortalAdapter kontratı
     │   ├── portal_registry.dart      # Konum & kategoriye göre portal çözümleyici
-    │   ├── besiktas_adapter.dart     # Beşiktaş Belediyesi adaptörü
+    │   ├── portal_security_guard.dart # WebView alan adı koruması & karakter sınırları
+    │   ├── bridge360_adapter.dart    # Bridge 360 ortak adaptörü
+    │   ├── besiktas_adapter.dart     # Beşiktaş yapılandırması
+    │   ├── istanbul_portals.dart     # İlçe listesi, Bridge 360 ve WhatsApp kayıtları
+    │   ├── whatsapp_adapter.dart     # WhatsApp yönlendirme adaptörü
     │   └── ihbar112_adapter.dart     # 112 İhbar Web adaptörü
     └── features/
         ├── home/                     # Hızlı şikayet oluşturma & fotoğraf paylaşım girişi
@@ -93,12 +103,14 @@ sikayet_uygulamasi/
 ### 4.2 `ComplaintTemplate` (`assets/templates/pedestrian_templates.json`)
 - `id` (örn. `sidewalk_parking_vehicle`)
 - `title` (örn. `Kaldırım İşgali (Hatalı Park)`)
+- `shortTitle`, `groupIds` (arayüzdeki 4 ana grup: `hatali_park`, `kaldirim_isgali`, `yaya_altyapi`, `temizlik_aydinlatma`)
 - `category` (`yaya_guvenligi`, `altyapi`, `temizlik`, `trafik`)
-- `defaultPortals` (örn. `["ihbar_112", "besiktas_bel"]`)
-- `portalContentType` (Beşiktaş için `ŞİKAYET` / `TALEP`)
+- `defaultPortals` (`ihbar_112` ve/veya `besiktas_bel`; `besiktas_bel` burada "ilgili ilçe belediyesi" anlamına gelir, gerçek kurumu konuma göre `PortalRegistry` seçer)
+- `besiktasContentType` (`ŞİKAYET` / `TALEP`; tüm Bridge 360 belediyelerinde kullanılır)
 - `requiresPlate` (`bool`)
-- `keywords` (yerel `KeywordTemplateMatcher` için Türkçe anahtar kelimeler & ağırlıklar)
-- `bodyTemplate` (yer tutuculu resmi dilekçe kalıbı)
+- `keywords` (yerel `KeywordTemplateMatcher` için Türkçe anahtar kelimeler; ağırlıklar kodda)
+- `subOptions` (metni değiştiren durum seçenekleri: `id`, `label`, `text`, `shortText`)
+- `bodyTemplate` (yer tutuculu belediye dilekçesi) ve `portalBodyTemplates` (kuruma özel metin, örn. `ihbar_112`)
 - `optionalPromptHint` (Faz 3 AI yönlendirmesi için hazır ipucu alanı)
 
 ### 4.3 `ComplaintDraft` (Hazırlanan Şikayet)
@@ -106,10 +118,11 @@ sikayet_uygulamasi/
 - `photoPaths` (yerel görsel yolları)
 - `latitude`, `longitude`, `locationSource` (`exif` | `gps` | `manual`)
 - `city`, `district`, `neighborhood`, `street`, `doorNo`, `extraAddress`
-- `detectedPlates` (`List<String>`)
+- `plateCandidates` (`List<PlateCandidate>`; kaynak fotoğraf ve kullanıcı onayı taşır) — metne yalnızca onaylananlar (`detectedPlates`) girer
+- `vehicleDescription` (opsiyonel marka/renk), `selectedSubOptionId`, `includeCoordinatesInText`, `observedAt`
 - `userNote` (kullanıcının kısa ek notu)
 - `referencedRecordIds` (geçmişten atıf yapılan kayıtlar)
-- `renderedDescription` (`TemplateEngine` çıktısı, kullanıcı tarafından düzenlenebilir)
+- `renderedDescription` (belediye metni) ve `portalDescriptions` (kuruma özel metin); ikisi de kullanıcı tarafından düzenlenebilir
 
 ### 4.4 `ComplaintRecord` & `PortalSubmission` (Olay + Kurum Başvuruları)
 - `ComplaintRecord` (Olay): `id`, `createdAt`, `observedAt`, `templateId`, `templateTitle`, `category`, `latitude`, `longitude`, `city`, `district`, `neighborhood`, `street`, `doorNo`, `extraAddress`, `plates`, `description`, `photoPaths` (cihaz-yerel; JSON dışa/içe aktarmada şeritlenir ve `SafePathValidator` ile doğrulanır), `referencedRecordIds`
@@ -123,8 +136,8 @@ sikayet_uygulamasi/
    - Faz 1 implementasyonu: `PassthroughEnhancer` (metni değiştirmez, UI'da kapalı/gizli).
    - Faz 3 implementasyonu: `AiHandoffEnhancer` — kullanıcının mevcut ChatGPT / Claude / Gemini uygulamasını hazır prompt + fotoğrafla açar, dönüşte panodaki metni yakalar.
 2. **`TemplateMatcherService` (Faz 1 Anahtar Kelime → Faz 3 Yerel Küçük Model):**
-   - Arayüz: `Future<List<TemplateMatch>> rankTemplates(String freeText, {bool hasPlate})`
-   - Faz 1 implementasyonu: Türkçe normalizasyonlu (ı/i, ş/s, ğ/g, ç/c, ö/o, ü/u) anahtar kelime & n-gram skorlayıcı.
+   - Arayüz: `Future<List<TemplateMatch>> rankTemplates(String freeText, List<ComplaintTemplate> templates, {bool hasPlate})`
+   - Faz 1 implementasyonu: Türkçe normalizasyonlu (ı/i, ş/s, ğ/g, ç/c, ö/o, ü/u) anahtar kelime ve ifade skorlayıcı.
    - Faz 3 implementasyonu: Aynı arayüzü uygulayan küçük bir on-device sınıflandırma/embedding modeli (TFLite / ONNX).
 3. **`PortalRegistry` (Faz 4 — Çoklu Belediye + CİMER):**
    - Konuma (il/ilçe) ve kategoriye göre ilgili adaptörleri otomatik listeler (`belediye` + `emniyet/112` + `ulusal/cimer`).
