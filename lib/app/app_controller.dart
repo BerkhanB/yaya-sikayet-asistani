@@ -56,12 +56,16 @@ class AppController extends ChangeNotifier {
   int _draftSaveGeneration = 0;
   int _draftClearGeneration = 0;
   int _dataWipeEpoch = 0;
+  bool _isWipingLocalData = false;
   bool _draftQueueBusy = false;
   final List<Completer<void>> _draftQueueWaiters = <Completer<void>>[];
 
   /// Monotonically increments on every [wipeAllLocalData] so mounted screens
   /// (e.g. ComposerScreen inside IndexedStack) immediately reset in-memory UI state.
   int get dataWipeEpoch => _dataWipeEpoch;
+
+  /// True while [wipeAllLocalData] is running; blocks new autosaves until complete.
+  bool get isWipingLocalData => _isWipingLocalData;
 
   Future<void> _enqueueDraftOp(Future<void> Function() op) async {
     if (_draftQueueBusy) {
@@ -201,6 +205,9 @@ class AppController extends ChangeNotifier {
     bool manualDescriptionEdited = false,
     bool manual112Edited = false,
   }) {
+    // Reject new autosaves immediately while a full local data wipe is in progress.
+    if (_isWipingLocalData) return Future<void>.value();
+
     final saveGen = ++_draftSaveGeneration;
     final clearGenAtStart = _draftClearGeneration;
     final meaningful = draft.hasMeaningfulWork(
@@ -209,7 +216,8 @@ class AppController extends ChangeNotifier {
     );
 
     return _enqueueDraftOp(() async {
-      // Never overwrite or resurrect if a newer clear/wipe or newer autosave superseded this one.
+      // Never overwrite or resurrect if a wipe/clear or newer autosave superseded this one.
+      if (_isWipingLocalData) return;
       if (clearGenAtStart != _draftClearGeneration) return;
       if (saveGen != _draftSaveGeneration) return;
 
@@ -232,6 +240,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     return _enqueueDraftOp(() async {
+      if (_isWipingLocalData) return;
       // Only clear if no newer autosave was intentionally queued after this clear.
       if (clearGen != _draftClearGeneration) return;
       if (saveGen != _draftSaveGeneration) return;
@@ -245,23 +254,29 @@ class AppController extends ChangeNotifier {
   }
 
   /// Wipes all encrypted local profile data, incident history, keys, drafts, and photos.
+  /// Blocks any new [autosaveDraft] calls until the full wipe completes.
   Future<void> wipeAllLocalData() async {
+    _isWipingLocalData = true;
     _draftClearGeneration++;
     _draftSaveGeneration++;
-    await _enqueueDraftOp(() async {
-      await draftRepo.clearSaved();
-    });
-    await profileRepo.clear();
-    await historyRepo.clearAll();
-    await photoStore.clearAll();
-    await secureStore.deleteAll();
-    cipher?.clearCachedKey();
-    profile = const UserProfile();
-    history = const [];
-    pendingRecoveredDraft = null;
-    pendingSharedPhotos = const [];
-    _dataWipeEpoch++;
-    notifyListeners();
+    try {
+      await _enqueueDraftOp(() async {
+        await draftRepo.clearSaved();
+        await profileRepo.clear();
+        await historyRepo.clearAll();
+        await photoStore.clearAll();
+        await secureStore.deleteAll();
+        cipher?.clearCachedKey();
+      });
+      profile = const UserProfile();
+      history = const [];
+      pendingRecoveredDraft = null;
+      pendingSharedPhotos = const [];
+      _dataWipeEpoch++;
+      notifyListeners();
+    } finally {
+      _isWipingLocalData = false;
+    }
   }
 
   ComplaintTemplate? templateById(String id) {

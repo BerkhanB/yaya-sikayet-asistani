@@ -5,7 +5,7 @@
 - **Son Doğrulama (2026-12-27):**
   - `node --test test/adapters/js_adapters_test.mjs`: 14/14 geçti (Bridge360 v1/v2 + Beşiktaş `NİSBETİYE`/`büyükdere cd` + 112 v1.1.39 3 adım zorunlu alan, AntD seçim doğrulama ve fotoğraf yükleme hata kontrolleri)
   - `flutter analyze`: 0 sorun
-  - `flutter test`: 82/82 test geçti (paralel tek-anahtar kilidi, sıralı eşzamanlı taslak kaydı & `wipeAllLocalData` ekran sıfırlaması, atomik WebView köken koruması, yeniden kullanımda doğrulanmamış plaka, ilçe + cadde/sokak türü eşleştirmesi, WhatsApp 1500+ karakter kesmeden kopyalama)
+  - `flutter test`: 84/84 test geçti (paralel tek-anahtar kilidi, sıralı eşzamanlı taslak kaydı & `wipeAllLocalData` kilidi + ekran sıfırlaması, atomik WebView köken & seçim sonrası dosya seçici koruması, yeniden kullanımda doğrulanmamış plaka, ilçe + cadde/sokak türü eşleştirmesi, WhatsApp 1500+ karakter kesmeden kopyalama)
   - `scripts/check_agent_kit.ps1`: OK
 - **Sıradaki Adım:** Gerçek Android cihazda son doğrulama, ardından kullanıcı onayıyla GitHub'a push.
 

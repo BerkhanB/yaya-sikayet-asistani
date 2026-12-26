@@ -23,6 +23,7 @@ import 'package:sikayet_uygulamasi/main.dart';
 /// autosave vs. clearSavedDraft race conditions.
 class _FakePhotoStore extends PlatformIncidentPhotoStore {
   int clearAllCalls = 0;
+  Completer<void>? clearAllGate;
 
   @override
   Future<List<String>> persistPhotos({
@@ -37,6 +38,9 @@ class _FakePhotoStore extends PlatformIncidentPhotoStore {
   @override
   Future<void> clearAll() async {
     clearAllCalls++;
+    if (clearAllGate != null && !clearAllGate!.isCompleted) {
+      await clearAllGate!.future;
+    }
   }
 }
 
@@ -183,6 +187,38 @@ void main() {
     expect(recovered, isNotNull);
     expect(recovered!.draft.street, 'İkinci Cadde');
     expect(recovered.draft.userNote, 'İkinci güncel taslak');
+  });
+
+  test(
+      'P0: autosaveDraft is blocked while wipeAllLocalData is still in progress',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = InMemorySecureKvStore();
+    final photoStore = _FakePhotoStore()..clearAllGate = Completer<void>();
+    final controller = AppController(
+      secureStore: store,
+      photoStore: photoStore,
+    );
+    await controller.initialize();
+
+    final wipeFuture = controller.wipeAllLocalData();
+    expect(controller.isWipingLocalData, isTrue);
+
+    // Attempt to autosave a new draft while wipe is mid-flight -> must be rejected!
+    final duringWipeDraft = ComplaintDraft(
+      templateId: 'sidewalk_parking_vehicle',
+      neighborhood: 'NİSBETİYE',
+      street: 'Silme Sırasında Gelen Sokak',
+      userNote: 'Yazılmamalı',
+    );
+    await controller.autosaveDraft(duringWipeDraft);
+
+    photoStore.clearAllGate!.complete();
+    await wipeFuture;
+
+    expect(controller.isWipingLocalData, isFalse);
+    expect(await controller.draftRepo.loadIfFresh(), isNull);
+    expect(await store.read('sikayet_master_aes256_key_v1'), isNull);
   });
 
   test(

@@ -54,6 +54,20 @@ class PortalSecurityGuard {
         .any((allowed) => allowed.toLowerCase() == host);
   }
 
+  /// Verifies that the WebView remained on the same verified official origin
+  /// and navigation epoch both before and after an async file-picker prompt.
+  static bool isFileSelectorOriginStillValid({
+    required String? preUrl,
+    required String? postUrl,
+    required int preEpoch,
+    required int postEpoch,
+    required PortalAdapter portal,
+  }) {
+    if (preEpoch != postEpoch) return false;
+    return isAllowedUrlString(preUrl, portal) &&
+        isAllowedUrlString(postUrl, portal);
+  }
+
   /// Returns true only for HTTPS hosts declared in [portal.authHostnames].
   /// These hosts are strictly navigation-only (no JS autofill or file upload).
   static bool isAllowedAuthOrigin(Uri? uri, PortalAdapter portal) {

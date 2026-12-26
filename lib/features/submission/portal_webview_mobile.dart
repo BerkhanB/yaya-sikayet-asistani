@@ -153,12 +153,15 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     final platform = _webController.platform;
     if (platform is AndroidWebViewController) {
       platform.setOnShowFileSelector((FileSelectorParams params) async {
-        // Security check: only attach user photos on verified official origin.
-        final currentUrl = await _webController.currentUrl();
-        if (!PortalSecurityGuard.isAllowedUrlString(
-          currentUrl,
-          _currentPortal,
-        )) {
+        final expectedPortal = _currentPortal;
+        final preEpoch = _navigationEpoch;
+
+        // Pre-pick security check: only open/attach photos on verified official origin.
+        final preUrl = await _webController.currentUrl();
+        if (!mounted ||
+            preEpoch != _navigationEpoch ||
+            _currentPortal.id != expectedPortal.id ||
+            !PortalSecurityGuard.isAllowedUrlString(preUrl, expectedPortal)) {
           if (mounted) {
             setState(() {
               _securityError =
@@ -175,14 +178,42 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                   File(p).existsSync(),
             )
             .toList();
+
+        final List<String> candidatePaths;
         if (existing.isNotEmpty) {
-          return existing.map((p) => Uri.file(p).toString()).toList();
+          candidatePaths = existing;
+        } else {
+          final picked = await _picker.pickMultiImage(imageQuality: 88);
+          candidatePaths = picked
+              .map((x) => x.path)
+              .where(SafePathValidator.isSafeImageFilePath)
+              .toList();
         }
-        final picked = await _picker.pickMultiImage(imageQuality: 88);
-        return picked
-            .where((x) => SafePathValidator.isSafeImageFilePath(x.path))
-            .map((x) => Uri.file(x.path).toString())
-            .toList();
+        if (candidatePaths.isEmpty) return const [];
+
+        // Post-pick security check: re-verify live URL & navigation epoch AFTER
+        // gallery selection completes so a background redirect cannot steal files.
+        final postUrl = await _webController.currentUrl();
+        final stillValid = mounted &&
+            _currentPortal.id == expectedPortal.id &&
+            PortalSecurityGuard.isFileSelectorOriginStillValid(
+              preUrl: preUrl,
+              postUrl: postUrl,
+              preEpoch: preEpoch,
+              postEpoch: _navigationEpoch,
+              portal: expectedPortal,
+            );
+        if (!stillValid) {
+          if (mounted) {
+            setState(() {
+              _securityError =
+                  'Güvenlik engeli: Dosya seçimi sırasında sayfa/alan adı değişti; fotoğraf aktarımı iptal edildi.';
+            });
+          }
+          return const [];
+        }
+
+        return candidatePaths.map((p) => Uri.file(p).toString()).toList();
       });
     }
   }

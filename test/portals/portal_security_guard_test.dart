@@ -310,6 +310,44 @@ void main() {
     });
   });
 
+  group('PortalSecurityGuard.isFileSelectorOriginStillValid', () {
+    test('rejects file attachment if URL or navigation epoch changed during pick',
+        () {
+      expect(
+        PortalSecurityGuard.isFileSelectorOriginStillValid(
+          preUrl: 'https://ihbar.ng112.gov.tr/ihbar-olustur/olay-vaka-detayi',
+          postUrl: 'https://ihbar.ng112.gov.tr/ihbar-olustur/olay-vaka-detayi',
+          preEpoch: 3,
+          postEpoch: 3,
+          portal: ihbar112,
+        ),
+        isTrue,
+      );
+      // Background redirect to spoofed host during gallery pick -> BLOCK!
+      expect(
+        PortalSecurityGuard.isFileSelectorOriginStillValid(
+          preUrl: 'https://ihbar.ng112.gov.tr/ihbar-olustur/olay-vaka-detayi',
+          postUrl: 'https://evil.example.com/upload',
+          preEpoch: 3,
+          postEpoch: 3,
+          portal: ihbar112,
+        ),
+        isFalse,
+      );
+      // Navigation epoch changed while picker was open -> BLOCK!
+      expect(
+        PortalSecurityGuard.isFileSelectorOriginStillValid(
+          preUrl: 'https://ihbar.ng112.gov.tr/ihbar-olustur/olay-vaka-detayi',
+          postUrl: 'https://ihbar.ng112.gov.tr/ihbar-olustur/olay-vaka-detayi',
+          preEpoch: 3,
+          postEpoch: 4,
+          portal: ihbar112,
+        ),
+        isFalse,
+      );
+    });
+  });
+
   group('AutofillExecutionReport.parse', () {
     test('reports mandatory failure and counts field states accurately', () {
       const json = '''
