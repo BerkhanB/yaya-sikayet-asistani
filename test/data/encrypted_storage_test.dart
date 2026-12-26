@@ -57,6 +57,29 @@ void main() {
       );
       expect(await store.read('sikayet_master_aes256_key_v1'), isNull);
     });
+
+    test(
+        'parallel encryptString calls on cold start generate and write ONLY ONE master key',
+        () async {
+      final countingStore = _DelayedCountingKvStore();
+      final cipher = AesGcmCipher(countingStore);
+
+      final blobs = await Future.wait([
+        cipher.encryptString('payload-1'),
+        cipher.encryptString('payload-2'),
+        cipher.encryptString('payload-3'),
+        cipher.encryptString('payload-4'),
+      ]);
+
+      expect(countingStore.keyWriteCount, 1);
+
+      // Fresh cipher simulating app restart must decrypt ALL 4 blobs!
+      final freshCipher = AesGcmCipher(countingStore);
+      expect(await freshCipher.decryptOrThrow(blobs[0]), 'payload-1');
+      expect(await freshCipher.decryptOrThrow(blobs[1]), 'payload-2');
+      expect(await freshCipher.decryptOrThrow(blobs[2]), 'payload-3');
+      expect(await freshCipher.decryptOrThrow(blobs[3]), 'payload-4');
+    });
   });
 
   group('P0 silent data loss & JSON path validation guards', () {
@@ -373,4 +396,21 @@ void main() {
       expect(expired, isNull);
     });
   });
+}
+
+class _DelayedCountingKvStore extends InMemorySecureKvStore {
+  int keyWriteCount = 0;
+
+  @override
+  Future<String?> read(String key) async {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    return super.read(key);
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (key == AesGcmCipher.masterKeyStorageKey) keyWriteCount++;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await super.write(key, value);
+  }
 }

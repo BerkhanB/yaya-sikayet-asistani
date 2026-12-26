@@ -71,6 +71,7 @@ class _ComposerScreenState extends State<ComposerScreen>
   bool _isBusyPlate = false;
   Timer? _autosaveTimer;
   int _draftEpoch = 0;
+  int _lastSeenWipeEpoch = 0;
 
   static const Duration _oldPhotoThreshold = Duration(hours: 6);
 
@@ -81,6 +82,8 @@ class _ComposerScreenState extends State<ComposerScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _lastSeenWipeEpoch = widget.controller.dataWipeEpoch;
+    widget.controller.addListener(_onControllerUpdated);
     _initFreshDraft(notify: false, clearAutosave: false);
 
     if (widget.incomingPhotoPaths.isNotEmpty) {
@@ -100,6 +103,11 @@ class _ComposerScreenState extends State<ComposerScreen>
   @override
   void didUpdateWidget(covariant ComposerScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerUpdated);
+      _lastSeenWipeEpoch = widget.controller.dataWipeEpoch;
+      widget.controller.addListener(_onControllerUpdated);
+    }
     if (widget.incomingPhotoPaths.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _ingestSharedPhotoPaths(widget.incomingPhotoPaths);
@@ -111,6 +119,14 @@ class _ComposerScreenState extends State<ComposerScreen>
         _loadFromRecord(widget.reuseRecord!);
         widget.onReuseConsumed();
       });
+    }
+  }
+
+  void _onControllerUpdated() {
+    if (!mounted) return;
+    if (widget.controller.dataWipeEpoch != _lastSeenWipeEpoch) {
+      _lastSeenWipeEpoch = widget.controller.dataWipeEpoch;
+      _initFreshDraft(notify: true, clearAutosave: false);
     }
   }
 
@@ -302,7 +318,11 @@ class _ComposerScreenState extends State<ComposerScreen>
         street: rec.street,
         doorNo: rec.doorNo,
         extraAddress: rec.extraAddress,
-        detectedPlates: rec.plates,
+        // Carry prior plates as UNVERIFIED candidates so a previous car's plate
+        // is never silently inserted into a new incident unless user confirms it.
+        plateCandidates: rec.plates
+            .map((p) => PlateCandidate(plate: p, isVerified: false))
+            .toList(),
         referencedRecordIds: [rec.id],
         observedAt: DateTime.now(),
       );
@@ -311,7 +331,7 @@ class _ComposerScreenState extends State<ComposerScreen>
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'Önceki kayıt konum ve atıf ile yüklendi. Yeni olay için güncel fotoğraf eklemeyi unutmayın.',
+          'Önceki kayıt konum ve atıf ile yüklendi. Yeni olay için güncel fotoğraf ekleyin; varsa önceki plakayı yeniden onaylayın.',
         ),
       ),
     );
@@ -319,6 +339,7 @@ class _ComposerScreenState extends State<ComposerScreen>
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerUpdated);
     WidgetsBinding.instance.removeObserver(this);
     _autosaveTimer?.cancel();
     _noteCtrl.dispose();

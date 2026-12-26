@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -44,6 +43,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   late final String _incidentId;
 
   int _portalIndex = 0;
+  int _navigationEpoch = 0;
   bool _isLoading = true;
   bool _hasAutoFilledForCurrent = false;
   bool _photosAttachedForCurrentPortal = false;
@@ -64,10 +64,17 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       ..addJavaScriptChannel(
         'SikayetBridge',
         onMessageReceived: (JavaScriptMessage msg) async {
+          final expectedPortal = _currentPortal;
+          final expectedEpoch = _navigationEpoch;
           final currentUrl = await _webController.currentUrl();
+          if (!mounted ||
+              expectedEpoch != _navigationEpoch ||
+              _currentPortal.id != expectedPortal.id) {
+            return;
+          }
           if (!PortalSecurityGuard.isAllowedUrlString(
             currentUrl,
-            _currentPortal,
+            expectedPortal,
           )) {
             if (mounted) {
               setState(() {
@@ -91,6 +98,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
             );
             if (!allowed) {
               if (request.isMainFrame && mounted) {
+                _navigationEpoch++;
                 setState(() {
                   _securityError =
                       'Güvenlik engeli: İzin verilmeyen adrese yönlendirme durduruldu (${request.url}).';
@@ -102,6 +110,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
           },
           onPageStarted: (url) {
             if (!mounted) return;
+            _navigationEpoch++;
             final allowed =
                 PortalSecurityGuard.isAllowedUrlString(url, _currentPortal);
             setState(() {
@@ -210,17 +219,8 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   }
 
   Future<void> _runAutofill() async {
-    final currentUrl = await _webController.currentUrl();
-    if (!PortalSecurityGuard.isAllowedUrlString(currentUrl, _currentPortal)) {
-      if (mounted) {
-        setState(() {
-          _securityError =
-              'Güvenlik engeli: Mevcut URL (${currentUrl ?? "bilinmiyor"}) izin verilen resmi HTTPS alan adı listesinde değil. Kişisel bilgi aktarımı durduruldu.';
-          _statusMessage = null;
-        });
-      }
-      return;
-    }
+    final portal = _currentPortal;
+    final navEpoch = _navigationEpoch;
 
     if (mounted) {
       setState(() {
@@ -230,33 +230,47 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     }
 
     try {
-      final script =
-          await rootBundle.loadString(_currentPortal.autofillScriptAsset);
+      // Load adapter asset BEFORE checking live URL so there is zero asset-I/O
+      // race window between URL verification and JavaScript execution.
+      final script = await rootBundle.loadString(portal.autofillScriptAsset);
+      if (!mounted ||
+          navEpoch != _navigationEpoch ||
+          _currentPortal.id != portal.id) {
+        return;
+      }
+
+      final currentUrl = await _webController.currentUrl();
+      if (!mounted ||
+          navEpoch != _navigationEpoch ||
+          _currentPortal.id != portal.id) {
+        return;
+      }
+      if (!PortalSecurityGuard.isAllowedUrlString(currentUrl, portal)) {
+        setState(() {
+          _securityError =
+              'Güvenlik engeli: Mevcut URL (${currentUrl ?? "bilinmiyor"}) izin verilen resmi HTTPS alan adı listesinde değil. Kişisel bilgi aktarımı durduruldu.';
+          _statusMessage = null;
+        });
+        return;
+      }
+
       final payload = Map<String, dynamic>.from(
-        _currentPortal.buildFillPayload(
+        portal.buildFillPayload(
           profile: widget.controller.profile,
           draft: widget.draft,
           template: widget.template,
         ),
       );
       payload['photosAlreadyUploaded'] = _photosAttachedForCurrentPortal;
-      final payloadJson = jsonEncode(payload);
 
-      await _webController.runJavaScript(script);
-      await _webController.runJavaScript('''
-        (async function() {
-          try {
-            if (typeof window.__sikayetAutofill === 'function') {
-              const res = await window.__sikayetAutofill($payloadJson);
-              SikayetBridge.postMessage(typeof res === 'string' ? res : JSON.stringify(res));
-            } else {
-              SikayetBridge.postMessage(JSON.stringify({ ok: false, error: 'Doldurma giriş noktası bulunamadı', fields: [], warnings: [] }));
-            }
-          } catch (e) {
-            SikayetBridge.postMessage(JSON.stringify({ ok: false, error: String(e), fields: [], warnings: [String(e)] }));
-          }
-        })();
-      ''');
+      // Single atomic JS invocation that re-verifies window.location protocol
+      // & hostname inside the WebView tick before touching the DOM or payload.
+      final guardedInvocation = PortalSecurityGuard.buildGuardedAutofillScript(
+        adapterScript: script,
+        payload: payload,
+        portal: portal,
+      );
+      await _webController.runJavaScript(guardedInvocation);
     } catch (e) {
       if (mounted) {
         setState(() => _statusMessage = 'Doldurma sırasında hata: $e');
@@ -338,6 +352,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
 
     if (!mounted) return;
     if (_portalIndex + 1 < widget.portals.length) {
+      _navigationEpoch++;
       setState(() {
         _portalIndex++;
         _hasAutoFilledForCurrent = false;
@@ -362,28 +377,23 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   Future<void> _launchWhatsApp({required bool includePrefilledText}) async {
     final portal = _currentPortal;
     if (portal is! WhatsAppPortalAdapter) return;
-    final summary = portal.buildClipboardSummary(
-      profile: widget.controller.profile,
-      draft: widget.draft,
-      template: widget.template,
-    );
-    await Clipboard.setData(ClipboardData(text: summary));
-    final uri = portal.buildLaunchUri(
+    final plan = portal.prepareLaunch(
       profile: widget.controller.profile,
       draft: widget.draft,
       template: widget.template,
       includePrefilledText: includePrefilledText,
     );
-    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    await Clipboard.setData(ClipboardData(text: plan.fullMessage));
+    final launched =
+        await launchUrl(plan.uri, mode: LaunchMode.externalApplication);
     if (!mounted) return;
+    final message = !launched
+        ? 'WhatsApp açılamadı; tam metin panoya kopyalandı.'
+        : (plan.omittedPrefillDueToLength
+            ? 'Metin ${WhatsAppPortalAdapter.maxPrefillLength} karakterden uzun olduğu için kesilmedi: tam metin panoya kopyalandı, WhatsApp sohbetine yapıştırın.'
+            : 'Metin panoya kopyalandı, WhatsApp açılıyor.');
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          launched
-              ? 'Metin panoya kopyalandı, WhatsApp açılıyor.'
-              : 'WhatsApp açılamadı; metin panoya kopyalandı.',
-        ),
-      ),
+      SnackBar(content: Text(message)),
     );
   }
 
@@ -393,6 +403,8 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       draft: widget.draft,
       template: widget.template,
     );
+    final exceedsPrefillLimit =
+        summary.length > WhatsAppPortalAdapter.maxPrefillLength;
     final photoCount = widget.draft.photoPaths.length;
 
     return ListView(
@@ -413,6 +425,13 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(portal.humanStepNote),
+                if (exceedsPrefillLimit) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Not: Mesajınız ${summary.length} karakter (WhatsApp URL ön doldurma sınırı ${WhatsAppPortalAdapter.maxPrefillLength}). Metnin kesilmemesi için sohbet boş açılacak ve tam metin eksiksiz panoya kopyalanacaktır — sohbete yapıştırıp gönderebilirsiniz.',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ],
                 if (photoCount > 0) ...[
                   const SizedBox(height: 6),
                   Text(

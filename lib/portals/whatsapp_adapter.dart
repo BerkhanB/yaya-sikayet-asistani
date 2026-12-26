@@ -3,9 +3,28 @@ import '../domain/models/complaint_template.dart';
 import '../domain/models/user_profile.dart';
 import 'portal_adapter.dart';
 
+class WhatsAppLaunchPlan {
+  final Uri uri;
+  final String fullMessage;
+
+  /// True when [fullMessage] exceeds WhatsApp's safe URL query prefill length
+  /// ([WhatsAppPortalAdapter.maxPrefillLength]); in that case the URI opens the
+  /// chat cleanly without silently truncating the message so the user pastes
+  /// the complete clipboard text instead.
+  final bool omittedPrefillDueToLength;
+
+  const WhatsAppLaunchPlan({
+    required this.uri,
+    required this.fullMessage,
+    required this.omittedPrefillDueToLength,
+  });
+}
+
 /// Zero-login, zero-CAPTCHA WhatsApp handoff adapter for municipalities that
 /// offer official WhatsApp complaint/tip lines (e.g. İBB 153 WhatsApp).
 class WhatsAppPortalAdapter extends PortalAdapter {
+  static const int maxPrefillLength = 1500;
+
   @override
   final String id;
 
@@ -69,24 +88,52 @@ class WhatsAppPortalAdapter extends PortalAdapter {
       ? 'Bu hat otomatik bot menüsüyle çalışabilir. Metni kopyalayıp WhatsApp sohbetini açın; menüde "Açıklama" istendiğinde metni yapıştırın ve fotoğrafı ekleyin.'
       : 'Metni kopyalayıp WhatsApp sohbetini açın, mesajı kontrol edip fotoğrafı ekleyerek gönderin.';
 
+  WhatsAppLaunchPlan prepareLaunch({
+    required UserProfile profile,
+    required ComplaintDraft draft,
+    required ComplaintTemplate template,
+    bool includePrefilledText = true,
+  }) {
+    final summary = buildClipboardSummary(
+      profile: profile,
+      draft: draft,
+      template: template,
+    );
+    final baseUri = Uri.parse('https://wa.me/$whatsappPhone');
+    if (!includePrefilledText || summary.isEmpty) {
+      return WhatsAppLaunchPlan(
+        uri: baseUri,
+        fullMessage: summary,
+        omittedPrefillDueToLength: false,
+      );
+    }
+    if (summary.length > maxPrefillLength) {
+      // Never silently truncate user text mid-sentence in the URL query.
+      return WhatsAppLaunchPlan(
+        uri: baseUri,
+        fullMessage: summary,
+        omittedPrefillDueToLength: true,
+      );
+    }
+    return WhatsAppLaunchPlan(
+      uri: Uri.https('wa.me', '/$whatsappPhone', {'text': summary}),
+      fullMessage: summary,
+      omittedPrefillDueToLength: false,
+    );
+  }
+
   Uri buildLaunchUri({
     required UserProfile profile,
     required ComplaintDraft draft,
     required ComplaintTemplate template,
     bool includePrefilledText = true,
   }) {
-    if (!includePrefilledText) {
-      return Uri.parse('https://wa.me/$whatsappPhone');
-    }
-    var summary = buildClipboardSummary(
+    return prepareLaunch(
       profile: profile,
       draft: draft,
       template: template,
-    );
-    if (summary.length > 1500) {
-      summary = summary.substring(0, 1500).trimRight();
-    }
-    return Uri.https('wa.me', '/$whatsappPhone', {'text': summary});
+      includePrefilledText: includePrefilledText,
+    ).uri;
   }
 
   @override

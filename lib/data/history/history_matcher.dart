@@ -35,6 +35,34 @@ class PriorComplaintMatch {
 class HistoryMatcher {
   static const double defaultRadiusMeters = 75.0;
 
+  /// Compares city, district, neighborhood, AND canonical street core + type
+  /// (so e.g. Şişli Merkez != Kağıthane Merkez, and Büyükdere Caddesi != Büyükdere Sokak).
+  static bool _sameDistrictAndStreet(
+    ComplaintDraft draft,
+    ComplaintRecord rec,
+  ) {
+    final draftCity = TurkishValidators.foldToAsciiUpper(draft.city);
+    final recCity = TurkishValidators.foldToAsciiUpper(rec.city);
+    if (draftCity.isNotEmpty && recCity.isNotEmpty && draftCity != recCity) {
+      return false;
+    }
+
+    final draftDist = TurkishValidators.foldToAsciiUpper(draft.district);
+    final recDist = TurkishValidators.foldToAsciiUpper(rec.district);
+    if (draftDist != recDist) return false;
+
+    final draftMah = TurkishValidators.foldToAsciiUpper(draft.neighborhood);
+    final recMah = TurkishValidators.foldToAsciiUpper(rec.neighborhood);
+    if (draftMah.isEmpty || draftMah != recMah) return false;
+
+    final draftStreet = GeoUtils.parseStreetCanonical(draft.street);
+    final recStreet = GeoUtils.parseStreetCanonical(rec.street);
+    if (draftStreet.core.isEmpty || draftStreet.core != recStreet.core) {
+      return false;
+    }
+    return draftStreet.type == recStreet.type;
+  }
+
   static List<PriorComplaintMatch> findRelated({
     required ComplaintDraft draft,
     required String templateCategory,
@@ -47,9 +75,6 @@ class HistoryMatcher {
         .toSet();
 
     final hasDraftGps = draft.latitude != null && draft.longitude != null;
-    final draftMah = TurkishValidators.foldToAsciiUpper(draft.neighborhood);
-    final draftStreetCore =
-        GeoUtils.parseStreetCanonical(draft.street).core;
 
     final results = <PriorComplaintMatch>[];
 
@@ -99,21 +124,16 @@ class HistoryMatcher {
         continue;
       }
 
-      // 3. Fallback ONLY when GPS is unavailable on either side: same neighborhood + street + template
+      // 3. Fallback ONLY when GPS is unavailable on either side: same district + neighborhood + street (core & type) + template
       if (!hasDraftGps &&
           rec.templateId == draft.templateId &&
-          draftMah.isNotEmpty &&
-          draftStreetCore.isNotEmpty) {
-        final recMah = TurkishValidators.foldToAsciiUpper(rec.neighborhood);
-        final recStreetCore = GeoUtils.parseStreetCanonical(rec.street).core;
-        if (recMah == draftMah && recStreetCore == draftStreetCore) {
-          results.add(
-            PriorComplaintMatch(
-              record: rec,
-              reason: MatchReason.sameStreetSameTemplate,
-            ),
-          );
-        }
+          _sameDistrictAndStreet(draft, rec)) {
+        results.add(
+          PriorComplaintMatch(
+            record: rec,
+            reason: MatchReason.sameStreetSameTemplate,
+          ),
+        );
       }
     }
 
@@ -146,8 +166,6 @@ class HistoryMatcher {
         .map(TurkishValidators.canonicalPlate)
         .where((p) => p.isNotEmpty)
         .toSet();
-    final draftMah = TurkishValidators.foldToAsciiUpper(draft.neighborhood);
-    final draftStreetCore = GeoUtils.parseStreetCanonical(draft.street).core;
 
     for (final rec in history) {
       final sub = rec.submissionFor(portalId);
@@ -175,10 +193,7 @@ class HistoryMatcher {
             rec.longitude!,
           );
           if (dist <= 50.0) return rec;
-        } else if (draftMah.isNotEmpty &&
-            draftStreetCore.isNotEmpty &&
-            draftMah == TurkishValidators.foldToAsciiUpper(rec.neighborhood) &&
-            draftStreetCore == GeoUtils.parseStreetCanonical(rec.street).core) {
+        } else if (_sameDistrictAndStreet(draft, rec)) {
           return rec;
         }
       }

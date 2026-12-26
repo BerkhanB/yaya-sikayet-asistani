@@ -87,6 +87,55 @@ class PortalSecurityGuard {
     return false;
   }
 
+  /// Builds a single atomic JavaScript invocation that re-verifies
+  /// `window.location.protocol === 'https:'` and exact hostname membership in
+  /// [portal.allowedHostnames] inside the WebView JS context on the exact same
+  /// execution tick before invoking `__sikayetAutofill(payload)`.
+  /// Eliminates TOCTOU races between Dart's `currentUrl()` check and script execution.
+  static String buildGuardedAutofillScript({
+    required String adapterScript,
+    required Map<String, dynamic> payload,
+    required PortalAdapter portal,
+  }) {
+    final allowedHostsJson = jsonEncode(
+      portal.allowedHostnames.map((h) => h.toLowerCase()).toList(),
+    );
+    final payloadJson = jsonEncode(payload);
+    return '''
+(async function() {
+  try {
+    const __allowedHosts = $allowedHostsJson;
+    const __proto = String((window.location && window.location.protocol) || '').toLowerCase();
+    const __host = String((window.location && window.location.hostname) || '').toLowerCase();
+    if (__proto !== 'https:' || !__allowedHosts.includes(__host)) {
+      if (typeof SikayetBridge !== 'undefined' && SikayetBridge.postMessage) {
+        SikayetBridge.postMessage(JSON.stringify({
+          ok: false,
+          error: 'Güvenlik engeli: Sayfa alan adı (' + __host + ') doğrulanamadığı için veri enjeksiyonu durduruldu.',
+          fields: [],
+          warnings: ['Yetkisiz alan adı engellendi']
+        }));
+      }
+      return;
+    }
+    $adapterScript
+    if (typeof window.__sikayetAutofill === 'function') {
+      const __res = await window.__sikayetAutofill($payloadJson);
+      if (typeof SikayetBridge !== 'undefined' && SikayetBridge.postMessage) {
+        SikayetBridge.postMessage(typeof __res === 'string' ? __res : JSON.stringify(__res));
+      }
+    } else if (typeof SikayetBridge !== 'undefined' && SikayetBridge.postMessage) {
+      SikayetBridge.postMessage(JSON.stringify({ ok: false, error: 'Doldurma giriş noktası bulunamadı', fields: [], warnings: [] }));
+    }
+  } catch (e) {
+    if (typeof SikayetBridge !== 'undefined' && SikayetBridge.postMessage) {
+      SikayetBridge.postMessage(JSON.stringify({ ok: false, error: String(e), fields: [], warnings: [String(e)] }));
+    }
+  }
+})();
+''';
+  }
+
   /// Validates per-portal final descriptions against each portal's min/max
   /// character limits before opening submission WebView.
   static List<PortalDescriptionIssue> validateDescriptions(

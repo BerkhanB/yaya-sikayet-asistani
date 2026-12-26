@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sikayet_uygulamasi/app/app_controller.dart';
 import 'package:sikayet_uygulamasi/core/platform/file_bytes_factory.dart';
 import 'package:sikayet_uygulamasi/data/geo/geocoding_service_impl.dart';
+import 'package:sikayet_uygulamasi/data/storage/incident_photo_store_factory.dart';
 import 'package:sikayet_uygulamasi/data/storage/secure_kv_store.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_record.dart';
@@ -20,6 +21,25 @@ import 'package:sikayet_uygulamasi/main.dart';
 
 /// Secure store wrapper that lets tests pause a write in-flight to reproduce
 /// autosave vs. clearSavedDraft race conditions.
+class _FakePhotoStore extends PlatformIncidentPhotoStore {
+  int clearAllCalls = 0;
+
+  @override
+  Future<List<String>> persistPhotos({
+    required String incidentId,
+    required List<String> sourcePaths,
+  }) async =>
+      sourcePaths;
+
+  @override
+  Future<void> deleteIncidentPhotos(String incidentId) async {}
+
+  @override
+  Future<void> clearAll() async {
+    clearAllCalls++;
+  }
+}
+
 class _DelayedWriteSecureStore extends InMemorySecureKvStore {
   Completer<void>? writeGate;
 
@@ -129,6 +149,40 @@ void main() {
     // Draft MUST stay cleared!
     final recovered = await controller.draftRepo.loadIfFresh();
     expect(recovered, isNull);
+  });
+
+  test(
+      'P0: Concurrent autosaveDraft calls NEVER delete each other and keep latest draft',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = _DelayedWriteSecureStore();
+    final controller = AppController(secureStore: store);
+    await controller.initialize();
+
+    final draft1 = ComplaintDraft(
+      templateId: 'sidewalk_parking_vehicle',
+      neighborhood: 'NİSBETİYE',
+      street: 'İlk Sokak',
+      userNote: 'Birinci taslak',
+    );
+    final draft2 = ComplaintDraft(
+      templateId: 'sidewalk_parking_vehicle',
+      neighborhood: 'NİSBETİYE',
+      street: 'İkinci Cadde',
+      userNote: 'İkinci güncel taslak',
+    );
+
+    store.writeGate = Completer<void>();
+    final save1 = controller.autosaveDraft(draft1);
+    final save2 = controller.autosaveDraft(draft2);
+    store.writeGate!.complete();
+
+    await Future.wait([save1, save2]);
+
+    final recovered = await controller.draftRepo.loadIfFresh();
+    expect(recovered, isNotNull);
+    expect(recovered!.draft.street, 'İkinci Cadde');
+    expect(recovered.draft.userNote, 'İkinci güncel taslak');
   });
 
   test(
@@ -246,9 +300,14 @@ void main() {
   });
 
   testWidgets(
-      'P1: Reusing a prior complaint does NOT carry over stale photos into new draft',
+      'P1: Reusing a prior complaint does NOT carry over stale photos or verified plates into new draft',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final controller = AppController(secureStore: InMemorySecureKvStore());
     await tester.runAsync(() => controller.initialize());
 
@@ -260,6 +319,7 @@ void main() {
       category: 'yaya_guvenligi',
       neighborhood: 'NİSBETİYE',
       street: 'BÜYÜKDERE CADDESİ',
+      plates: const ['34 OLD 999'],
       description: 'Eski şikayet açıklaması',
       photoPaths: const ['/tmp/old_day_photo.jpg'],
       submissions: [
@@ -282,11 +342,55 @@ void main() {
     await tester.tap(find.text('Yeniden Kullan'));
     await tester.pumpAndSettle();
 
-    // Street from old record loaded, but old photo prompt tells user to attach fresh photo
+    // Old photo is not attached, and old plate appears ONLY as unverified chip (not auto-inserted into text!)
     expect(
-      find.textContaining('Yeni olay için güncel fotoğraf eklemeyi unutmayın'),
+      find.textContaining('Yeni olay için güncel fotoğraf ekleyin'),
       findsOneWidget,
     );
+    expect(find.text('Onayla: 34 OLD 999'), findsOneWidget);
+    // The verified chip '34 OLD 999' must NOT exist!
+    expect(find.text('34 OLD 999'), findsNothing);
+  });
+
+  testWidgets(
+      'P0: wipeAllLocalData immediately resets in-memory draft on ComposerScreen',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final photoStore = _FakePhotoStore();
+    final controller = AppController(
+      secureStore: InMemorySecureKvStore(),
+      photoStore: photoStore,
+    );
+    await tester.runAsync(() => controller.initialize());
+
+    await tester.pumpWidget(SikayetUygulamasiApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    // Type sensitive note into active composer draft and let autosave complete
+    final noteField = find.widgetWithText(
+      TextField,
+      'Kısa notunuz (opsiyonel — otomatik konu önerir)',
+    );
+    await tester.enterText(noteField, 'Silinmesi gereken gizli not');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(find.text('Silinmesi gereken gizli not'), findsOneWidget);
+
+    // Wipe all local data (as triggered from ProfileScreen)
+    final wipeFuture = controller.wipeAllLocalData();
+    await tester.pumpAndSettle();
+    await wipeFuture;
+    await tester.pumpAndSettle();
+
+    // In-memory ComposerScreen fields MUST be cleared immediately!
+    expect(photoStore.clearAllCalls, 1);
+    expect(find.text('Silinmesi gereken gizli not'), findsNothing);
+    expect(await controller.draftRepo.loadIfFresh(), isNull);
   });
 
   testWidgets(

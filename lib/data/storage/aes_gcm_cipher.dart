@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -18,6 +19,8 @@ class StorageDecryptionException implements Exception {
 /// master key stored in Android Keystore / iOS Keychain via SecureKeyValueStore.
 ///
 /// Key safety invariants:
+/// - All key reads and initializations are serialized via `_withKeyLock`, so
+///   concurrent encrypt/decrypt calls can NEVER generate multiple master keys.
 /// - `decryptString` / `decryptOrThrow` NEVER create or overwrite the master key.
 /// - Keystore read failures propagate instead of silently rotating the key.
 /// - Writing checks for an existing key first and refuses to rotate if `existingCiphertextPresent` is true.
@@ -28,10 +31,25 @@ class AesGcmCipher {
   final SecureKeyValueStore _keyStore;
   final AesGcm _algorithm = AesGcm.with256bits();
   SecretKey? _cachedKey;
+  Future<void>? _keyLock;
 
   AesGcmCipher(this._keyStore);
 
-  Future<SecretKey?> _readExistingKey() async {
+  Future<T> _withKeyLock<T>(Future<T> Function() action) async {
+    while (_keyLock != null) {
+      await _keyLock;
+    }
+    final completer = Completer<void>();
+    _keyLock = completer.future;
+    try {
+      return await action();
+    } finally {
+      _keyLock = null;
+      completer.complete();
+    }
+  }
+
+  Future<SecretKey?> _readExistingKeyUnlocked() async {
     if (_cachedKey != null) return _cachedKey!;
     final stored = await _keyStore.read(masterKeyStorageKey);
     if (stored == null || stored.isEmpty) return null;
@@ -53,23 +71,31 @@ class AesGcmCipher {
     }
   }
 
+  Future<SecretKey?> _readExistingKey() {
+    if (_cachedKey != null) return Future.value(_cachedKey);
+    return _withKeyLock(_readExistingKeyUnlocked);
+  }
+
   Future<SecretKey> _getOrCreateKeyForWrite({
     bool existingCiphertextPresent = false,
-  }) async {
-    final existing = await _readExistingKey();
-    if (existing != null) return existing;
+  }) {
+    if (_cachedKey != null) return Future.value(_cachedKey!);
+    return _withKeyLock(() async {
+      final existing = await _readExistingKeyUnlocked();
+      if (existing != null) return existing;
 
-    if (existingCiphertextPresent) {
-      throw const StorageDecryptionException(
-        'Mevcut şifreli veri bulundu ancak şifreleme anahtarı erişilemiyor; veri kaybını önlemek için yeni anahtar üretilmedi.',
-      );
-    }
+      if (existingCiphertextPresent) {
+        throw const StorageDecryptionException(
+          'Mevcut şifreli veri bulundu ancak şifreleme anahtarı erişilemiyor; veri kaybını önlemek için yeni anahtar üretilmedi.',
+        );
+      }
 
-    final rng = Random.secure();
-    final keyBytes = List<int>.generate(32, (_) => rng.nextInt(256));
-    await _keyStore.write(masterKeyStorageKey, base64Encode(keyBytes));
-    _cachedKey = SecretKey(keyBytes);
-    return _cachedKey!;
+      final rng = Random.secure();
+      final keyBytes = List<int>.generate(32, (_) => rng.nextInt(256));
+      await _keyStore.write(masterKeyStorageKey, base64Encode(keyBytes));
+      _cachedKey = SecretKey(keyBytes);
+      return _cachedKey!;
+    });
   }
 
   Future<String> encryptString(

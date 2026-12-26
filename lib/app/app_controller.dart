@@ -54,6 +54,32 @@ class AppController extends ChangeNotifier {
   List<String> pendingSharedPhotos = const [];
   StreamSubscription<List<String>>? _shareSub;
   int _draftSaveGeneration = 0;
+  int _draftClearGeneration = 0;
+  int _dataWipeEpoch = 0;
+  bool _draftQueueBusy = false;
+  final List<Completer<void>> _draftQueueWaiters = <Completer<void>>[];
+
+  /// Monotonically increments on every [wipeAllLocalData] so mounted screens
+  /// (e.g. ComposerScreen inside IndexedStack) immediately reset in-memory UI state.
+  int get dataWipeEpoch => _dataWipeEpoch;
+
+  Future<void> _enqueueDraftOp(Future<void> Function() op) async {
+    if (_draftQueueBusy) {
+      final waiter = Completer<void>();
+      _draftQueueWaiters.add(waiter);
+      await waiter.future;
+    }
+    _draftQueueBusy = true;
+    try {
+      await op();
+    } finally {
+      if (_draftQueueWaiters.isNotEmpty) {
+        _draftQueueWaiters.removeAt(0).complete();
+      } else {
+        _draftQueueBusy = false;
+      }
+    }
+  }
 
   /// Non-null when encrypted storage could not be decrypted on startup or read.
   /// Surfaced to the UI so data loss or keystore failures are never silent.
@@ -174,33 +200,43 @@ class AppController extends ChangeNotifier {
     ComplaintDraft draft, {
     bool manualDescriptionEdited = false,
     bool manual112Edited = false,
-  }) async {
-    final gen = ++_draftSaveGeneration;
-    if (draft.hasMeaningfulWork(
+  }) {
+    final saveGen = ++_draftSaveGeneration;
+    final clearGenAtStart = _draftClearGeneration;
+    final meaningful = draft.hasMeaningfulWork(
       defaultNeighborhood: profile.defaultNeighborhood,
       defaultStreet: profile.defaultStreet,
-    )) {
-      if (gen != _draftSaveGeneration) return;
-      await draftRepo.save(
-        draft,
-        manualDescriptionEdited: manualDescriptionEdited,
-        manual112Edited: manual112Edited,
-      );
-      // If clearSavedDraft() was invoked while save was in-flight, clean up immediately!
-      if (gen != _draftSaveGeneration) {
+    );
+
+    return _enqueueDraftOp(() async {
+      // Never overwrite or resurrect if a newer clear/wipe or newer autosave superseded this one.
+      if (clearGenAtStart != _draftClearGeneration) return;
+      if (saveGen != _draftSaveGeneration) return;
+
+      if (meaningful) {
+        await draftRepo.save(
+          draft,
+          manualDescriptionEdited: manualDescriptionEdited,
+          manual112Edited: manual112Edited,
+        );
+      } else {
         await draftRepo.clearSaved();
       }
-    } else {
-      if (gen != _draftSaveGeneration) return;
-      await draftRepo.clearSaved();
-    }
+    });
   }
 
-  Future<void> clearSavedDraft() async {
-    _draftSaveGeneration++;
+  Future<void> clearSavedDraft() {
+    final clearGen = ++_draftClearGeneration;
+    final saveGen = ++_draftSaveGeneration;
     pendingRecoveredDraft = null;
-    await draftRepo.clearSaved();
     notifyListeners();
+
+    return _enqueueDraftOp(() async {
+      // Only clear if no newer autosave was intentionally queued after this clear.
+      if (clearGen != _draftClearGeneration) return;
+      if (saveGen != _draftSaveGeneration) return;
+      await draftRepo.clearSaved();
+    });
   }
 
   void dismissRecoveredDraftBanner() {
@@ -208,17 +244,23 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Wipes all encrypted local profile data, incident history, keys, and photos.
+  /// Wipes all encrypted local profile data, incident history, keys, drafts, and photos.
   Future<void> wipeAllLocalData() async {
+    _draftClearGeneration++;
+    _draftSaveGeneration++;
+    await _enqueueDraftOp(() async {
+      await draftRepo.clearSaved();
+    });
     await profileRepo.clear();
     await historyRepo.clearAll();
-    await draftRepo.clearSaved();
     await photoStore.clearAll();
     await secureStore.deleteAll();
     cipher?.clearCachedKey();
     profile = const UserProfile();
     history = const [];
     pendingRecoveredDraft = null;
+    pendingSharedPhotos = const [];
+    _dataWipeEpoch++;
     notifyListeners();
   }
 

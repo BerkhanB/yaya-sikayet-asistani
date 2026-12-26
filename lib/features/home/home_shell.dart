@@ -23,10 +23,12 @@ class _HomeShellState extends State<HomeShell> {
   List<String> _incomingPhotos = const [];
   ComplaintRecord? _reuseRecord;
   DateTime? _lastBackPressedAt;
+  int _lastSeenWipeEpoch = 0;
 
   @override
   void initState() {
     super.initState();
+    _lastSeenWipeEpoch = widget.controller.dataWipeEpoch;
     widget.controller.addListener(_onControllerChanged);
     _checkPendingSharedPhotos();
   }
@@ -38,6 +40,11 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _onControllerChanged() {
+    if (widget.controller.dataWipeEpoch != _lastSeenWipeEpoch) {
+      _lastSeenWipeEpoch = widget.controller.dataWipeEpoch;
+      _incomingPhotos = const [];
+      _reuseRecord = null;
+    }
     _checkPendingSharedPhotos();
     if (mounted) setState(() {});
   }
