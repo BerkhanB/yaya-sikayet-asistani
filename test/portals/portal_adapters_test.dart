@@ -128,8 +128,30 @@ void main() {
       template: sampleTemplate,
     );
 
-    expect(pPrivate['personalAddress'], 'BEŞİKTAŞ');
+    expect(pPrivate['personalAddress'], 'İSTANBUL BEŞİKTAŞ');
+    expect((pPrivate['personalAddress'] as String).length, greaterThanOrEqualTo(10));
+    expect(pPrivate['personalAddress'], isNot(contains('Nisbetiye')));
+    expect(pPrivate['personalAddress'], isNot(contains('Gizli')));
     expect(pOpen['personalAddress'], 'Nisbetiye Mah Gizli Ev Sk No:5');
+  });
+
+  test('Ihbar112PortalAdapter pads very short city+district to at least 10 chars', () {
+    const adapter112 = Ihbar112PortalAdapter();
+    final shortProfile = sampleProfile.copyWith(
+      defaultCity: 'VAN',
+      defaultDistrict: 'TUŞBA',
+      defaultAddress: '',
+      shareFullAddressWith112: false,
+    );
+    final payload = adapter112.buildFillPayload(
+      profile: shortProfile,
+      draft: sampleDraft,
+      template: sampleTemplate,
+    );
+    final addr = payload['personalAddress'] as String;
+    expect(addr.length, greaterThanOrEqualTo(10));
+    expect(addr, contains('VAN'));
+    expect(addr, contains('TUŞBA'));
   });
 
   test('PortalCoverage.matchesLocation handles Turkish case and diacritics', () {
@@ -610,7 +632,7 @@ void main() {
       expect(p['neighborhood'], '');
       expect(p['street'], '');
       expect(p['address'], '');
-      expect(p['personalAddress'], 'BEŞİKTAŞ');
+      expect(p['personalAddress'], 'İSTANBUL BEŞİKTAŞ');
 
       final blankCityDistrict = emptyLocationDraft.copyWith(
         city: '',

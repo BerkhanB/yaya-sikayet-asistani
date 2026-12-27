@@ -3,6 +3,7 @@
 
   const MIN_DESCRIPTION_LENGTH = 50;
   const MAX_DESCRIPTION_LENGTH = 3000;
+  const MIN_ADDRESS_LENGTH = 10;
   const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
   const ALLOWED_PHOTO_EXT = /\.(jpe?g|png)$/i;
   const ALLOWED_PHOTO_MIMES = new Set(["image/jpeg", "image/jpg", "image/png"]);
@@ -261,10 +262,254 @@
     return null;
   }
 
+  function isElementVisible(el) {
+    if (!el) return false;
+    if (el.style) {
+      if (el.style.display === "none" || el.style.visibility === "hidden") {
+        return false;
+      }
+    }
+    if (el.classList && typeof el.classList.contains === "function") {
+      if (el.classList.contains("ant-hidden")) return false;
+    }
+    if ("offsetParent" in el && el.offsetParent === null) {
+      return false;
+    }
+    return true;
+  }
+
+  function hashConsentText(raw) {
+    const clean = normAscii(raw || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < clean.length; i++) {
+      const c = clean.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 ^= c + i;
+      h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+    }
+    return (
+      h1.toString(16).padStart(8, "0") +
+      "-" +
+      h2.toString(16).padStart(8, "0") +
+      "-" +
+      clean.length
+    );
+  }
+
+  function isDeclarationText(text) {
+    const norm = normAscii(text || "");
+    if (!norm) return false;
+    return /(DOGRULUGUNU|DOGRU OLDUGUNU|DOGRUDUR|GERCEGE|ASILSIZ|SORUMLULUK|SORUMLULUGU|BEYAN EDERIM|TAAHHUT|CEZAI)/.test(
+      norm
+    );
+  }
+
+  function isRememberableKvkkLabel(text) {
+    const norm = normAscii(text || "");
+    if (!norm) return false;
+    const hasKvkk =
+      norm.includes("KVKK") ||
+      norm.includes("AYDINLATMA") ||
+      norm.includes("KISISEL VERI") ||
+      norm.includes("6698") ||
+      norm.includes("ACIK RIZA") ||
+      norm.includes("GIZLILIK");
+    if (!hasKvkk) return false;
+    return !isDeclarationText(text);
+  }
+
+  function extractCheckboxConsentMeta(box, fallbackKey) {
+    let container =
+      (box.closest &&
+        box.closest(".ant-checkbox-wrapper, label, .ant-form-item, .form-group")) ||
+      box.parentElement ||
+      box;
+    let labelText = String(container?.textContent || "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (
+      labelText.length < 8 &&
+      box.id &&
+      typeof document !== "undefined" &&
+      document.querySelector
+    ) {
+      const forLbl = document.querySelector('label[for="' + box.id + '"]');
+      if (forLbl && String(forLbl.textContent || "").trim().length >= 8) {
+        container = forLbl;
+        labelText = String(forLbl.textContent || "").replace(/\s+/g, " ").trim();
+      }
+    }
+
+    if (labelText.length < 8) {
+      let cur = box.parentElement;
+      let steps = 0;
+      while (cur && steps < 3) {
+        const tag = String(cur.tagName || "").toUpperCase();
+        if (tag === "FORM" || tag === "BODY") break;
+        const t = String(cur.textContent || "").replace(/\s+/g, " ").trim();
+        if (t.length >= 8) {
+          container = cur;
+          labelText = t;
+          break;
+        }
+        cur = cur.parentElement;
+        steps++;
+      }
+    }
+
+    const links = container?.querySelectorAll
+      ? Array.from(container.querySelectorAll("a[href]"))
+          .map((a) => String(a.getAttribute?.("href") || a.href || "").trim())
+          .filter(Boolean)
+          .join("|")
+      : "";
+    const combined = links ? labelText + " | " + links : labelText;
+    const textHash = hashConsentText(combined);
+    const key = box.id || box.name || fallbackKey || "kvkk";
+    const isDeclaration = isDeclarationText(labelText);
+    return {
+      key: String(key),
+      container,
+      labelText,
+      labelPreview: labelText.slice(0, 80),
+      textHash,
+      isDeclaration,
+      rememberable: Boolean(textHash && isRememberableKvkkLabel(labelText)),
+    };
+  }
+
+  function getStep3Checkboxes() {
+    if (typeof document === "undefined") return [];
+    const seen = [];
+    for (const id of ["kvkk1", "kvkk2", "kvkk3"]) {
+      const el = document.getElementById && document.getElementById(id);
+      if (el && !seen.includes(el)) seen.push(el);
+    }
+    if (typeof document.querySelectorAll === "function") {
+      const all = Array.from(document.querySelectorAll('input[type="checkbox"]'));
+      for (const el of all) {
+        if (!seen.includes(el) && isElementVisible(el)) seen.push(el);
+      }
+    }
+    return seen;
+  }
+
+  function findVisibleValidationError() {
+    if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") {
+      return null;
+    }
+    const errNodes = Array.from(
+      document.querySelectorAll(
+        '.ant-form-item-explain-error, .ant-alert-error, [role="alert"], .ant-message-error'
+      )
+    );
+    for (const el of errNodes) {
+      if (!isElementVisible(el)) continue;
+      const errText = String(el.textContent || "").replace(/\s+/g, " ").trim();
+      if (!errText) continue;
+      const container =
+        (el.closest && el.closest(".ant-form-item")) || el.parentElement || el;
+      return {
+        element: container,
+        message: "⚠️ Sayfa uyarısı: " + errText,
+        pageText: errText,
+      };
+    }
+    const invalidInputs = Array.from(
+      document.querySelectorAll('input[aria-invalid="true"], textarea[aria-invalid="true"]')
+    );
+    for (const el of invalidInputs) {
+      if (!isElementVisible(el)) continue;
+      const container =
+        (el.closest && el.closest(".ant-form-item")) || el.parentElement || el;
+      return {
+        element: container,
+        message: "⚠️ Bu alandaki değeri kontrol edin",
+        pageText: "",
+      };
+    }
+    return null;
+  }
+
+  function findPageIssue() {
+    const valErr = findVisibleValidationError();
+    if (valErr) return valErr;
+
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const warned = Array.from(
+        document.querySelectorAll('[data-sikayet-highlighted="warn"]')
+      );
+      for (const el of warned) {
+        if (!isElementVisible(el)) continue;
+        const msg =
+          el.previousElementSibling &&
+          el.previousElementSibling.textContent
+            ? String(el.previousElementSibling.textContent).trim()
+            : "⚠️ İşaretli alandaki eksik/hatayı düzeltin";
+        return { element: el, message: msg, pageText: "" };
+      }
+    }
+
+    if (detectCurrentStep() === "step3") {
+      const boxes = getStep3Checkboxes();
+      for (let i = 0; i < boxes.length; i++) {
+        const box = boxes[i];
+        if (!box.checked) {
+          const meta = extractCheckboxConsentMeta(box, "kvkk_" + i);
+          const msg = meta.isDeclaration
+            ? "⚠️ Bilgilerin doğruluğunu onaylama kutusunu işaretleyin"
+            : meta.rememberable
+            ? "⚠️ KVKK / Açık Rıza onayını işaretleyin (sonraki ihbarlarda otomatik hatırlanır)"
+            : "⚠️ Onay kutusunu işaretleyin";
+          return {
+            element: meta.container || box,
+            message: msg,
+            pageText: meta.labelPreview,
+          };
+        }
+      }
+    }
+
+    const submitBtn = findSubmitButton();
+    if (
+      submitBtn &&
+      (submitBtn.disabled === true ||
+        submitBtn.getAttribute?.("aria-disabled") === "true")
+    ) {
+      return {
+        element: submitBtn,
+        message:
+          "⚠️ Gönder butonu henüz aktif değil — sayfadaki eksik alanları ve onay kutularını tamamlayın",
+        pageText: "",
+      };
+    }
+
+    return null;
+  }
+
+  let lastShownIssueEl = null;
+  let lastShownIssueMsg = "";
+
   function transitionCaptchaToSubmit(captchaBox) {
     if (!isCaptchaSolved()) return false;
-    stopCaptchaWatcher();
     clearElementGuide(captchaBox);
+    const issue = findPageIssue();
+    if (issue && issue.element) {
+      if (issue.element !== lastShownIssueEl || issue.message !== lastShownIssueMsg) {
+        lastShownIssueEl = issue.element;
+        lastShownIssueMsg = issue.message;
+        highlightField(issue.element, issue.message, "warn");
+        scrollToElement(issue.element);
+      }
+      return false;
+    }
+    lastShownIssueEl = null;
+    lastShownIssueMsg = "";
+    stopCaptchaWatcher();
     const submitBtn = findSubmitButton();
     if (submitBtn) {
       highlightField(
@@ -279,6 +524,8 @@
 
   function highlightCaptchaBox() {
     stopCaptchaWatcher();
+    lastShownIssueEl = null;
+    lastShownIssueMsg = "";
     if (typeof document === "undefined") return null;
     const box =
       document.getElementById("h-captcha") ||
@@ -288,12 +535,14 @@
     if (transitionCaptchaToSubmit(box)) {
       return findSubmitButton() || box;
     }
-    highlightField(
-      box,
-      '🤖 hCaptcha doğrulamasını tamamlayıp "İhbarı Gönder"e basın',
-      "success"
-    );
-    scrollToElement(box);
+    if (!isCaptchaSolved()) {
+      highlightField(
+        box,
+        '🤖 hCaptcha doğrulamasını tamamlayıp "İhbarı Gönder"e basın',
+        "success"
+      );
+      scrollToElement(box);
+    }
     if (typeof setInterval === "function") {
       let ticks = 0;
       captchaWatcherId = setInterval(() => {
@@ -855,6 +1104,143 @@
     return !photosDone && !photoFailed && (payload.photoCount || 0) > 0 ? photoTarget : null;
   }
 
+  function handleStep3ConsentsWithMemory(payload) {
+    const boxes = getStep3Checkboxes();
+    const rememberedMap =
+      payload.autoCheckConsents === true &&
+      payload.rememberedConsents &&
+      typeof payload.rememberedConsents === "object"
+        ? payload.rememberedConsents
+        : {};
+    let autoCheckedCount = 0;
+    let failedReadback = 0;
+    let approvedDate = "";
+    const uncheckedItems = [];
+
+    boxes.forEach((box, idx) => {
+      const meta = extractCheckboxConsentMeta(box, "kvkk_" + idx);
+      if (
+        typeof box.addEventListener === "function" &&
+        !(box.dataset && box.dataset.sikayetConsentBound === "1")
+      ) {
+        if (box.dataset) box.dataset.sikayetConsentBound = "1";
+        box.addEventListener("change", (ev) => {
+          if (box.checked) {
+            clearElementGuide(meta.container || box);
+          }
+          if (
+            meta.rememberable &&
+            meta.textHash &&
+            ev &&
+            ev.isTrusted === true &&
+            box.__sikayetScriptClick !== true &&
+            globalScope.SikayetBridge &&
+            globalScope.SikayetBridge.postMessage
+          ) {
+            globalScope.SikayetBridge.postMessage(
+              JSON.stringify({
+                type: "consentEvent",
+                action: box.checked ? "approve" : "revoke",
+                portalId: payload.portalId || "ihbar_112",
+                formType: payload.formType || "ihbar_112",
+                checkboxKey: meta.key,
+                textHash: meta.textHash,
+                labelPreview: meta.labelPreview,
+              })
+            );
+          }
+          if (box.checked) {
+            const nextIssue = findPageIssue();
+            if (nextIssue && nextIssue.element) {
+              highlightField(nextIssue.element, nextIssue.message, "warn");
+              scrollToElement(nextIssue.element);
+            } else {
+              highlightCaptchaBox();
+            }
+          }
+        });
+      }
+
+      const saved = rememberedMap[meta.key];
+      if (
+        meta.rememberable &&
+        meta.textHash &&
+        saved &&
+        saved.textHash &&
+        saved.textHash === meta.textHash
+      ) {
+        if (!box.checked) {
+          box.__sikayetScriptClick = true;
+          try {
+            if (typeof box.click === "function") box.click();
+          } finally {
+            box.__sikayetScriptClick = false;
+          }
+        }
+        if (box.checked === true) {
+          autoCheckedCount++;
+          approvedDate = approvedDate || String(saved.approvedDate || "");
+        } else {
+          failedReadback++;
+          uncheckedItems.push({ box, meta });
+        }
+      } else if (!box.checked) {
+        uncheckedItems.push({ box, meta });
+      }
+    });
+
+    let firstUncheckedEl = null;
+    let firstUncheckedMsg = "";
+    for (const item of uncheckedItems) {
+      const msg = item.meta.isDeclaration
+        ? "⚠️ Bilgilerin doğruluğunu onaylama kutusunu işaretleyin"
+        : item.meta.rememberable
+        ? "⚠️ KVKK / Açık Rıza onayını işaretleyin (sonraki ihbarlarda otomatik hatırlanır)"
+        : "⚠️ Onay kutusunu işaretleyin";
+      highlightField(item.meta.container || item.box, msg, "warn");
+      if (!firstUncheckedEl) {
+        firstUncheckedEl = item.meta.container || item.box;
+        firstUncheckedMsg = msg;
+      }
+    }
+
+    if (failedReadback > 0) {
+      return {
+        status: "missing",
+        detail: "KVKK kutusu otomatik işaretlenemedi; kendiniz işaretleyin",
+        firstUncheckedEl,
+        firstUncheckedMsg,
+      };
+    }
+    if (uncheckedItems.length > 0) {
+      const onlyDeclarationLeft = uncheckedItems.every((i) => i.meta.isDeclaration);
+      return {
+        status: "manual",
+        detail: onlyDeclarationLeft
+          ? "Doğruluk beyanı kutusunu işaretleyin"
+          : "KVKK / Açık Rıza ve doğruluk kutularını işaretleyin",
+        firstUncheckedEl,
+        firstUncheckedMsg,
+      };
+    }
+    if (autoCheckedCount > 0) {
+      return {
+        status: "filled",
+        detail: approvedDate
+          ? "Daha önce " + approvedDate + " tarihinde onayladığınız için işaretlendi"
+          : "Daha önce onayladığınız için işaretlendi",
+        firstUncheckedEl: null,
+        firstUncheckedMsg: "",
+      };
+    }
+    return {
+      status: "manual",
+      detail: "Onay kutularını kendiniz işaretleyin",
+      firstUncheckedEl: null,
+      firstUncheckedMsg: "",
+    };
+  }
+
   async function fillStep3(payload, record) {
     const fieldDefs = [
       ["name", "Adınız", payload.firstName, true, (v) => v.length > 0],
@@ -870,7 +1256,7 @@
           .replace(/\s+/g, " ")
           .trim(),
         true,
-        (v) => v.length > 0,
+        (v) => v.length >= MIN_ADDRESS_LENGTH,
       ],
     ];
 
@@ -880,9 +1266,27 @@
       const actualVal = String(input?.value || "").trim();
       const valid = Boolean(input && setOk && validator(actualVal));
       let detail = "";
-      if (!val || String(val).trim().length === 0) detail = "Profil sekmesinde eksik";
-      else if (!input) detail = "Form alanı bulunamadı";
-      else if (!valid) detail = "Geçersiz veya doğrulanamayan değer";
+      let actionHint = "⚠️ " + label + " alanını kontrol edin";
+      if (!val || String(val).trim().length === 0) {
+        detail = "Profil sekmesinde eksik";
+      } else if (!input) {
+        detail = "Form alanı bulunamadı";
+      } else if (id === "address" && actualVal.length > 0 && actualVal.length < MIN_ADDRESS_LENGTH) {
+        detail =
+          "En az " +
+          MIN_ADDRESS_LENGTH +
+          " karakter olmalı (" +
+          actualVal.length +
+          "/" +
+          MIN_ADDRESS_LENGTH +
+          ")";
+        actionHint =
+          "⚠️ Adres en az " +
+          MIN_ADDRESS_LENGTH +
+          " karakter olmalıdır (örn. İl İlçe)";
+      } else if (!valid) {
+        detail = "Geçersiz veya doğrulanamayan değer";
+      }
 
       record(
         id,
@@ -891,18 +1295,19 @@
         mandatory,
         detail,
         input,
-        "⚠️ " + label + " alanını kontrol edin"
+        actionHint
       );
     }
 
-    // S-33: Until all three 112 checkbox texts are verified on-device,
-    // never auto-check or remember #kvkk1, #kvkk2, #kvkk3.
+    const consentRes = handleStep3ConsentsWithMemory(payload);
     record(
       "consents",
-      "Onaylar (KVKK / Sorumluluk)",
-      "manual",
+      "Onaylar (KVKK / Doğruluk)",
+      consentRes.status,
       true,
-      "Onay kutularını kendiniz işaretleyin"
+      consentRes.detail,
+      consentRes.firstUncheckedEl,
+      consentRes.firstUncheckedMsg
     );
 
     record(
@@ -912,6 +1317,8 @@
       true,
       'hCaptcha doğrulamasını tamamlayıp "İhbarı Gönder"e basın'
     );
+
+    return consentRes.firstUncheckedEl;
   }
 
   // S-14: Singleton Next.js SPA step-transition watcher on window/globalScope.
@@ -976,24 +1383,32 @@
     const filled = [];
     const skipped = [];
     const warnings = [];
+    const problemFields = [];
+    const fieldTargets = Object.create(null);
+    globalScope.__sikayetFieldTargets = fieldTargets;
     let firstProblem = null;
 
     function record(key, label, status, mandatory, detail, element, actionHint) {
       fields.push({ key, label, status, mandatory, detail: detail || "" });
       if (status === "filled") filled.push(key);
       else skipped.push(key);
+      const msg =
+        actionHint ||
+        "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : "");
+      if (element) {
+        fieldTargets[key] = {
+          element,
+          message: msg,
+          kind: status === "photo" ? "photo" : "warn",
+        };
+      }
       const isProblem = status === "missing" || status === "ambiguous";
       if (isProblem) {
         warnings.push(label + (detail ? ": " + detail : " doldurulamadı"));
-        if (!firstProblem && element) {
-          firstProblem = {
-            key,
-            label,
-            element,
-            message:
-              actionHint ||
-              "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : ""),
-          };
+        if (element) {
+          const item = { key, label, element, message: msg };
+          problemFields.push(item);
+          if (!firstProblem) firstProblem = item;
         }
       }
     }
@@ -1023,29 +1438,49 @@
       ensureStepWatcher(payload);
 
       let photoTarget = null;
+      let step3UncheckedConsent = null;
       if (step === "step1") {
         await fillStep1(payload, record);
       } else if (step === "step2") {
         photoTarget = await fillStep2(payload, record);
       } else if (step === "step3") {
-        await fillStep3(payload, record);
+        step3UncheckedConsent = await fillStep3(payload, record);
+        const pageErr = findVisibleValidationError();
+        if (pageErr && pageErr.pageText && !warnings.some((w) => w.includes(pageErr.pageText))) {
+          warnings.push("Sayfa uyarısı: " + pageErr.pageText);
+          if (!problemFields.some((p) => p.element === pageErr.element)) {
+            const item = {
+              key: "pageError",
+              label: "Sayfa Uyarısı",
+              element: pageErr.element,
+              message: pageErr.message,
+            };
+            problemFields.push(item);
+            if (!firstProblem) firstProblem = item;
+          }
+        }
+      }
+
+      for (const p of problemFields) {
+        highlightField(p.element, p.message, "warn");
       }
 
       if (firstProblem && firstProblem.element) {
-        highlightField(firstProblem.element, firstProblem.message, "warn");
-        if (typeof firstProblem.element.scrollIntoView === "function") {
-          firstProblem.element.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
+        scrollToElement(firstProblem.element);
       } else if (step === "step1") {
         highlightNextButton('✅ Adım 1/3 tamam — "Devam Et"e basın (Adım 2 otomatik dolacak)');
       } else if (step === "step2") {
-        if (photoTarget && typeof photoTarget.scrollIntoView === "function") {
-          photoTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (photoTarget) {
+          scrollToElement(photoTarget);
         } else {
           highlightNextButton('✅ Adım 2/3 tamam — "Devam Et"e basın (Adım 3 otomatik dolacak)');
         }
       } else if (step === "step3") {
-        highlightCaptchaBox();
+        if (step3UncheckedConsent) {
+          scrollToElement(step3UncheckedConsent);
+        } else {
+          highlightCaptchaBox();
+        }
       }
 
       const mandatoryFailed = fields.some(
@@ -1098,6 +1533,15 @@
   }
 
   globalScope.__sikayetAutofill = runAutofill;
+  globalScope.__sikayetFocusField = function (fieldKey) {
+    const entry =
+      globalScope.__sikayetFieldTargets &&
+      globalScope.__sikayetFieldTargets[fieldKey];
+    if (!entry || !entry.element) return false;
+    highlightField(entry.element, entry.message, entry.kind || "warn");
+    scrollToElement(entry.element);
+    return true;
+  };
   globalScope.__sikayetScrollToPhoto = function () {
     const fileInput = document.querySelector('.ant-upload input[type="file"], input[type="file"]');
     const target =
@@ -1119,6 +1563,10 @@
       dismissSplashModal,
       validatePhotoFiles,
       inspectAntUploadState,
+      hashConsentText,
+      isRememberableKvkkLabel,
+      findPageIssue,
+      highlightCaptchaBox,
       enhanceOtpInputs,
       runAutofill,
       getWatcherState,

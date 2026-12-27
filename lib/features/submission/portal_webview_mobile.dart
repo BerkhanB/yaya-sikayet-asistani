@@ -63,10 +63,10 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   bool _draftPhotosSentForCurrentPortal = false;
   bool _showFieldDetails = false;
   bool _sensitiveUnlockedForSession = false;
+  bool _biometricAttemptedThisSession = false;
   bool _offeredIdSerialCaptureThisSession = false;
   bool _isShowingCaptureDialog = false;
   String? _currentAuthHost;
-  String? _lastLoadedUrlPath;
   String _pendingTrackingNumber = '';
   String? _saveError;
   String? _loadError;
@@ -314,14 +314,11 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                 );
               } catch (_) {}
             }
-            final currentPath = uri?.path ?? '';
-            final pathChangedForCimer = _currentPortal.id == 'cimer' &&
-                _lastLoadedUrlPath != null &&
-                _lastLoadedUrlPath != currentPath;
-            _lastLoadedUrlPath = currentPath;
+            final shouldAutoFill = _currentPortal.id == 'cimer' ||
+                !_hasAutoFilledForCurrent;
             if (allowed &&
                 _loadError == null &&
-                (!_hasAutoFilledForCurrent || pathChangedForCimer) &&
+                shouldAutoFill &&
                 _currentPortal.autoRunAutofillOnLoad) {
               _hasAutoFilledForCurrent = true;
               await _runAutofill();
@@ -507,7 +504,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     }
   }
 
-  Future<void> _runAutofill() async {
+  Future<void> _runAutofill({bool isManualTrigger = false}) async {
     final portal = _currentPortal;
     final webController = _webController;
     if (!portal.supportsAssistedJsFill ||
@@ -568,7 +565,9 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       // Biometric / device-lock gate for sensitive Kimlik Seri No on CİMER.
       if (portal.id == 'cimer' && widget.controller.profile.hasValidIdSerial) {
         if (widget.controller.profile.requireBiometricForSensitive &&
-            !_sensitiveUnlockedForSession) {
+            !_sensitiveUnlockedForSession &&
+            (isManualTrigger || !_biometricAttemptedThisSession)) {
+          _biometricAttemptedThisSession = true;
           final unlocked = await PlatformBiometricAuth().authenticate(
             reason:
                 'Kimlik Seri No bilgisini CİMER formuna doldurmak için kimliğinizi doğrulayın',
@@ -879,11 +878,11 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       setState(() {
         _portalIndex++;
         _hasAutoFilledForCurrent = false;
+        _biometricAttemptedThisSession = false;
         _isOnAuthOrigin = false;
         _sawLoginOriginForCurrent = false;
         _returnedToEntryAfterAuth = false;
         _currentAuthHost = null;
-        _lastLoadedUrlPath = null;
         _photosAttachedForCurrentPortal = false;
         _draftPhotosSentForCurrentPortal = false;
         _isLoading = !_currentPortal.isWhatsAppChannel;
@@ -1108,7 +1107,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                 tooltip: portal.authMode == PortalAuthMode.edevletManual
                     ? 'Metni Doldur'
                     : 'Tekrar Doldur',
-                onPressed: _runAutofill,
+                onPressed: () => _runAutofill(isManualTrigger: true),
                 icon: const Icon(Icons.auto_fix_high),
               ),
           ],
@@ -1224,7 +1223,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                     children: [
                       if (showFillButton)
                         FilledButton.tonalIcon(
-                          onPressed: _runAutofill,
+                          onPressed: () => _runAutofill(isManualTrigger: true),
                           icon: const Icon(Icons.auto_fix_high, size: 18),
                           label: Text(
                             portal.authMode == PortalAuthMode.edevletManual

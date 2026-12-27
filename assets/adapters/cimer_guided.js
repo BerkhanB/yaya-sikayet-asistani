@@ -65,7 +65,8 @@
 
   function isDirectIdentityForm() {
     if (typeof document === "undefined") return false;
-    return Boolean(document.querySelector('input[name="Vatandas.TcKimlikNo"]'));
+    const tc = document.querySelector('input[name="Vatandas.TcKimlikNo"]');
+    return Boolean(tc && isElementVisible(tc));
   }
 
   function isElementVisible(el) {
@@ -121,6 +122,128 @@
     return null;
   }
 
+  function scrollToElement(el) {
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (typeof window !== "undefined" && typeof setTimeout === "function") {
+      setTimeout(() => {
+        if (typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 350);
+    }
+  }
+
+  function clearElementGuide(el) {
+    if (!el) return;
+    if (
+      el.previousElementSibling &&
+      el.previousElementSibling.classList?.contains("sikayet-guide-pill")
+    ) {
+      el.previousElementSibling.remove();
+    }
+    if (el.style) {
+      el.style.outline = "";
+      el.style.outlineOffset = "";
+      el.style.boxShadow = "";
+      el.style.borderRadius = "";
+    }
+    if (typeof el.removeAttribute === "function") {
+      el.removeAttribute("data-sikayet-highlighted");
+    }
+  }
+
+  let yasalWatcherId = null;
+
+  function stopYasalWatcher() {
+    if (yasalWatcherId !== null) {
+      clearInterval(yasalWatcherId);
+      yasalWatcherId = null;
+    }
+  }
+
+  function findVisibleDescriptionTextarea() {
+    if (typeof document === "undefined") return null;
+    const selectors = [
+      'textarea[name*="BasvuruMetni" i]',
+      'textarea[id*="BasvuruMetni" i]',
+      'textarea[name*="Metin" i]',
+      'textarea[name*="Aciklama" i]',
+      "textarea",
+    ];
+    if (typeof document.querySelectorAll === "function") {
+      for (const sel of selectors) {
+        const list = Array.from(document.querySelectorAll(sel));
+        const visible = list.find(isElementVisible);
+        if (visible) return visible;
+      }
+    }
+    if (typeof document.querySelector === "function") {
+      for (const sel of selectors) {
+        const el = document.querySelector(sel);
+        if (el && isElementVisible(el)) return el;
+      }
+    }
+    return null;
+  }
+
+  function findVisibleFileUploadTarget() {
+    if (typeof document === "undefined") return null;
+    let inputs = [];
+    if (typeof document.querySelectorAll === "function") {
+      inputs = Array.from(document.querySelectorAll('input[type="file"]'));
+    }
+    if (inputs.length === 0 && typeof document.querySelector === "function") {
+      const single = document.querySelector('input[type="file"]');
+      if (single) inputs = [single];
+    }
+
+    for (const input of inputs) {
+      let target = null;
+      if (input.id && typeof document.querySelector === "function") {
+        const forLbl = document.querySelector('label[for="' + input.id + '"]');
+        if (forLbl && isElementVisible(forLbl)) target = forLbl;
+      }
+      if (!target && typeof input.closest === "function") {
+        const wrap = input.closest(
+          ".custom-file, .file-upload, .dropzone, label, .input-group, .form-group"
+        );
+        if (wrap && isElementVisible(wrap)) target = wrap;
+      }
+      if (!target && input.parentElement && isElementVisible(input.parentElement)) {
+        target = input.parentElement;
+      }
+      if (!target && isElementVisible(input)) {
+        target = input;
+      }
+      if (target && (isElementVisible(target) || isElementVisible(input))) {
+        return { input, target };
+      }
+    }
+
+    // Fallback: visible "Dosya Seçiniz" / "Dosya Ekle" button or label
+    if (typeof document.querySelectorAll === "function") {
+      const candidates = Array.from(
+        document.querySelectorAll(
+          "button, label, a, span.btn, div.btn, .custom-file-label"
+        )
+      );
+      for (const el of candidates) {
+        if (!isElementVisible(el)) continue;
+        const txt = normAscii(el.textContent || "");
+        if (!txt || /(SIL|KALDIR|IPTAL)/.test(txt)) continue;
+        if (/(DOSYA SEC|DOSYA EKLE|BELGE EKLE|EK DOSYA|FOTOGRAF EKLE)/.test(txt)) {
+          const fallbackInput =
+            typeof document.querySelector === "function"
+              ? document.querySelector('input[type="file"]')
+              : null;
+          return { input: fallbackInput, target: el };
+        }
+      }
+    }
+    return null;
+  }
+
   function findNextStepButton() {
     if (typeof document === "undefined" || !document.querySelectorAll) return null;
     const candidates = Array.from(
@@ -137,7 +260,51 @@
     return null;
   }
 
+  function findFinalSubmitButton() {
+    if (typeof document === "undefined" || !document.querySelectorAll) return null;
+    const candidates = Array.from(
+      document.querySelectorAll('button, a, input[type="submit"], input[type="button"]')
+    );
+    for (const el of candidates) {
+      if (!isElementVisible(el)) continue;
+      const txt = normAscii(el.textContent || el.value || "");
+      if (!txt || /(GERI|IPTAL|ONCEKI|SIL|KAPAT)/.test(txt)) continue;
+      if (/(BASVURUYU TAMAMLA|BASVURUYU GONDER|BASVURU TAMAMLA|\bTAMAMLA\b|\bGONDER\b)/.test(txt)) {
+        return el;
+      }
+    }
+    return findNextStepButton();
+  }
+
+  function findOpenYasalModalApproveButton() {
+    if (typeof document === "undefined" || !document.querySelectorAll) return null;
+    const modals = Array.from(
+      document.querySelectorAll(
+        '.modal.show, .modal.in, .modal[style*="display: block"], [role="dialog"]'
+      )
+    );
+    for (const modal of modals) {
+      if (!isElementVisible(modal)) continue;
+      const txt = normAscii(modal.textContent || "");
+      if (!/(YASAL|BILGILENDIRME|BASVURU SART|OKUDUM|ONAYLIYORUM)/.test(txt)) continue;
+      if (typeof modal.querySelectorAll !== "function") continue;
+      const btns = Array.from(
+        modal.querySelectorAll('button, a, input[type="button"], input[type="submit"]')
+      );
+      for (const b of btns) {
+        if (!isElementVisible(b)) continue;
+        const bt = normAscii(b.textContent || b.value || "");
+        if (!bt || /(IPTAL|KAPAT|VAZGEC|HAYIR)/.test(bt)) continue;
+        if (/(ONAYLA|KABUL|OKUDUM|TAMAM|EVET)/.test(bt)) {
+          return { modal, approveBtn: b };
+        }
+      }
+    }
+    return null;
+  }
+
   function handleYasalBilgilendirmeWithMemory(payload) {
+    stopYasalWatcher();
     if (typeof document === "undefined" || !document.querySelectorAll) return null;
     const boxes = Array.from(document.querySelectorAll('input[type="checkbox"]')).filter((b) => {
       if (String(b.name || "") === "Vatandas.KisiselVerilerinKorunmasiKanunu") return false;
@@ -152,27 +319,58 @@
       (box.closest && box.closest("label, .form-group, .checkbox, .row")) ||
       box.parentElement ||
       box;
+
+    if (box.checked === true) {
+      clearElementGuide(container);
+      return { status: "filled", detail: "Onaylı" };
+    }
+
     const sourceText = String(container?.textContent || "Yasal Bilgilendirme Metni")
       .replace(/\s+/g, " ")
       .trim();
     const textHash = hashConsentText(sourceText);
 
+    let lastSentAction = "";
+    function emitYasalConsent(action) {
+      if (!action || action === lastSentAction) return;
+      lastSentAction = action;
+      if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
+        globalScope.SikayetBridge.postMessage(
+          JSON.stringify({
+            type: "consentEvent",
+            action,
+            portalId: (payload && payload.portalId) || "cimer",
+            formType: (payload && payload.formType) || "cimer",
+            checkboxKey: "yasal_bilgilendirme",
+            textHash,
+            labelPreview: "Yasal Bilgilendirme Metni",
+          })
+        );
+      }
+    }
+
+    function onYasalChecked() {
+      stopYasalWatcher();
+      clearElementGuide(container);
+      const submitBtn = findFinalSubmitButton();
+      if (submitBtn) {
+        highlightElement(
+          submitBtn,
+          '✅ Yasal Bilgilendirme onaylandı — "Başvuruyu Tamamla" butonuna basın',
+          "#2E7D32"
+        );
+        scrollToElement(submitBtn);
+      }
+    }
+
     if ((!box.dataset || box.dataset.sikayetYasalBound !== "1") && typeof box.addEventListener === "function") {
       if (box.dataset) box.dataset.sikayetYasalBound = "1";
       box.addEventListener("change", (ev) => {
-        if (!ev || ev.isTrusted !== true || box.__sikayetScriptClick === true) return;
-        if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-          globalScope.SikayetBridge.postMessage(
-            JSON.stringify({
-              type: "consentEvent",
-              action: box.checked ? "approve" : "revoke",
-              portalId: (payload && payload.portalId) || "cimer",
-              formType: (payload && payload.formType) || "cimer",
-              checkboxKey: "yasal_bilgilendirme",
-              textHash,
-              labelPreview: "Yasal Bilgilendirme Metni",
-            })
-          );
+        if (ev && ev.isTrusted === true && box.__sikayetScriptClick !== true) {
+          emitYasalConsent(box.checked ? "approve" : "revoke");
+        }
+        if (box.checked === true) {
+          onYasalChecked();
         }
       });
     }
@@ -196,6 +394,7 @@
         box.__sikayetScriptClick = false;
       }
       if (box.checked === true) {
+        clearElementGuide(container);
         return {
           status: "filled",
           detail: remembered.approvedDate
@@ -210,8 +409,47 @@
       "⚖️ Yasal Bilgilendirme metnini onaylayın (sonraki başvurularda hatırlanır)",
       "#E65100"
     );
-    if (typeof container.scrollIntoView === "function") {
-      container.scrollIntoView({ behavior: "smooth", block: "center" });
+    scrollToElement(container);
+
+    if (typeof setInterval === "function") {
+      let lastModalBtn = null;
+      let ticks = 0;
+      yasalWatcherId = setInterval(() => {
+        ticks++;
+        if (box.checked === true) {
+          onYasalChecked();
+          return;
+        }
+        const modalInfo = findOpenYasalModalApproveButton();
+        if (modalInfo && modalInfo.approveBtn && modalInfo.approveBtn !== lastModalBtn) {
+          lastModalBtn = modalInfo.approveBtn;
+          highlightElement(
+            modalInfo.approveBtn,
+            "✅ Yasal Bilgilendirme'yi onaylamak için buraya dokunun",
+            "#2E7D32"
+          );
+          scrollToElement(modalInfo.approveBtn);
+          if (
+            typeof modalInfo.approveBtn.addEventListener === "function" &&
+            !(modalInfo.approveBtn.dataset && modalInfo.approveBtn.dataset.sikayetYasalModalBound === "1")
+          ) {
+            if (modalInfo.approveBtn.dataset) {
+              modalInfo.approveBtn.dataset.sikayetYasalModalBound = "1";
+            }
+            modalInfo.approveBtn.addEventListener("click", (ev) => {
+              if (ev && ev.isTrusted === true) {
+                emitYasalConsent("approve");
+              }
+            });
+          }
+        }
+        if (ticks >= 750) {
+          stopYasalWatcher();
+        }
+      }, 350);
+      if (yasalWatcherId && typeof yasalWatcherId.unref === "function") {
+        yasalWatcherId.unref();
+      }
     }
     return { status: "manual", detail: "Yasal Bilgilendirme metnini onaylayın" };
   }
@@ -220,14 +458,9 @@
     if (isLoginOrIdentityScreen()) return "auth";
     if (isDirectIdentityForm()) return "identity";
     if (typeof document === "undefined") return "unknown";
-    const descEl =
-      document.querySelector('textarea[name*="BasvuruMetni" i]') ||
-      document.querySelector('textarea[id*="BasvuruMetni" i]') ||
-      document.querySelector('textarea[name*="Metin" i]') ||
-      document.querySelector('textarea[name*="Aciklama" i]') ||
-      document.querySelector("textarea");
-    if (descEl) return "application";
+    if (findVisibleDescriptionTextarea()) return "application";
     if (findInstitutionControl()) return "institution";
+    if (findVisibleFileUploadTarget()) return "attachments";
     return "unknown";
   }
 
@@ -472,6 +705,12 @@
     // 1. Native <select>
     if (ctrl.kind === "select") {
       const sel = ctrl.el;
+      if (Array.from(sel.options || []).length <= 1) {
+        const deadline = Date.now() + 2000;
+        while (Date.now() < deadline && Array.from(sel.options || []).length <= 1) {
+          await sleep(200);
+        }
+      }
       const options = Array.from(sel.options || []).filter((o) => {
         const t = normAscii(o.text || "");
         return t && !/^SEC/.test(t);
@@ -675,6 +914,76 @@
         }
       }
     }, 600);
+    if (state.intervalId && typeof state.intervalId.unref === "function") {
+      state.intervalId.unref();
+    }
+  }
+
+  function handleCimerFileUpload(data, fields, filled, skipped) {
+    const found = findVisibleFileUploadTarget();
+    if (!found || !found.target) {
+      return { hasVisible: false, target: null, pending: false };
+    }
+    const { input, target } = found;
+    const photosDone =
+      data.photosAlreadyUploaded === true ||
+      (input && input.dataset && input.dataset.sikayetUploaded === "1") ||
+      Boolean(input && input.files && input.files.length > 0);
+    if (photosDone) {
+      fields.push({ key: "photo", label: "Ek Dosya", status: "filled", mandatory: false, detail: "Fotoğraf eklendi" });
+      filled.push("photo");
+      return { hasVisible: true, target, pending: false };
+    }
+    if ((data.photoCount || 0) > 0) {
+      highlightElement(
+        target,
+        "📷 " + data.photoCount + ' fotoğrafınız hazır — "Dosya Seçiniz"e dokunun, otomatik eklenecek',
+        "#0277BD"
+      );
+      scrollToElement(target);
+      fields.push({ key: "photo", label: "Ek Dosya", status: "manual", mandatory: false, detail: data.photoCount + " fotoğraf hazır" });
+      skipped.push("photo");
+
+      if (
+        input &&
+        typeof input.addEventListener === "function" &&
+        !(input.dataset && input.dataset.sikayetWatched === "1")
+      ) {
+        if (input.dataset) input.dataset.sikayetWatched = "1";
+        input.addEventListener("change", () => {
+          if (input.files && input.files.length > 0) {
+            if (input.dataset) input.dataset.sikayetUploaded = "1";
+            clearElementGuide(target);
+            if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
+              globalScope.SikayetBridge.postMessage(
+                JSON.stringify({
+                  ok: true,
+                  fields: [
+                    {
+                      key: "photo",
+                      label: "Ek Dosya",
+                      status: "filled",
+                      mandatory: false,
+                      detail: "Fotoğraf eklendi",
+                    },
+                  ],
+                  filled: ["photo"],
+                  skipped: [],
+                  warnings: [],
+                })
+              );
+            }
+            const nextBtn = findNextStepButton();
+            if (nextBtn) {
+              highlightElement(nextBtn, "➡️ Dosya eklendi — hızlıca İleri'ye basın", "#2E7D32");
+              scrollToElement(nextBtn);
+            }
+          }
+        });
+      }
+      return { hasVisible: true, target, pending: true };
+    }
+    return { hasVisible: true, target, pending: false };
   }
 
   async function runAutofill(payload) {
@@ -714,6 +1023,20 @@
         return JSON.stringify({ ok: true, step, fields, filled, skipped, warnings });
       }
 
+      // Standalone attachments screen
+      if (step === "attachments") {
+        const fileRes = handleCimerFileUpload(data, fields, filled, skipped);
+        if (!fileRes.pending) {
+          const nextBtn = findNextStepButton();
+          if (nextBtn) {
+            highlightElement(nextBtn, "➡️ Dosyayı kontrol edip hızlıca İleri'ye basın", "#2E7D32");
+            scrollToElement(nextBtn);
+          }
+        }
+        ensureStepWatcher(data);
+        return JSON.stringify({ ok: true, step, fields, filled, skipped, warnings });
+      }
+
       // Step 3: standalone institution selection screen
       if (step === "institution") {
         const instList =
@@ -725,6 +1048,7 @@
         if (instRes.status === "filled") filled.push("institution");
         else skipped.push("institution");
 
+        const fileRes = handleCimerFileUpload(data, fields, filled, skipped);
         const yasalRes = handleYasalBilgilendirmeWithMemory(data);
         if (yasalRes) {
           fields.push({ key: "yasalBilgilendirme", label: "Yasal Bilgilendirme", status: yasalRes.status, mandatory: true, detail: yasalRes.detail });
@@ -732,12 +1056,15 @@
           else skipped.push("yasalBilgilendirme");
         }
 
-        const nextBtn = findNextStepButton();
-        if (nextBtn && instRes.status === "filled" && (!yasalRes || yasalRes.status === "filled")) {
-          highlightElement(nextBtn, "➡️ Seçimi kontrol edip hızlıca İleri'ye basın", "#2E7D32");
-          if (typeof nextBtn.scrollIntoView === "function") {
-            nextBtn.scrollIntoView({ behavior: "smooth", block: "center" });
-          }
+        const submitBtn = findFinalSubmitButton();
+        if (
+          submitBtn &&
+          instRes.status === "filled" &&
+          !fileRes.pending &&
+          (!yasalRes || yasalRes.status === "filled")
+        ) {
+          highlightElement(submitBtn, '✅ Kurum seçildi — "Başvuruyu Tamamla" butonuna basın', "#2E7D32");
+          scrollToElement(submitBtn);
         }
         fields.push({ key: "submit", label: "Başvuruyu Onayla", status: "manual", mandatory: true, detail: "Seçili kurumu kontrol edip başvuruyu tamamlayın" });
         skipped.push("submit");
@@ -752,19 +1079,11 @@
         filled.push("contentType");
       }
 
-      const descEl =
-        document.querySelector('textarea[name*="BasvuruMetni" i]') ||
-        document.querySelector('textarea[id*="BasvuruMetni" i]') ||
-        document.querySelector('textarea[name*="Metin" i]') ||
-        document.querySelector('textarea[name*="Aciklama" i]') ||
-        document.querySelector("textarea");
+      const descEl = findVisibleDescriptionTextarea();
 
       if (descEl && setInputValue(descEl, data.description)) {
         fields.push({ key: "description", label: "Başvuru Metni", status: "filled", mandatory: true, detail: "" });
         filled.push("description");
-        if (typeof descEl.scrollIntoView === "function") {
-          descEl.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
       } else {
         fields.push({
           key: "description",
@@ -797,30 +1116,14 @@
         else skipped.push("yasalBilgilendirme");
       }
 
-      const rawFileInput = document.querySelector('input[type="file"]');
-      const fileTarget = rawFileInput
-        ? ((rawFileInput.closest && rawFileInput.closest("label, .form-group")) ||
-            rawFileInput.parentElement ||
-            rawFileInput)
-        : null;
-      const hasVisibleFileInput = Boolean(
-        rawFileInput && (isElementVisible(rawFileInput) || isElementVisible(fileTarget))
-      );
-      if (hasVisibleFileInput && (data.photoCount || 0) > 0) {
-        highlightElement(
-          fileTarget,
-          "📷 " + data.photoCount + " fotoğrafınız hazır — eklemek için buraya dokunun",
-          "#0277BD"
-        );
-        fields.push({ key: "photo", label: "Ek Dosya", status: "manual", mandatory: false, detail: data.photoCount + " fotoğraf hazır" });
-        skipped.push("photo");
-      } else {
+      const fileRes = handleCimerFileUpload(data, fields, filled, skipped);
+      if (!fileRes.pending && (!yasalRes || yasalRes.status === "filled")) {
         const nextBtn = findNextStepButton();
         if (nextBtn) {
           highlightElement(nextBtn, "➡️ Metni kontrol edip hızlıca İleri'ye basın", "#2E7D32");
-          if (typeof nextBtn.scrollIntoView === "function") {
-            nextBtn.scrollIntoView({ behavior: "smooth", block: "center" });
-          }
+          scrollToElement(nextBtn);
+        } else if (descEl) {
+          scrollToElement(descEl);
         }
       }
 
@@ -850,13 +1153,9 @@
 
   globalScope.__sikayetAutofill = runAutofill;
   globalScope.__sikayetScrollToPhoto = function () {
-    const fileInput = document.querySelector('input[type="file"]');
-    const target =
-      (fileInput?.closest && fileInput.closest("label, .form-group")) ||
-      fileInput?.parentElement ||
-      fileInput;
-    if (target && typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const found = findVisibleFileUploadTarget();
+    if (found && found.target) {
+      scrollToElement(found.target);
     }
   };
 
@@ -868,12 +1167,16 @@
       isDirectIdentityForm,
       detectCurrentStep,
       isElementVisible,
+      findVisibleFileUploadTarget,
       findNextStepButton,
+      findFinalSubmitButton,
       handleYasalBilgilendirmeWithMemory,
       enhanceOtpInputs,
       selectTargetInstitution,
       runAutofill,
+      stopYasalWatcher,
       stopStepWatcher: () => {
+        stopYasalWatcher();
         const state = globalScope.__sikayetCimerState;
         if (state && state.intervalId) {
           clearInterval(state.intervalId);

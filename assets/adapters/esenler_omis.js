@@ -261,10 +261,86 @@
     return null;
   }
 
+  function isElementVisible(el) {
+    if (!el) return false;
+    if (el.style) {
+      if (el.style.display === "none" || el.style.visibility === "hidden") {
+        return false;
+      }
+    }
+    if (el.classList && typeof el.classList.contains === "function") {
+      if (el.classList.contains("hidden")) return false;
+    }
+    if ("offsetParent" in el && el.offsetParent === null) {
+      return false;
+    }
+    return true;
+  }
+
+  function findPageIssue() {
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const errNodes = Array.from(
+        document.querySelectorAll(
+          ".q-field--error .q-field__messages, .q-field--error, .q-banner.bg-negative"
+        )
+      );
+      for (const el of errNodes) {
+        if (!isElementVisible(el)) continue;
+        const txt = String(el.textContent || "").replace(/\s+/g, " ").trim();
+        if (!txt) continue;
+        const container =
+          (el.closest && el.closest(".q-field")) || el;
+        return { element: container, message: "⚠️ Sayfa uyarısı: " + txt };
+      }
+
+      const warned = Array.from(
+        document.querySelectorAll('[data-sikayet-highlighted="warn"]')
+      );
+      for (const el of warned) {
+        if (!isElementVisible(el)) continue;
+        const msg =
+          el.previousElementSibling && el.previousElementSibling.textContent
+            ? String(el.previousElementSibling.textContent).trim()
+            : "⚠️ İşaretli alandaki eksik veya hatalı bilgiyi düzeltin";
+        return { element: el, message: msg };
+      }
+    }
+
+    const submitBtn = findSubmitButton();
+    if (
+      submitBtn &&
+      (submitBtn.disabled === true ||
+        submitBtn.getAttribute?.("aria-disabled") === "true")
+    ) {
+      return {
+        element: submitBtn,
+        message:
+          "⚠️ Başvuru Yap butonu henüz aktif değil — sayfadaki eksik alanları tamamlayın",
+      };
+    }
+
+    return null;
+  }
+
+  let lastShownIssueEl = null;
+  let lastShownIssueMsg = "";
+
   function transitionCaptchaToSubmit(captchaBox) {
     if (!isCaptchaSolved()) return false;
-    stopCaptchaWatcher();
     clearElementGuide(captchaBox);
+    const issue = findPageIssue();
+    if (issue && issue.element) {
+      if (issue.element !== lastShownIssueEl || issue.message !== lastShownIssueMsg) {
+        lastShownIssueEl = issue.element;
+        lastShownIssueMsg = issue.message;
+        highlightField(issue.element, issue.message, "warn");
+        scrollToElement(issue.element);
+      }
+      return false;
+    }
+    lastShownIssueEl = null;
+    lastShownIssueMsg = "";
+    stopCaptchaWatcher();
     const submitBtn = findSubmitButton();
     if (submitBtn) {
       highlightField(
@@ -279,6 +355,8 @@
 
   function highlightCaptchaBox() {
     stopCaptchaWatcher();
+    lastShownIssueEl = null;
+    lastShownIssueMsg = "";
     if (typeof document === "undefined") return null;
     const iframe = document.querySelector('iframe[src*="recaptcha"]');
     const box =
@@ -290,12 +368,14 @@
     if (transitionCaptchaToSubmit(box)) {
       return findSubmitButton() || box;
     }
-    highlightField(
-      box,
-      '🤖 "Ben robot değilim" doğrulamasını işaretleyip Başvuru Yap\'a basın',
-      "success"
-    );
-    scrollToElement(box);
+    if (!isCaptchaSolved()) {
+      highlightField(
+        box,
+        '🤖 "Ben robot değilim" doğrulamasını işaretleyip Başvuru Yap\'a basın',
+        "success"
+      );
+      scrollToElement(box);
+    }
     if (typeof setInterval === "function") {
       let ticks = 0;
       captchaWatcherId = setInterval(() => {

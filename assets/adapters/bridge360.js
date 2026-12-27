@@ -297,10 +297,116 @@
     return byId || null;
   }
 
+  function isElementVisible(el) {
+    if (!el) return false;
+    if (el.style) {
+      if (el.style.display === "none" || el.style.visibility === "hidden") {
+        return false;
+      }
+    }
+    if (el.classList && typeof el.classList.contains === "function") {
+      if (el.classList.contains("ng-hide") || el.classList.contains("hide")) {
+        return false;
+      }
+    }
+    if ("offsetParent" in el && el.offsetParent === null) {
+      return false;
+    }
+    return true;
+  }
+
+  function findPageIssue() {
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const errNodes = Array.from(
+        document.querySelectorAll(
+          '.alert-danger, .help-block.text-danger, [role="alert"], .error-indicator-select'
+        )
+      );
+      for (const el of errNodes) {
+        if (!isElementVisible(el)) continue;
+        const txt = String(el.textContent || "").replace(/\s+/g, " ").trim();
+        const isErrorBox =
+          el.classList &&
+          typeof el.classList.contains === "function" &&
+          el.classList.contains("error-indicator-select");
+        if (!txt && !isErrorBox) continue;
+        return {
+          element: el,
+          message: txt
+            ? "⚠️ Sayfa uyarısı: " + txt
+            : "⚠️ İşaretli alandaki eksik veya hatalı bilgiyi düzeltin",
+        };
+      }
+
+      const warned = Array.from(
+        document.querySelectorAll('[data-sikayet-highlighted="warn"]')
+      );
+      for (const el of warned) {
+        if (!isElementVisible(el)) continue;
+        const msg =
+          el.previousElementSibling && el.previousElementSibling.textContent
+            ? String(el.previousElementSibling.textContent).trim()
+            : "⚠️ İşaretli alandaki eksik veya hatalı bilgiyi düzeltin";
+        return { element: el, message: msg };
+      }
+
+      const kvkkNodes = Array.from(
+        document.querySelectorAll(
+          'input#isKvkk, input[ng-model="kvkk.isKvkk"], input[ng-model*="kvkk" i][type="checkbox"], input[ng-change="kvkkChanged()"]'
+        )
+      );
+      const uniqueKvkk = [];
+      for (const k of kvkkNodes) {
+        if (!uniqueKvkk.includes(k)) uniqueKvkk.push(k);
+      }
+      for (let i = 0; i < uniqueKvkk.length; i++) {
+        const box = uniqueKvkk[i];
+        if (!box.checked && isElementVisible(box)) {
+          const meta = extractCheckboxConsentMeta(box, "kvkk_" + i);
+          return {
+            element: meta.container || box,
+            message:
+              "⚠️ KVKK onay kutusunu işaretleyin (sonraki başvurularda otomatik hatırlanır)",
+          };
+        }
+      }
+    }
+
+    const submitBtn = findSubmitButton();
+    if (
+      submitBtn &&
+      (submitBtn.disabled === true ||
+        submitBtn.getAttribute?.("aria-disabled") === "true")
+    ) {
+      return {
+        element: submitBtn,
+        message:
+          "⚠️ Gönder butonu henüz aktif değil — sayfadaki eksik alanları ve onay kutularını tamamlayın",
+      };
+    }
+
+    return null;
+  }
+
+  let lastShownIssueEl = null;
+  let lastShownIssueMsg = "";
+
   function transitionCaptchaToSubmit(captchaBox, requiresSmsOtp) {
     if (!isCaptchaSolved(captchaBox)) return false;
-    stopCaptchaWatcher();
     clearElementGuide(captchaBox);
+    const issue = findPageIssue();
+    if (issue && issue.element) {
+      if (issue.element !== lastShownIssueEl || issue.message !== lastShownIssueMsg) {
+        lastShownIssueEl = issue.element;
+        lastShownIssueMsg = issue.message;
+        highlightField(issue.element, issue.message, "warn");
+        scrollToElement(issue.element);
+      }
+      return false;
+    }
+    lastShownIssueEl = null;
+    lastShownIssueMsg = "";
+    stopCaptchaWatcher();
     const submitBtn = findSubmitButton();
     if (submitBtn) {
       const submitMsg = requiresSmsOtp
@@ -314,6 +420,8 @@
 
   function highlightCaptchaBox(requiresSmsOtp) {
     stopCaptchaWatcher();
+    lastShownIssueEl = null;
+    lastShownIssueMsg = "";
     if (typeof document === "undefined") return null;
     const iframe = document.querySelector('iframe[src*="recaptcha"]');
     const box =
@@ -325,11 +433,13 @@
     if (transitionCaptchaToSubmit(box, requiresSmsOtp)) {
       return findSubmitButton() || box;
     }
-    const msg = requiresSmsOtp
-      ? '🤖 SMS kodunu ve "Ben robot değilim" doğrulamasını tamamlayıp Gönder\'e basın'
-      : '🤖 "Ben robot değilim" doğrulamasını işaretleyip Gönder\'e basın';
-    highlightField(box, msg, "success");
-    scrollToElement(box);
+    if (!isCaptchaSolved(box)) {
+      const msg = requiresSmsOtp
+        ? '🤖 SMS kodunu ve "Ben robot değilim" doğrulamasını tamamlayıp Gönder\'e basın'
+        : '🤖 "Ben robot değilim" doğrulamasını işaretleyip Gönder\'e basın';
+      highlightField(box, msg, "success");
+      scrollToElement(box);
+    }
     if (typeof setInterval === "function") {
       let ticks = 0;
       captchaWatcherId = setInterval(() => {
@@ -1344,6 +1454,7 @@
       setAngularInput,
       isCaptchaSolved,
       findSubmitButton,
+      findPageIssue,
       highlightCaptchaBox,
       stopCaptchaWatcher,
       runAutofill,

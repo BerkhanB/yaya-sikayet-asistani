@@ -85,18 +85,48 @@ class Ihbar112PortalAdapter extends PortalAdapter {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
 
+    final fallbackCity = profile.defaultCity.trim().isNotEmpty
+        ? profile.defaultCity.trim()
+        : city;
     final fallbackDistrict = profile.defaultDistrict.trim().isNotEmpty
         ? profile.defaultDistrict.trim()
         : district;
-    final rawPersonalAddress = profile.shareFullAddressWith112 &&
-            profile.defaultAddress.trim().isNotEmpty
-        ? profile.defaultAddress.trim()
-        : fallbackDistrict;
+    final shortLocationParts = <String>[
+      if (fallbackCity.isNotEmpty) fallbackCity,
+      if (fallbackDistrict.isNotEmpty &&
+          fallbackDistrict.toUpperCase() != fallbackCity.toUpperCase())
+        fallbackDistrict,
+    ];
+    final shortLocation = shortLocationParts.join(' ');
 
-    final cleanPersonalAddress = rawPersonalAddress
+    String rawPersonalAddress;
+    if (profile.shareFullAddressWith112 &&
+        profile.defaultAddress.trim().isNotEmpty) {
+      rawPersonalAddress = profile.defaultAddress.trim();
+      final cleanedFull = rawPersonalAddress
+          .replaceAll(RegExp(r'[,;.]'), ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (cleanedFull.length < 10 && shortLocation.isNotEmpty) {
+        final upperFull = cleanedFull.toUpperCase();
+        final extraParts = shortLocationParts
+            .where((p) => !upperFull.contains(p.toUpperCase()))
+            .toList();
+        if (extraParts.isNotEmpty) {
+          rawPersonalAddress = '$cleanedFull ${extraParts.join(' ')}';
+        }
+      }
+    } else {
+      rawPersonalAddress = shortLocation;
+    }
+
+    var cleanPersonalAddress = rawPersonalAddress
         .replaceAll(RegExp(r'[,;.]'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
+    if (cleanPersonalAddress.isNotEmpty && cleanPersonalAddress.length < 10) {
+      cleanPersonalAddress = '$cleanPersonalAddress İLÇESİ';
+    }
 
     return {
       'firstName': profile.firstName.trim(),
