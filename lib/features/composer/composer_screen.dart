@@ -481,7 +481,6 @@ class _ComposerScreenState extends State<ComposerScreen>
     try {
       final xfile = await _picker.pickImage(
         source: source,
-        imageQuality: 88,
       );
       if (xfile == null) return;
       final bytes = await xfile.readAsBytes();

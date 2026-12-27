@@ -312,14 +312,32 @@ class HistoryScreen extends StatelessWidget {
                                         controller.updateHistoryRecord(updated);
                                       },
                                     ),
-                                    if (portal?.trackingUrl != null)
+                                    if (portal?.trackingUrl != null &&
+                                        portal!.trackingUrl!
+                                            .trim()
+                                            .isNotEmpty)
                                       IconButton(
                                         tooltip: 'Sorgula',
                                         visualDensity: VisualDensity.compact,
                                         icon: const Icon(Icons.search, size: 18),
                                         onPressed: () {
+                                          final trackingNo =
+                                              sub.trackingNumber.trim();
+                                          if (trackingNo.isNotEmpty) {
+                                            Clipboard.setData(
+                                              ClipboardData(text: trackingNo),
+                                            );
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  'Takip no kopyalandı: $trackingNo',
+                                                ),
+                                              ),
+                                            );
+                                          }
                                           launchUrl(
-                                            Uri.parse(portal!.trackingUrl!),
+                                            Uri.parse(portal.trackingUrl!),
                                             mode:
                                                 LaunchMode.externalApplication,
                                           );

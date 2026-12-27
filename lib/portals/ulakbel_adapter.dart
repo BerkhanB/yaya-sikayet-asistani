@@ -14,7 +14,7 @@ class UlakbelPortalConfig {
   final String city;
   final String district;
   final String entryUrl;
-  final String trackingUrl;
+  final String? trackingUrl;
   final String hostname;
   final bool isWebForm;
   final bool requiresSmsOtp;
@@ -26,11 +26,11 @@ class UlakbelPortalConfig {
     this.city = 'İSTANBUL',
     required this.district,
     required this.entryUrl,
-    String? trackingUrl,
+    this.trackingUrl,
     required this.hostname,
     this.isWebForm = false,
     this.requiresSmsOtp = false,
-  }) : trackingUrl = trackingUrl ?? entryUrl;
+  });
 }
 
 /// Shared parameterized adapter for ulakBELL (`WebBasvuru` & `WebForm`) portals.
