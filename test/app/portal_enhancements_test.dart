@@ -308,7 +308,11 @@ void main() {
         optionalPromptHint: '',
       ),
     );
-    expect(payload['municipality'], 'ADALAR BELEDİYESİ');
+    expect(payload['municipality'], 'ADALAR BELEDİYE BAŞKANLIĞI');
+    expect(
+      payload['municipalityCandidates'],
+      containsAll(['ADALAR BELEDİYE BAŞKANLIĞI', 'ADALAR BELEDİYESİ']),
+    );
     expect(payload['contentType'], 'ŞİKAYET');
     expect(payload['neighborhood'], 'HEYBELİADA');
   });

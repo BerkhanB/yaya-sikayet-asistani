@@ -2941,3 +2941,267 @@ test("cimer_guided handles all 5 real CIMER screens (identity -> btnOnayKoduGond
     cimer.stopYasalWatcher();
   }
 });
+
+test("edevlet_ebelediye handles real isteksikayet.belediye.gov.tr 4-screen wizard (list ignoring filter, Step 1 + duplicate municipality guard, Step 2 phone, Step 3 dropzone -> Ekle -> Kaydet)", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeNode = (extra = {}) => {
+    const listeners = {};
+    return {
+      style: {},
+      attrs: {},
+      dataset: {},
+      className: "",
+      previousElementSibling: null,
+      parentNode: {
+        insertBefore(pill, ref) {
+          ref.previousElementSibling = pill;
+          pill.__owner = ref;
+        },
+      },
+      classList: {
+        contains(cls) { return String(this.className || "").split(/\s+/).includes(cls); },
+      },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+      dispatchEvent(ev) { (listeners[ev.type] || []).forEach((fn) => fn(ev)); },
+      focus() {},
+      scrollIntoView() {},
+      getBoundingClientRect() { return { width: 120, height: 36 }; },
+      ...extra,
+    };
+  };
+  const makePill = () => {
+    const p = {
+      className: "",
+      textContent: "",
+      style: {},
+      classList: { contains: (c) => p.className.split(/\s+/).includes(c) },
+      remove() {
+        if (p.__owner && p.__owner.previousElementSibling === p) {
+          p.__owner.previousElementSibling = null;
+        }
+      },
+    };
+    return p;
+  };
+  const makeNodeWithClass = (cls, extra = {}) => {
+    const n = makeNode(extra);
+    n.className = cls;
+    n.classList = { contains: (c) => n.className.split(/\s+/).includes(c) };
+    return n;
+  };
+
+  try {
+    // 1. List tab (#m_tabs_1_1.active) WITH #ddlTalepTipFilter present -> MUST detect "list" and highlight #btnYeniKayit
+    const listTab = makeNodeWithClass("tab-pane active", { id: "m_tabs_1_1" });
+    const regTab = makeNodeWithClass("tab-pane", { id: "m_tabs_1_3" });
+    const filterSel = makeNode({ id: "ddlTalepTipFilter", name: "talepTipId" });
+    const btnYeniKayit = makeNode({ id: "btnYeniKayit", textContent: "Yeni Kayıt" });
+    globalThis.location = { hostname: "isteksikayet.belediye.gov.tr", pathname: "/EDevletTalep" };
+    globalThis.document = {
+      getElementById(id) {
+        if (id === "m_tabs_1_1") return listTab;
+        if (id === "m_tabs_1_3") return regTab;
+        if (id === "ddlTalepTipFilter") return filterSel;
+        if (id === "btnYeniKayit") return btnYeniKayit;
+        return null;
+      },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      createElement: makePill,
+    };
+
+    const listRes = JSON.parse(await edevletEbel.runAutofill({ description: "Test", photoCount: 1 }));
+    assert.equal(listRes.step, "list");
+    assert.equal(btnYeniKayit.attrs["data-sikayet-highlighted"], "guide");
+
+    // 2. Duplicate municipality name safety guard (MUST return ambiguous, never guess!)
+    const dupSel = makeNode({
+      id: "ddlBelediyeList",
+      value: "",
+      options: [
+        { value: "", text: "Seçiniz" },
+        { value: "1001", text: "Gölbaşı Belediye Başkanlığı" },
+        { value: "2002", text: "Gölbaşı Belediye Başkanlığı" },
+      ],
+    });
+    const dupRes = edevletEbel.selectMunicipalitySafely(dupSel, ["GÖLBAŞI BELEDİYE BAŞKANLIĞI"]);
+    assert.equal(dupRes.status, "ambiguous");
+    assert.equal(dupSel.value, "");
+
+    // 3. Step 1 (#m_wizard_form_step_1 current) fills unique municipality, cascading il/ilce/mahalle, text, street, doorNo -> highlights next
+    const step1Div = makeNodeWithClass("m-wizard__form-step m-wizard__form-step--current", { id: "m_wizard_form_step_1" });
+    const tipSel = makeNode({
+      id: "ddlTalepTip",
+      value: "",
+      options: [
+        { value: "", text: "Seçiniz" },
+        { value: "1", text: "Istek" },
+        { value: "2", text: "Sikayet" },
+      ],
+    });
+    const icerikEl = makeNode({ id: "m_maxlength_5", tagName: "TEXTAREA", value: "" });
+    const belediyeWrap = makeNode({ className: "bootstrap-select" });
+    const belediyeSel = makeNode({
+      id: "ddlBelediyeList",
+      value: "",
+      options: [
+        { value: "", text: "Seçiniz" },
+        { value: "3401", text: "Bağcılar Belediye Başkanlığı" },
+      ],
+      closest(s) { return s === ".bootstrap-select" ? belediyeWrap : null; },
+    });
+    const ilSel = makeNode({
+      id: "ddlIl",
+      value: "",
+      options: [{ value: "", text: "Seçiniz" }, { value: "34", text: "İSTANBUL" }],
+    });
+    const ilceSel = makeNode({
+      id: "ddlIlce",
+      value: "",
+      options: [{ value: "", text: "Seçiniz" }, { value: "341", text: "BAĞCILAR" }],
+    });
+    const mahSel = makeNode({
+      id: "ddlMahalle",
+      value: "",
+      options: [{ value: "", text: "Seçiniz" }, { value: "3411", text: "MERKEZ MAHALLESİ" }],
+    });
+    const csbmEl = makeNode({ name: "Model.TalepYer.Csbm", tagName: "INPUT", value: "" });
+    const disKapiEl = makeNode({ name: "Model.TalepYer.DisKapiNo", tagName: "INPUT", value: "" });
+    const nextBtn1 = makeNode({ textContent: "İleri" });
+
+    globalThis.document = {
+      getElementById(id) {
+        return {
+          m_wizard_form_step_1: step1Div,
+          ddlTalepTip: tipSel,
+          m_maxlength_5: icerikEl,
+          ddlBelediyeList: belediyeSel,
+          ddlIl: ilSel,
+          ddlIlce: ilceSel,
+          ddlMahalle: mahSel,
+        }[id] || null;
+      },
+      querySelector(sel) {
+        if (sel.includes("Csbm")) return csbmEl;
+        if (sel.includes("DisKapiNo")) return disKapiEl;
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel.includes('data-wizard-action="next"')) return [nextBtn1];
+        return [];
+      },
+      createElement: makePill,
+    };
+
+    const s1Res = JSON.parse(
+      await edevletEbel.runAutofill({
+        contentType: "ŞİKAYET",
+        city: "İSTANBUL",
+        district: "BAĞCILAR",
+        municipalityCandidates: ["BAĞCILAR BELEDİYE BAŞKANLIĞI"],
+        neighborhood: "MERKEZ",
+        street: "İstanbul Caddesi",
+        doorNo: "12",
+        description: "Kaldırım işgali şikayet metni.",
+        photoCount: 1,
+      })
+    );
+    assert.equal(s1Res.ok, true);
+    assert.equal(s1Res.step, "step1");
+    assert.equal(tipSel.value, "2");
+    assert.equal(belediyeSel.value, "3401");
+    assert.equal(ilSel.value, "34");
+    assert.equal(ilceSel.value, "341");
+    assert.equal(mahSel.value, "3411");
+    assert.equal(csbmEl.value, "İstanbul Caddesi");
+    assert.equal(disKapiEl.value, "12");
+    assert.equal(nextBtn1.attrs["data-sikayet-highlighted"], "guide");
+
+    // 4. Step 2 (#m_wizard_form_step_2 current) fills masked #txtKisiTel, leaves readonly TC/name untouched
+    const step2Div = makeNodeWithClass("m-wizard__form-step m-wizard__form-step--current", { id: "m_wizard_form_step_2" });
+    let telRaw = "";
+    const telEl = makeNode({
+      id: "txtKisiTel",
+      tagName: "INPUT",
+    });
+    Object.defineProperty(telEl, "value", {
+      get() { return telRaw; },
+      set(v) {
+        const d = String(v || "").replace(/\D+/g, "");
+        telRaw = d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)} ${d.slice(6, 10)}` : String(v || "");
+      },
+      configurable: true,
+    });
+    const nextBtn2 = makeNode({ textContent: "İleri" });
+    globalThis.document = {
+      getElementById(id) {
+        if (id === "m_wizard_form_step_2") return step2Div;
+        if (id === "txtKisiTel") return telEl;
+        return null;
+      },
+      querySelector() { return null; },
+      querySelectorAll(sel) {
+        if (sel.includes('data-wizard-action="next"')) return [nextBtn2];
+        return [];
+      },
+      createElement: makePill,
+    };
+
+    const s2Res = JSON.parse(await edevletEbel.runAutofill({ phone: "5321234567" }));
+    assert.equal(s2Res.ok, true);
+    assert.equal(s2Res.step, "step2");
+    assert.equal(telEl.value, "(532) 123 4567");
+    assert.equal(nextBtn2.attrs["data-sikayet-highlighted"], "guide");
+
+    // 5. Step 3 (#m_wizard_form_step_3 current) ignores #txtAciklama, guides #m-dropzone-one -> #btnEkle -> Kaydet
+    const step3Div = makeNodeWithClass("m-wizard__form-step m-wizard__form-step--current", { id: "m_wizard_form_step_3" });
+    const dropzone = makeNode({ id: "m-dropzone-one" });
+    const fileInput = makeNode({ type: "file", files: [] });
+    const btnEkle = makeNode({ id: "btnEkle", value: "Ekle" });
+    const txtAciklama = makeNode({ id: "txtAciklama", value: "" });
+    let submitClicked = false;
+    const submitBtn = makeNode({
+      id: "xxx",
+      textContent: "Kaydet",
+      click() { submitClicked = true; },
+    });
+    globalThis.document = {
+      getElementById(id) {
+        return {
+          m_wizard_form_step_3: step3Div,
+          "m-dropzone-one": dropzone,
+          btnEkle,
+          txtAciklama,
+        }[id] || null;
+      },
+      querySelector(sel) {
+        if (sel.includes('input[type="file"]')) return fileInput;
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel.includes('data-wizard-action="submit"')) return [submitBtn];
+        return [];
+      },
+      createElement: makePill,
+    };
+
+    const s3Res = JSON.parse(await edevletEbel.runAutofill({ description: "Asla dosya açıklamasına yazılmasın", photoCount: 1 }));
+    assert.equal(s3Res.step, "step3");
+    assert.equal(txtAciklama.value, "");
+    assert.equal(dropzone.attrs["data-sikayet-highlighted"], "guide");
+
+    fileInput.files = [{ name: "foto.jpg" }];
+    fileInput.dispatchEvent({ type: "change" });
+    assert.equal(dropzone.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(btnEkle.attrs["data-sikayet-highlighted"], "guide");
+
+    btnEkle.dispatchEvent({ type: "click" });
+    assert.equal(btnEkle.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(submitClicked, false);
+  } finally {
+    edevletEbel.stopStepWatcher();
+  }
+});

@@ -76,7 +76,7 @@ class EdevletEbelediyeAdapter extends PortalAdapter {
   int get minDescriptionLength => 10;
 
   @override
-  int get maxDescriptionLength => 2000;
+  int get maxDescriptionLength => 500;
 
   @override
   String get humanStepNote =>
@@ -135,13 +135,25 @@ class EdevletEbelediyeAdapter extends PortalAdapter {
     final districtUpper =
         TurkishValidators.toTurkishUpper(draft.district.trim());
     final street = GeoUtils.expandTurkishStreetAbbreviations(draft.street);
+    final municipalityCandidates = <String>[
+      if (districtUpper.isNotEmpty) ...[
+        '$districtUpper BELEDİYE BAŞKANLIĞI',
+        '$districtUpper BELEDİYESİ',
+      ],
+      if (cityUpper.isNotEmpty) ...[
+        '$cityUpper BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI',
+        '$cityUpper BELEDİYE BAŞKANLIĞI',
+      ],
+    ];
     return {
       'portalName': displayName,
       'contentType': template.municipalContentType,
+      'phone': profile.normalizedPhone ?? '',
       'city': cityUpper,
       'district': districtUpper,
       'municipality':
-          districtUpper.isNotEmpty ? '$districtUpper BELEDİYESİ' : '',
+          districtUpper.isNotEmpty ? '$districtUpper BELEDİYE BAŞKANLIĞI' : '',
+      'municipalityCandidates': municipalityCandidates,
       'neighborhood': draft.neighborhood.trim(),
       'street': street,
       'doorNo': draft.doorNo.trim(),

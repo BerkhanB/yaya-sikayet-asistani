@@ -1,6 +1,8 @@
 (function (globalScope) {
   "use strict";
 
+  const MAX_DESCRIPTION_LENGTH = 500;
+
   function normAscii(str) {
     return String(str || "")
       .replace(/[ıİ]/g, "I")
@@ -14,6 +16,29 @@
       .toUpperCase()
       .replace(/\s+/g, " ")
       .trim();
+  }
+
+  function normalizeNeighborhood(raw) {
+    return normAscii(raw)
+      .replace(/\b(MAHALLESI|MAHALLE|MAH\.?)\b/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function normalizePhoneDigits(raw) {
+    let digits = String(raw || "").replace(/\D+/g, "");
+    if (digits.startsWith("0090") && digits.length === 14) {
+      digits = digits.slice(4);
+    } else if (digits.startsWith("90") && digits.length === 12) {
+      digits = digits.slice(2);
+    } else if (digits.startsWith("0") && digits.length === 11) {
+      digits = digits.slice(1);
+    }
+    return digits;
+  }
+
+  function sleep(ms) {
+    return new Promise((r) => setTimeout(r, ms));
   }
 
   function isElementVisible(el) {
@@ -31,7 +56,11 @@
         }
       } catch (_) {}
     }
-    if ("offsetParent" in el && el.offsetParent === null && typeof el.getBoundingClientRect !== "function") {
+    if (
+      "offsetParent" in el &&
+      el.offsetParent === null &&
+      typeof el.getBoundingClientRect !== "function"
+    ) {
       return false;
     }
     if (typeof el.getBoundingClientRect === "function") {
@@ -43,16 +72,41 @@
     return true;
   }
 
+  function hasClass(el, cls) {
+    if (!el) return false;
+    if (el.classList && typeof el.classList.contains === "function") {
+      return el.classList.contains(cls);
+    }
+    return String(el.className || "").split(/\s+/).includes(cls);
+  }
+
   /**
    * Hard privacy guard: NEVER run on `turkiye.gov.tr` or password screens.
    */
   function isAuthScreen() {
-    const host = String((globalScope.location && globalScope.location.hostname) || "").toLowerCase();
+    const host = String(
+      (globalScope.location && globalScope.location.hostname) || ""
+    ).toLowerCase();
     if (host.includes("turkiye.gov.tr")) return true;
-    if (typeof document !== "undefined" && document.querySelector('input[type="password"]')) {
+    if (
+      typeof document !== "undefined" &&
+      document.querySelector('input[type="password"]')
+    ) {
       return true;
     }
     return false;
+  }
+
+  function scrollToElement(el) {
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (typeof window !== "undefined" && typeof setTimeout === "function") {
+      setTimeout(() => {
+        if (typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 350);
+    }
   }
 
   function highlightElement(el, message, color) {
@@ -75,19 +129,63 @@
     pill.className = "sikayet-guide-pill";
     pill.textContent = message;
     pill.style.cssText =
-      "display:block;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
-      "background:" + color + ";color:#fff;font-size:13px;font-weight:600;" +
+      "display:block;clear:both;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
+      "background:" +
+      color +
+      ";color:#fff;font-size:13px;font-weight:600;" +
       "line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,0.20);z-index:9999;";
     if (el.parentNode && el.parentNode.insertBefore) {
       el.parentNode.insertBefore(pill, el);
     }
   }
 
-  function setInputValue(el, value) {
+  function clearElementGuide(el) {
+    if (!el) return;
+    if (
+      el.previousElementSibling &&
+      el.previousElementSibling.classList?.contains("sikayet-guide-pill")
+    ) {
+      el.previousElementSibling.remove();
+    }
+    if (el.style) {
+      el.style.outline = "";
+      el.style.outlineOffset = "";
+      el.style.boxShadow = "";
+      el.style.borderRadius = "";
+    }
+    if (typeof el.removeAttribute === "function") {
+      el.removeAttribute("data-sikayet-highlighted");
+    }
+  }
+
+  function clearAllGuides() {
+    if (typeof document === "undefined" || !document.querySelectorAll) return;
+    document.querySelectorAll(".sikayet-guide-pill").forEach((el) => {
+      if (typeof el.remove === "function") el.remove();
+    });
+    document.querySelectorAll("[data-sikayet-highlighted]").forEach((el) => {
+      if (el.style) {
+        el.style.outline = "";
+        el.style.outlineOffset = "";
+        el.style.boxShadow = "";
+        el.style.borderRadius = "";
+      }
+      if (typeof el.removeAttribute === "function") {
+        el.removeAttribute("data-sikayet-highlighted");
+      }
+    });
+  }
+
+  function setInputValue(el, value, opts) {
     if (!el || value === undefined || value === null || value === "") return false;
     const strVal = String(value);
     const current = String(el.value || "").trim();
     if (current && current !== strVal.trim() && normAscii(current) !== normAscii(strVal)) {
+      if (opts && opts.phone === true) {
+        const curDigits = normalizePhoneDigits(current);
+        const expDigits = normalizePhoneDigits(strVal);
+        if (expDigits.length >= 10 && curDigits === expDigits) return true;
+      }
       return true;
     }
     if (typeof el.focus === "function") el.focus();
@@ -103,43 +201,153 @@
       el.dispatchEvent(new Event("change", { bubbles: true }));
       el.dispatchEvent(new Event("blur", { bubbles: true }));
     }
-    return String(el.value || "").trim() === strVal.trim();
+    const actual = String(el.value || "").trim();
+    if (actual === strVal.trim() || normAscii(actual) === normAscii(strVal)) {
+      return true;
+    }
+    if (opts && opts.phone === true) {
+      const expDigits = normalizePhoneDigits(strVal);
+      const actDigits = normalizePhoneDigits(actual);
+      if (expDigits.length >= 10 && actDigits === expDigits) return true;
+    }
+    return false;
   }
 
-  function selectOptionByText(sel, candidates) {
-    if (!sel || !sel.options) return { status: "missing", detail: "" };
-    const options = Array.from(sel.options).filter((o) => {
-      const t = normAscii(o.text || "");
-      return t && !/^SEC/.test(t);
+  function setSelectAndRefresh(sel, chosenValue) {
+    sel.value = chosenValue;
+    if (typeof globalScope.jQuery === "function") {
+      try {
+        const $el = globalScope.jQuery(sel);
+        if (typeof $el.selectpicker === "function") {
+          $el.selectpicker("val", chosenValue);
+          $el.selectpicker("refresh");
+        } else {
+          $el.val(chosenValue);
+        }
+        $el.trigger("change");
+      } catch (_) {}
+    }
+    if (typeof sel.dispatchEvent === "function") {
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    return String(sel.value) === String(chosenValue);
+  }
+
+  function getValidSelectOptions(sel) {
+    if (!sel || !sel.options) return [];
+    return Array.from(sel.options).filter((o) => {
+      const t = normAscii(o.text || o.textContent || "");
+      const v = String(o.value === undefined || o.value === null ? "" : o.value).trim();
+      return t && !/^SEC/.test(t) && v !== "" && v !== "0" && v !== "-";
     });
+  }
+
+  async function waitForSelectOptions(sel, minCount, timeoutMs) {
+    if (!sel) return [];
+    const need = minCount || 1;
+    const deadline = Date.now() + (timeoutMs || 1800);
+    let opts = getValidSelectOptions(sel);
+    while (opts.length < need && Date.now() < deadline) {
+      await sleep(150);
+      opts = getValidSelectOptions(sel);
+    }
+    return opts;
+  }
+
+  function selectOptionByText(sel, candidates, isNeighborhood) {
+    if (!sel || !sel.options) return { status: "missing", detail: "" };
+    const options = getValidSelectOptions(sel);
+    if (options.length === 0) return { status: "missing", detail: "Seçenek yok" };
+    const normFn = isNeighborhood ? normalizeNeighborhood : normAscii;
+
     for (const raw of candidates) {
-      const q = normAscii(raw);
+      const q = normFn(raw);
       if (!q) continue;
-      const exact = options.filter((o) => normAscii(o.text) === q);
-      const matches =
-        exact.length > 0
-          ? exact
-          : options.filter((o) => normAscii(o.text).includes(q));
-      if (matches.length === 1) {
-        const chosen = matches[0];
-        sel.value = chosen.value;
-        if (typeof globalScope.jQuery === "function") {
-          globalScope.jQuery(sel).val(chosen.value).trigger("change");
-        } else if (typeof sel.dispatchEvent === "function") {
-          sel.dispatchEvent(new Event("change", { bubbles: true }));
+      const exact = options.filter((o) => normFn(o.text || o.textContent) === q);
+      if (exact.length === 1) {
+        if (setSelectAndRefresh(sel, exact[0].value)) {
+          return { status: "filled", detail: String(exact[0].text || exact[0].textContent || "").trim() };
         }
-        if (String(sel.value) === String(chosen.value)) {
-          return { status: "filled", detail: chosen.text.trim() };
+      } else if (exact.length > 1) {
+        return { status: "ambiguous", detail: exact.length + " eşleşme" };
+      }
+    }
+    for (const raw of candidates) {
+      const q = normFn(raw);
+      if (!q) continue;
+      const partial = options.filter((o) => normFn(o.text || o.textContent).includes(q));
+      if (partial.length === 1) {
+        if (setSelectAndRefresh(sel, partial[0].value)) {
+          return { status: "filled", detail: String(partial[0].text || partial[0].textContent || "").trim() };
         }
-      } else if (matches.length > 1) {
-        return { status: "ambiguous", detail: matches.length + " eşleşme" };
+      } else if (partial.length > 1) {
+        return { status: "ambiguous", detail: partial.length + " eşleşme" };
       }
     }
     return { status: "missing", detail: "" };
   }
 
+  /**
+   * Safe matcher for #ddlBelediyeList (1,442 flat options across all Turkey).
+   * Refuses to guess when duplicate district names exist (e.g. Gölbaşı, Yenice, Pazar).
+   */
+  function selectMunicipalitySafely(sel, candidates) {
+    if (!sel || !sel.options) return { status: "missing", detail: "Belediye listesi bulunamadı" };
+    const options = getValidSelectOptions(sel);
+    if (options.length === 0) return { status: "missing", detail: "Belediye listesi boş" };
+    const list = (candidates || []).map((s) => String(s || "").trim()).filter(Boolean);
+
+    // 1. Exact matches first — immediately abort as ambiguous if > 1 municipality shares the exact name!
+    for (const raw of list) {
+      const q = normAscii(raw);
+      if (!q) continue;
+      const exact = options.filter((o) => normAscii(o.text || o.textContent) === q);
+      if (exact.length > 1) {
+        return {
+          status: "ambiguous",
+          detail: "Aynı adlı " + exact.length + " belediye var — listeden ilinize göre seçin",
+        };
+      }
+      if (exact.length === 1) {
+        if (setSelectAndRefresh(sel, exact[0].value)) {
+          return {
+            status: "filled",
+            detail: String(exact[0].text || exact[0].textContent || "").trim(),
+          };
+        }
+      }
+    }
+
+    // 2. Partial fallback only if strictly unique.
+    for (const raw of list) {
+      const q = normAscii(raw);
+      if (!q) continue;
+      const partial = options.filter((o) => normAscii(o.text || o.textContent).includes(q));
+      if (partial.length > 1) {
+        return {
+          status: "ambiguous",
+          detail: partial.length + " eşleşme — listeden ilinize göre seçin",
+        };
+      }
+      if (partial.length === 1) {
+        if (setSelectAndRefresh(sel, partial[0].value)) {
+          return {
+            status: "filled",
+            detail: String(partial[0].text || partial[0].textContent || "").trim(),
+          };
+        }
+      }
+    }
+    return { status: "missing", detail: "Hedef belediye listede bulunamadı" };
+  }
+
   function findNewRecordButton() {
-    if (typeof document === "undefined" || !document.querySelectorAll) return null;
+    if (typeof document === "undefined") return null;
+    if (typeof document.getElementById === "function") {
+      const exact = document.getElementById("btnYeniKayit");
+      if (exact && isElementVisible(exact)) return exact;
+    }
+    if (!document.querySelectorAll) return null;
     const candidates = Array.from(
       document.querySelectorAll("button, a, input[type='button'], input[type='submit']")
     );
@@ -159,17 +367,34 @@
     return null;
   }
 
+  function findWizardButton(action) {
+    if (typeof document === "undefined" || !document.querySelectorAll) return null;
+    const list = Array.from(
+      document.querySelectorAll('a[data-wizard-action="' + action + '"], button[data-wizard-action="' + action + '"]')
+    );
+    return list.find(isElementVisible) || list[0] || null;
+  }
+
   function findFieldBySig(selector, regex) {
     if (typeof document === "undefined" || !document.querySelectorAll) return null;
     const list = Array.from(document.querySelectorAll(selector));
     for (const el of list) {
       if (!isElementVisible(el)) continue;
+      if (el.id === "ddlTalepTipFilter" || el.id === "ddlTalepDurum" || el.id === "txtAciklama") {
+        continue;
+      }
       const lbl =
         el.id && document.querySelector
           ? document.querySelector('label[for="' + el.id + '"]')
           : null;
       const sig = normAscii(
-        (el.name || "") + " " + (el.id || "") + " " + (el.placeholder || "") + " " + (lbl?.textContent || "")
+        (el.name || "") +
+          " " +
+          (el.id || "") +
+          " " +
+          (el.placeholder || "") +
+          " " +
+          (lbl?.textContent || "")
       );
       if (regex.test(sig)) return el;
     }
@@ -179,9 +404,39 @@
   function detectStep() {
     if (isAuthScreen()) return "auth";
     if (typeof document === "undefined") return "unknown";
+
+    // Real isteksikayet.belediye.gov.tr Metronic 3-step wizard
+    if (typeof document.getElementById === "function") {
+      const s3 = document.getElementById("m_wizard_form_step_3");
+      const s2 = document.getElementById("m_wizard_form_step_2");
+      const s1 = document.getElementById("m_wizard_form_step_1");
+      if (hasClass(s3, "m-wizard__form-step--current")) return "step3";
+      if (hasClass(s2, "m-wizard__form-step--current")) return "step2";
+      if (hasClass(s1, "m-wizard__form-step--current")) return "step1";
+
+      const regTab = document.getElementById("m_tabs_1_3");
+      const listTab = document.getElementById("m_tabs_1_1");
+      if (listTab && hasClass(listTab, "active") && !(regTab && hasClass(regTab, "active"))) {
+        return "list";
+      }
+
+      const dropzone = document.getElementById("m-dropzone-one");
+      if (dropzone && isElementVisible(dropzone)) return "step3";
+      const telEl = document.getElementById("txtKisiTel");
+      if (telEl && isElementVisible(telEl)) return "step2";
+      const tipEl = document.getElementById("ddlTalepTip");
+      const icerikEl = document.getElementById("m_maxlength_5");
+      if ((tipEl && isElementVisible(tipEl)) || (icerikEl && isElementVisible(icerikEl))) {
+        return "step1";
+      }
+    }
+
+    // Legacy fallback for generic belediye.gov.tr mock/variant forms
     const descEl =
       findFieldBySig("textarea", /(ACIKLAMA|METIN|TALEP|SIKAYET|MESAJ|ICERIK)/) ||
-      Array.from(document.querySelectorAll("textarea")).find(isElementVisible);
+      Array.from(document.querySelectorAll("textarea")).find(
+        (el) => isElementVisible(el) && el.id !== "txtAciklama" && el.readOnly !== true
+      );
     const typeSel = findFieldBySig("select", /(TALEP.?TIPI|BASVURU.?TUR|KONU.?TIPI|TURU)/);
     if (descEl || typeSel) return "form";
     if (findNewRecordButton()) return "list";
@@ -195,9 +450,17 @@
       const t = String(el.type || "text").toLowerCase();
       if (t !== "text" && t !== "tel" && t !== "number" && t !== "") continue;
       const sig = normAscii(
-        (el.name || "") + " " + (el.id || "") + " " + (el.placeholder || "") + " " + (el.className || "")
+        (el.name || "") +
+          " " +
+          (el.id || "") +
+          " " +
+          (el.placeholder || "") +
+          " " +
+          (el.className || "")
       );
-      if (/(CAPTCHA|GUVENLIK|RESIM|\bTC\b|TCKIMLIK|TCKN|KIMLIK|TELEFON|GSM|\bCEP\b)/.test(sig)) continue;
+      if (/(CAPTCHA|GUVENLIK|RESIM|\bTC\b|TCKIMLIK|TCKN|KIMLIK|TELEFON|GSM|\bCEP\b)/.test(sig)) {
+        continue;
+      }
       if (/(OTP|SMS|ONAY.?KOD|DOGRULAMA.?KOD|VERIFY.?CODE|ONAYKODU)/.test(sig)) {
         if (typeof el.setAttribute === "function") {
           el.setAttribute("autocomplete", "one-time-code");
@@ -215,7 +478,6 @@
         intervalId: null,
         lastKnownStep: null,
         lastSavedPayload: null,
-        filledSteps: new Set(),
       };
     }
     return globalScope.__sikayetEbelediyeState;
@@ -224,9 +486,7 @@
   function ensureStepWatcher(payload) {
     const state = getWatcherState();
     state.lastSavedPayload = payload;
-    const now = detectStep();
-    state.lastKnownStep = now;
-    if (now === "form") state.filledSteps.add("form");
+    state.lastKnownStep = detectStep();
     if (state.intervalId) {
       clearInterval(state.intervalId);
       state.intervalId = null;
@@ -236,10 +496,12 @@
       const host = String(globalScope.location?.hostname || "").toLowerCase();
       if (
         host &&
-        !(host.endsWith(".belediye.gov.tr") ||
+        !(
+          host.endsWith(".belediye.gov.tr") ||
           host === "belediye.gov.tr" ||
           host.endsWith(".ebelediye.gov.tr") ||
-          host.endsWith(".icisleri.gov.tr"))
+          host.endsWith(".icisleri.gov.tr")
+        )
       ) {
         clearInterval(state.intervalId);
         state.intervalId = null;
@@ -247,16 +509,23 @@
         return;
       }
       const cur = detectStep();
-      if (cur !== "unknown" && cur !== "auth" && cur !== state.lastKnownStep && state.lastSavedPayload) {
+      if (
+        cur !== "unknown" &&
+        cur !== "auth" &&
+        cur !== state.lastKnownStep &&
+        state.lastSavedPayload
+      ) {
         state.lastKnownStep = cur;
-        if (cur === "form" && state.filledSteps.has("form")) return;
-        state.filledSteps.add(cur);
+        clearAllGuides();
         const res = await runAutofill(state.lastSavedPayload);
         if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
           globalScope.SikayetBridge.postMessage(res);
         }
       }
-    }, 600);
+    }, 500);
+    if (state.intervalId && typeof state.intervalId.unref === "function") {
+      state.intervalId.unref();
+    }
   }
 
   async function runAutofill(payload) {
@@ -265,11 +534,19 @@
     const filled = [];
     const skipped = [];
     const warnings = [];
+    let firstProblemEl = null;
 
-    function record(key, label, status, mandatory, detail) {
+    function record(key, label, status, mandatory, detail, element, hint) {
       fields.push({ key, label, status, mandatory, detail: detail || "" });
       if (status === "filled") filled.push(key);
       else skipped.push(key);
+      if (status === "missing" || status === "ambiguous") {
+        warnings.push(label + (detail ? ": " + detail : " doldurulamadı"));
+        if (element) {
+          highlightElement(element, hint || "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : ""), "#E65100");
+          if (!firstProblemEl) firstProblemEl = element;
+        }
+      }
     }
 
     try {
@@ -281,82 +558,320 @@
       enhanceOtpInputs();
       const step = detectStep();
 
+      // Screen 1: List tab (#m_tabs_1_1) -> highlight #btnYeniKayit
       if (step === "list") {
         const btn = findNewRecordButton();
         if (btn) {
           highlightElement(btn, "➕ Yeni şikayet başlatmak için 'Yeni Kayıt' butonuna dokunun", "#2E7D32");
-          if (typeof btn.scrollIntoView === "function") {
-            btn.scrollIntoView({ behavior: "smooth", block: "center" });
-          }
+          scrollToElement(btn);
           record("newRecord", "Yeni Kayıt", "manual", true, "Yeni Kayıt butonuna dokunun");
         }
         ensureStepWatcher(data);
         return JSON.stringify({ ok: true, step, fields, filled, skipped, warnings });
       }
 
-      // 1. Talep Tipi (select)
+      // Screen 2: Wizard Step 1 (1. Talep Bilgileri)
+      if (step === "step1") {
+        const tipSel =
+          typeof document.getElementById === "function"
+            ? document.getElementById("ddlTalepTip")
+            : null;
+        if (tipSel) {
+          const ct = normAscii(data.contentType || "SIKAYET");
+          const tipCandidates =
+            ct === "TALEP" || ct === "ISTEK"
+              ? ["ISTEK", "TALEP", "SIKAYET"]
+              : ["SIKAYET", "ISTEK", "TALEP"];
+          const res = selectOptionByText(tipSel, tipCandidates, false);
+          record("contentType", "Talep Tipi", res.status, true, res.detail, tipSel);
+        }
+
+        const icerikEl =
+          (typeof document.getElementById === "function" &&
+            document.getElementById("m_maxlength_5")) ||
+          document.querySelector('textarea[name="Model.Icerik"]');
+        const descText = String(data.description || "").trim();
+        if (icerikEl && descText) {
+          const ok = setInputValue(icerikEl, descText);
+          if (descText.length > MAX_DESCRIPTION_LENGTH) {
+            record(
+              "description",
+              "İçerik",
+              "ambiguous",
+              true,
+              "Açıklama 500 karakter sınırını aşıyor — kısaltıp kontrol edin",
+              icerikEl,
+              "⚠️ İçerik alanı en fazla 500 karakter alıyor — metni kısaltıp kontrol edin"
+            );
+          } else {
+            record("description", "İçerik", ok ? "filled" : "missing", true, "", icerikEl);
+          }
+        } else if (!icerikEl) {
+          record("description", "İçerik", "missing", true, "İçerik alanı bulunamadı");
+        }
+
+        const belediyeSel =
+          typeof document.getElementById === "function"
+            ? document.getElementById("ddlBelediyeList")
+            : null;
+        if (belediyeSel) {
+          const belediyeWrap =
+            (belediyeSel.closest && belediyeSel.closest(".bootstrap-select")) ||
+            belediyeSel.parentElement ||
+            belediyeSel;
+          const candidates =
+            Array.isArray(data.municipalityCandidates) && data.municipalityCandidates.length > 0
+              ? data.municipalityCandidates
+              : [data.municipality, data.district ? data.district + " BELEDİYE BAŞKANLIĞI" : ""].filter(Boolean);
+          const mRes = selectMunicipalitySafely(belediyeSel, candidates);
+
+          if (mRes.status === "filled") {
+            const ilSel =
+              typeof document.getElementById === "function"
+                ? document.getElementById("ddlIl")
+                : null;
+            if (ilSel && data.city) {
+              const ilOpts = await waitForSelectOptions(ilSel, 1, 1800);
+              const qCity = normAscii(data.city);
+              const cityMatches = ilOpts.some(
+                (o) =>
+                  normAscii(o.text || o.textContent) === qCity ||
+                  normAscii(o.text || o.textContent).includes(qCity)
+              );
+              if (ilOpts.length > 0 && !cityMatches) {
+                record(
+                  "municipality",
+                  "Belediye",
+                  "ambiguous",
+                  true,
+                  "Seçilen belediye farklı bir ile ait görünüyor — listeden doğru belediyeyi seçin",
+                  belediyeWrap
+                );
+              } else {
+                record("municipality", "Belediye", "filled", true, mRes.detail, belediyeWrap);
+                if (ilOpts.length > 0) {
+                  const ilRes = selectOptionByText(ilSel, [data.city], false);
+                  record("city", "İl", ilRes.status, false, ilRes.detail, ilSel);
+                  const ilceSel =
+                    typeof document.getElementById === "function"
+                      ? document.getElementById("ddlIlce")
+                      : null;
+                  if (ilRes.status === "filled" && ilceSel && data.district) {
+                    await waitForSelectOptions(ilceSel, 1, 1800);
+                    const ilceRes = selectOptionByText(ilceSel, [data.district], false);
+                    record("district", "İlçe", ilceRes.status, false, ilceRes.detail, ilceSel);
+                    const mahSel =
+                      typeof document.getElementById === "function"
+                        ? document.getElementById("ddlMahalle")
+                        : null;
+                    if (ilceRes.status === "filled" && mahSel && data.neighborhood) {
+                      await waitForSelectOptions(mahSel, 1, 1800);
+                      const mahRes = selectOptionByText(mahSel, [data.neighborhood], true);
+                      record("neighborhood", "Mahalle", mahRes.status, false, mahRes.detail, mahSel);
+                    }
+                  }
+                }
+              }
+            } else {
+              record("municipality", "Belediye", "filled", true, mRes.detail, belediyeWrap);
+            }
+          } else {
+            record(
+              "municipality",
+              "Belediye",
+              mRes.status,
+              true,
+              mRes.detail,
+              belediyeWrap,
+              "⚠️ Belediye seçin: " + (mRes.detail || data.district || "")
+            );
+          }
+        }
+
+        const csbmEl = document.querySelector('input[name="Model.TalepYer.Csbm"]');
+        if (csbmEl && data.street) {
+          record("street", "Cadde / Sokak", setInputValue(csbmEl, data.street) ? "filled" : "missing", false, "", csbmEl);
+        }
+        const disKapiEl = document.querySelector('input[name="Model.TalepYer.DisKapiNo"]');
+        if (disKapiEl && data.doorNo) {
+          record("doorNo", "Dış Kapı No", setInputValue(disKapiEl, data.doorNo) ? "filled" : "missing", false, "", disKapiEl);
+        }
+
+        if (firstProblemEl) {
+          scrollToElement(firstProblemEl);
+        } else {
+          const nextBtn = findWizardButton("next");
+          if (nextBtn) {
+            highlightElement(nextBtn, '✅ 1. adım hazır — "İleri" butonuna basın', "#2E7D32");
+            scrollToElement(nextBtn);
+          }
+        }
+
+        ensureStepWatcher(data);
+        const mandatoryFailed = fields.some((f) => f.mandatory && f.status !== "filled" && f.status !== "manual");
+        return JSON.stringify({ ok: !mandatoryFailed, step, fields, filled, skipped, warnings });
+      }
+
+      // Screen 3: Wizard Step 2 (2.Talep Sahibi Bilgileri)
+      if (step === "step2") {
+        const telEl =
+          (typeof document.getElementById === "function" &&
+            document.getElementById("txtKisiTel")) ||
+          document.querySelector('input[name="Model.Kisi.TelNo"]');
+        let phoneOk = true;
+        if (telEl) {
+          const existingDigits = normalizePhoneDigits(telEl.value);
+          if (existingDigits.length >= 10) {
+            phoneOk = true;
+          } else if (data.phone) {
+            phoneOk = setInputValue(telEl, data.phone, { phone: true });
+          } else {
+            phoneOk = false;
+          }
+          record(
+            "phone",
+            "Telefon",
+            phoneOk ? "filled" : "missing",
+            true,
+            phoneOk ? "" : "Telefon numaranızı girin",
+            telEl,
+            "⚠️ Telefon numaranızı girin"
+          );
+        }
+
+        if (!phoneOk && telEl) {
+          scrollToElement(telEl);
+        } else {
+          const nextBtn = findWizardButton("next");
+          if (nextBtn) {
+            highlightElement(nextBtn, '✅ 2. adım hazır — "İleri" butonuna basın', "#2E7D32");
+            scrollToElement(nextBtn);
+          }
+        }
+
+        ensureStepWatcher(data);
+        return JSON.stringify({ ok: phoneOk, step, fields, filled, skipped, warnings });
+      }
+
+      // Screen 4: Wizard Step 3 (3. Talep Belgeleri)
+      if (step === "step3") {
+        const dropzone =
+          typeof document.getElementById === "function"
+            ? document.getElementById("m-dropzone-one")
+            : null;
+        const fileInput = document.querySelector('input[type="file"]');
+        const addBtn =
+          typeof document.getElementById === "function"
+            ? document.getElementById("btnEkle")
+            : null;
+        const submitBtn = findWizardButton("submit");
+        const photosDone =
+          data.photosAlreadyUploaded === true ||
+          Boolean(fileInput && fileInput.dataset && fileInput.dataset.sikayetUploaded === "1");
+
+        if (!photosDone && (data.photoCount || 0) > 0 && (dropzone || fileInput)) {
+          const target = dropzone || fileInput.parentElement || fileInput;
+          highlightElement(
+            target,
+            "📷 " + data.photoCount + ' fotoğrafınız hazır — buraya dokunun, ardından "Ekle"ye basın',
+            "#0277BD"
+          );
+          scrollToElement(target);
+          record("photo", "Ek Dosya", "manual", false, data.photoCount + " fotoğraf hazır");
+
+          if (
+            fileInput &&
+            typeof fileInput.addEventListener === "function" &&
+            !(fileInput.dataset && fileInput.dataset.sikayetWatched === "1")
+          ) {
+            if (fileInput.dataset) fileInput.dataset.sikayetWatched = "1";
+            fileInput.addEventListener("change", () => {
+              if (fileInput.files && fileInput.files.length > 0) {
+                clearElementGuide(target);
+                if (addBtn) {
+                  highlightElement(addBtn, '➕ Dosyayı eklemek için "Ekle" butonuna basın', "#0277BD");
+                  scrollToElement(addBtn);
+                } else if (submitBtn) {
+                  highlightElement(submitBtn, '✅ Başvuru hazır — kontrol edip "Kaydet" butonuna basın', "#2E7D32");
+                  scrollToElement(submitBtn);
+                }
+              }
+            });
+          }
+          if (
+            addBtn &&
+            typeof addBtn.addEventListener === "function" &&
+            !(addBtn.dataset && addBtn.dataset.sikayetAddBound === "1")
+          ) {
+            if (addBtn.dataset) addBtn.dataset.sikayetAddBound = "1";
+            addBtn.addEventListener("click", () => {
+              clearElementGuide(addBtn);
+              if (fileInput && fileInput.dataset) fileInput.dataset.sikayetUploaded = "1";
+              if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
+                globalScope.SikayetBridge.postMessage(
+                  JSON.stringify({
+                    ok: true,
+                    fields: [
+                      { key: "photo", label: "Ek Dosya", status: "filled", mandatory: false, detail: "Fotoğraf eklendi" },
+                    ],
+                    filled: ["photo"],
+                    skipped: [],
+                    warnings: [],
+                  })
+                );
+              }
+              if (submitBtn) {
+                highlightElement(submitBtn, '✅ Başvuru hazır — kontrol edip "Kaydet" butonuna basın', "#2E7D32");
+                scrollToElement(submitBtn);
+              }
+            });
+          }
+        } else if (submitBtn) {
+          highlightElement(submitBtn, '✅ Başvuru hazır — kontrol edip "Kaydet" butonuna basın', "#2E7D32");
+          scrollToElement(submitBtn);
+        }
+
+        record("submit", "Kontrol & Kaydet", "manual", true, "Kontrol edip Kaydet butonuna basın");
+        ensureStepWatcher(data);
+        return JSON.stringify({ ok: true, step, fields, filled, skipped, warnings });
+      }
+
+      // Legacy fallback ("form") for generic municipality variants
       const typeSel = findFieldBySig("select", /(TALEP.?TIPI|BASVURU.?TUR|KONU.?TIPI|TURU)/);
       if (typeSel) {
         const ct = normAscii(data.contentType || "SIKAYET");
         const candidates = ct === "TALEP" || ct === "ISTEK" ? ["İSTEK", "TALEP", "ŞİKAYET"] : ["ŞİKAYET", "İSTEK", "TALEP"];
-        const res = selectOptionByText(typeSel, candidates);
+        const res = selectOptionByText(typeSel, candidates, false);
         record("contentType", "Talep Tipi", res.status, true, res.detail);
       }
-
-      // 2. İl / İlçe / Belediye / Mahalle
       const citySel = findFieldBySig("select", /(\bIL\b|SEHIR|CITY)/);
       if (citySel && data.city) {
-        const res = selectOptionByText(citySel, [data.city]);
+        const res = selectOptionByText(citySel, [data.city], false);
         record("city", "İl", res.status, false, res.detail);
       }
-
       const muniSel = findFieldBySig("select", /(BELEDIYE|ILCE|KURUM)/);
       if (muniSel && (data.municipality || data.district)) {
-        const res = selectOptionByText(muniSel, [data.municipality, data.district].filter(Boolean));
+        const res = selectMunicipalitySafely(
+          muniSel,
+          data.municipalityCandidates || [data.municipality, data.district].filter(Boolean)
+        );
         record("municipality", "Belediye / İlçe", res.status, false, res.detail);
       }
-
       const mahSel = findFieldBySig("select", /MAHALLE/);
       if (mahSel && data.neighborhood) {
-        const res = selectOptionByText(mahSel, [data.neighborhood]);
+        const res = selectOptionByText(mahSel, [data.neighborhood], true);
         record("neighborhood", "Mahalle", res.status, false, res.detail);
-      } else {
-        const mahInput = findFieldBySig("input", /MAHALLE/);
-        if (mahInput && data.neighborhood) {
-          record("neighborhood", "Mahalle", setInputValue(mahInput, data.neighborhood) ? "filled" : "missing", false, "");
-        }
       }
-
-      const addrInput = findFieldBySig("input, textarea", /(ADRES|SOKAK|CADDE)/);
-      if (addrInput && addrInput.tagName === "INPUT" && (data.address || data.street)) {
-        record("address", "Adres", setInputValue(addrInput, data.address || data.street) ? "filled" : "missing", false, "");
-      }
-
-      const subjectInput = findFieldBySig("input", /(KONU|BASLIK|SUBJECT)/);
-      if (subjectInput && data.subject) {
-        record("subject", "Konu", setInputValue(subjectInput, data.subject) ? "filled" : "missing", false, "");
-      }
-
-      // 3. Açıklama / Talep Metni
       const descEl =
         findFieldBySig("textarea", /(ACIKLAMA|METIN|TALEP|SIKAYET|MESAJ|ICERIK)/) ||
-        Array.from(document.querySelectorAll("textarea")).find(isElementVisible);
+        Array.from(document.querySelectorAll("textarea")).find(
+          (el) => isElementVisible(el) && el.id !== "txtAciklama" && el.readOnly !== true
+        );
       if (descEl && data.description) {
         record("description", "Açıklama", setInputValue(descEl, data.description) ? "filled" : "missing", true, "");
       } else if (!descEl) {
         record("description", "Açıklama", "missing", true, "Açıklama alanı bulunamadı");
-        warnings.push("Açıklama alanı bulunamadı.");
       }
-
-      // 4. Visible photo upload ONLY
-      const fileInput = Array.from(document.querySelectorAll('input[type="file"]')).find(isElementVisible);
-      if (fileInput && (data.photoCount || 0) > 0) {
-        const target = (fileInput.closest && fileInput.closest("label, .form-group")) || fileInput.parentElement || fileInput;
-        highlightElement(target, "📷 " + data.photoCount + " fotoğrafınız hazır — eklemek için dokunun", "#0277BD");
-        record("photo", "Ek Dosya", "manual", false, data.photoCount + " fotoğraf hazır");
-      }
-
-      // 5. Highlight Submit / Kaydet button (never auto-click!)
       const submitBtn = Array.from(document.querySelectorAll("button, input[type='submit'], a")).find((el) => {
         if (!isElementVisible(el)) return false;
         const txt = normAscii(el.textContent || el.value || "");
@@ -377,11 +892,17 @@
 
   globalScope.__sikayetAutofill = runAutofill;
   globalScope.__sikayetScrollToPhoto = function () {
+    const dropzone =
+      typeof document.getElementById === "function"
+        ? document.getElementById("m-dropzone-one")
+        : null;
+    if (dropzone && isElementVisible(dropzone)) {
+      scrollToElement(dropzone);
+      return;
+    }
     const fileInput = Array.from(document.querySelectorAll('input[type="file"]')).find(isElementVisible);
     const target = (fileInput?.closest && fileInput.closest("label, .form-group")) || fileInput?.parentElement || fileInput;
-    if (target && typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
+    if (target) scrollToElement(target);
   };
 
   if (typeof module !== "undefined" && module.exports) {
@@ -391,15 +912,13 @@
       isElementVisible,
       detectStep,
       findNewRecordButton,
+      selectMunicipalitySafely,
       runAutofill,
       stopStepWatcher: () => {
         const state = globalScope.__sikayetEbelediyeState;
         if (state && state.intervalId) {
           clearInterval(state.intervalId);
           state.intervalId = null;
-        }
-        if (state && state.filledSteps) {
-          state.filledSteps.clear();
         }
       },
     };
