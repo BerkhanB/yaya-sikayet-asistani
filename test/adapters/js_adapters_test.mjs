@@ -11,6 +11,7 @@ const universal = require("../../assets/adapters/universal_ebelediye.js");
 const ulakbel = require("../../assets/adapters/ulakbel.js");
 const esenler = require("../../assets/adapters/esenler_omis.js");
 const cimer = require("../../assets/adapters/cimer_guided.js");
+const edevletEbel = require("../../assets/adapters/edevlet_ebelediye.js");
 
 test("bridge360 v2 checks multiple kvkk checkboxes, fills form.address, and records smsOtp as manual", async () => {
   globalThis.Event = class Event { constructor(t) { this.type = t; } };
@@ -1404,7 +1405,10 @@ test("cimer_guided remembers #kvkkModal approval, checks without opening modal, 
       if (sel.includes('select[name*="Kurum" i]')) return instSel;
       return null;
     },
-    querySelectorAll() { return []; },
+    querySelectorAll(sel) {
+      if (sel === "select") return [instSel];
+      return [];
+    },
   };
   const step3Res = JSON.parse(
     await cimer.runAutofill({
@@ -1425,6 +1429,219 @@ test("cimer_guided remembers #kvkkModal approval, checks without opening modal, 
   const ambRes = await cimer.selectTargetInstitution("MERKEZ BELEDİYE BAŞKANLIĞI", "");
   assert.equal(ambRes.status, "ambiguous");
   assert.equal(instSel.value, "");
+
+  cimer.stopStepWatcher();
+  delete globalThis.SikayetBridge;
+});
+
+test("edevlet_ebelediye refuses turkiye.gov.tr, highlights Yeni Kayıt, and fills form on belediye.gov.tr", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeEl = (tag, name, text = "", opts = {}) => ({
+    tagName: tag,
+    type: opts.type || "text",
+    name,
+    id: name,
+    placeholder: "",
+    textContent: text,
+    value: opts.value || "",
+    options: opts.options || [],
+    style: {},
+    attrs: {},
+    parentNode: { insertBefore() {} },
+    focus() {},
+    scrollIntoView() {},
+    dispatchEvent() {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    closest() { return null; },
+    getBoundingClientRect() { return { width: 120, height: 36 }; },
+  });
+
+  // 1. Refuses turkiye.gov.tr
+  globalThis.location = { hostname: "www.turkiye.gov.tr", pathname: "/icisleri-e-devlet-istek-sikayet-talebinde-bulunma-4696" };
+  globalThis.document = { querySelector() { return null; }, querySelectorAll() { return []; }, createElement() { return { style: {}, classList: { contains: () => false } }; } };
+  const authRes = JSON.parse(await edevletEbel.runAutofill({ description: "Test" }));
+  assert.equal(authRes.step, "auth");
+
+  // 2. Highlights "Yeni Kayıt" on list screen
+  const newBtn = makeEl("BUTTON", "btnNew", "Yeni Kayıt");
+  globalThis.location = { hostname: "www.belediye.gov.tr", pathname: "/istek-sikayet" };
+  globalThis.document = {
+    querySelector() { return null; },
+    querySelectorAll(sel) {
+      if (sel.includes("button")) return [newBtn];
+      return [];
+    },
+    createElement() { return { style: {}, classList: { contains: () => false } }; },
+  };
+  const listRes = JSON.parse(await edevletEbel.runAutofill({ description: "Test" }));
+  assert.equal(listRes.step, "list");
+  assert.equal(newBtn.attrs["data-sikayet-highlighted"], "guide");
+
+  // 3. Fills Talep Tipi, Belediye, and Açıklama on form screen
+  const typeSel = makeEl("SELECT", "TalepTipi", "", {
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "1", text: "ŞİKAYET" },
+      { value: "2", text: "İSTEK" },
+    ],
+  });
+  const muniSel = makeEl("SELECT", "BelediyeId", "", {
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "34", text: "ADALAR BELEDİYESİ" },
+    ],
+  });
+  const descEl = makeEl("TEXTAREA", "Aciklama");
+  globalThis.document = {
+    querySelector() { return null; },
+    querySelectorAll(sel) {
+      if (sel === "select") return [typeSel, muniSel];
+      if (sel === "textarea") return [descEl];
+      return [];
+    },
+    createElement() { return { style: {}, classList: { contains: () => false } }; },
+  };
+  const formRes = JSON.parse(
+    await edevletEbel.runAutofill({
+      contentType: "ŞİKAYET",
+      municipality: "ADALAR BELEDİYESİ",
+      description: "Kaldırım işgali hakkında şikayet.",
+      photoCount: 0,
+    })
+  );
+  assert.equal(formRes.ok, true);
+  assert.equal(formRes.step, "form");
+  assert.equal(typeSel.value, "1");
+  assert.equal(muniSel.value, "34");
+  assert.equal(descEl.value, "Kaldırım işgali hakkında şikayet.");
+  edevletEbel.stopStepWatcher();
+});
+
+test("cimer_guided hides photo prompt on hidden input, highlights İleri, picks fixed Valilik, and remembers Yasal Bilgilendirme", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const posted = [];
+  globalThis.SikayetBridge = { postMessage(msg) { posted.push(JSON.parse(msg)); } };
+
+  const makeBtn = (text) => ({
+    tagName: "BUTTON",
+    textContent: text,
+    style: {},
+    attrs: {},
+    parentNode: { insertBefore() {} },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    scrollIntoView() {},
+    getBoundingClientRect() { return { width: 100, height: 36 }; },
+  });
+  const hiddenFile = {
+    tagName: "INPUT",
+    type: "file",
+    style: { display: "none" },
+    offsetParent: null,
+    closest() { return null; },
+    getBoundingClientRect() { return { width: 0, height: 0 }; },
+  };
+  const descEl = { tagName: "TEXTAREA", value: "", focus() {}, dispatchEvent() {}, scrollIntoView() {} };
+  const nextBtn = makeBtn("İleri");
+  globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/Basvuru" };
+  globalThis.document = {
+    querySelector(sel) {
+      if (sel.includes("BasvuruMetni")) return descEl;
+      if (sel.includes('input[type="file"]')) return hiddenFile;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes("button")) return [nextBtn];
+      return [];
+    },
+    createElement() { return { style: {}, classList: { contains: () => false } }; },
+  };
+
+  const step2Res = JSON.parse(
+    await cimer.runAutofill({
+      description: "Yaya kaldırımı işgali hakkında başvuru.",
+      photoCount: 1,
+    })
+  );
+  assert.equal(step2Res.ok, true);
+  assert.equal(step2Res.fields.some((f) => f.key === "photo"), false);
+  assert.equal(nextBtn.attrs["data-sikayet-highlighted"], "guide");
+
+  // Step 3: fixed Valilik / Bakanlık list + Yasal Bilgilendirme memory
+  const instSel = {
+    tagName: "SELECT",
+    name: "KurumList",
+    id: "kurumList",
+    value: "",
+    style: {},
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "10", text: "İSTANBUL VALİLİĞİ" },
+      { value: "20", text: "İÇİŞLERİ BAKANLIĞI" },
+    ],
+    dispatchEvent() {},
+    getBoundingClientRect() { return { width: 200, height: 36 }; },
+  };
+  const listeners = {};
+  const yasalContainer = {
+    textContent: "Yasal Bilgilendirme Metnini Okudum ve Onaylıyorum",
+    style: {},
+    parentNode: { insertBefore() {} },
+    setAttribute() {},
+    scrollIntoView() {},
+  };
+  const yasalBox = {
+    tagName: "INPUT",
+    type: "checkbox",
+    name: "YasalOnay",
+    checked: false,
+    dataset: {},
+    closest() { return yasalContainer; },
+    dispatchEvent() {},
+    addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+    getBoundingClientRect() { return { width: 18, height: 18 }; },
+  };
+  const expectedYasalHash = cimer.hashConsentText(yasalContainer.textContent);
+  globalThis.document = {
+    querySelector(sel) {
+      if (sel.includes("BasvuruMetni")) return null;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "select") return [instSel];
+      if (sel === 'input[type="checkbox"]') return [yasalBox];
+      return [];
+    },
+    createElement() { return { style: {}, classList: { contains: () => false } }; },
+  };
+
+  const s3First = JSON.parse(
+    await cimer.runAutofill({
+      portalId: "cimer",
+      formType: "cimer",
+      targetInstitutions: ["BEŞİKTAŞ BELEDİYESİ", "İSTANBUL VALİLİĞİ", "İÇİŞLERİ BAKANLIĞI"],
+      autoCheckConsents: true,
+      rememberedConsents: {},
+    })
+  );
+  assert.equal(s3First.ok, true);
+  assert.equal(instSel.value, "10");
+  assert.equal(yasalBox.checked, false);
+
+  yasalBox.checked = true;
+  (listeners.change || []).forEach((fn) => fn({ isTrusted: true }));
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].checkboxKey, "yasal_bilgilendirme");
+  assert.equal(posted[0].textHash, expectedYasalHash);
+
+  yasalBox.checked = false;
+  await cimer.runAutofill({
+    portalId: "cimer",
+    formType: "cimer",
+    targetInstitutions: ["BEŞİKTAŞ BELEDİYESİ", "İSTANBUL VALİLİĞİ", "İÇİŞLERİ BAKANLIĞI"],
+    autoCheckConsents: true,
+    rememberedConsents: { yasal_bilgilendirme: { textHash: expectedYasalHash, approvedDate: "27.12.2026" } },
+  });
+  assert.equal(yasalBox.checked, true);
 
   cimer.stopStepWatcher();
   delete globalThis.SikayetBridge;

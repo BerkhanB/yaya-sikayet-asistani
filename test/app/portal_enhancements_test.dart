@@ -270,6 +270,47 @@ void main() {
       ),
       isFalse,
     );
+    // turkiye.gov.tr is strictly zero-JS authHostnames (navigation-only).
+    expect(
+      PortalSecurityGuard.isAllowedOrigin(
+        Uri.parse('https://www.turkiye.gov.tr/icisleri-e-devlet-istek-sikayet-talebinde-bulunma-4696'),
+        edevlet,
+      ),
+      isFalse,
+    );
+    expect(
+      PortalSecurityGuard.isAllowedAuthOrigin(
+        Uri.parse('https://www.turkiye.gov.tr/icisleri-e-devlet-istek-sikayet-talebinde-bulunma-4696'),
+        edevlet,
+      ),
+      isTrue,
+    );
+    expect(edevlet.autoRunAutofillOnLoad, isTrue);
+    final payload = edevlet.buildFillPayload(
+      profile: const UserProfile(),
+      draft: ComplaintDraft(
+        templateId: 't',
+        city: 'İSTANBUL',
+        district: 'ADALAR',
+        neighborhood: 'HEYBELİADA',
+        renderedDescription: 'Kaldırım işgali hakkında başvuru.',
+      ),
+      template: const ComplaintTemplate(
+        id: 't',
+        title: 'Kaldırım İşgali',
+        shortTitle: 'İşgal',
+        category: 'yaya',
+        defaultPortals: ['edevlet_ebelediye'],
+        besiktasContentType: 'ŞİKAYET',
+        requiresPlate: false,
+        keywords: [],
+        bodyTemplate: 'Test',
+        optionalPromptHint: '',
+      ),
+    );
+    expect(payload['municipality'], 'ADALAR BELEDİYESİ');
+    expect(payload['contentType'], 'ŞİKAYET');
+    expect(payload['neighborhood'], 'HEYBELİADA');
   });
 
   test('Turkish ID serial validator, UserProfile serialization, and masked capture',
@@ -328,5 +369,10 @@ void main() {
     );
     expect(payload['targetInstitution'], 'BEŞİKTAŞ BELEDİYE BAŞKANLIĞI');
     expect(payload['fallbackInstitution'], 'İSTANBUL BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI');
+    expect(
+      payload['targetInstitutions'],
+      containsAll(['BEŞİKTAŞ BELEDİYESİ', 'İSTANBUL VALİLİĞİ', 'İÇİŞLERİ BAKANLIĞI']),
+    );
+    expect(CapturedProfileFields.maskIdSerial('a12b34567'), 'A12****67');
   });
 }

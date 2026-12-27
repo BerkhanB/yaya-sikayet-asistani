@@ -56,18 +56,152 @@
     return Boolean(document.querySelector('input[name="Vatandas.TcKimlikNo"]'));
   }
 
+  function isElementVisible(el) {
+    if (!el) return false;
+    if (el.style) {
+      if (el.style.display === "none" || el.style.visibility === "hidden") {
+        return false;
+      }
+    }
+    if (typeof globalScope.getComputedStyle === "function") {
+      try {
+        const cs = globalScope.getComputedStyle(el);
+        if (cs && (cs.display === "none" || cs.visibility === "hidden")) {
+          return false;
+        }
+      } catch (_) {}
+    }
+    if ("offsetParent" in el && el.offsetParent === null && typeof el.getBoundingClientRect !== "function") {
+      return false;
+    }
+    if (typeof el.getBoundingClientRect === "function") {
+      try {
+        const rect = el.getBoundingClientRect();
+        if (rect && rect.width === 0 && rect.height === 0) return false;
+      } catch (_) {}
+    }
+    return true;
+  }
+
   function findInstitutionControl() {
     if (typeof document === "undefined") return null;
-    const nativeSel =
-      document.querySelector('select[name*="Kurum" i]') ||
-      document.querySelector('select[id*="Kurum" i]');
-    if (nativeSel) return { kind: "select", el: nativeSel };
+    const allSelects = Array.from(document.querySelectorAll("select")).filter(isElementVisible);
+    const namedSel = allSelects.find((s) => /(KURUM|BIRIM|IDARE)/i.test((s.name || "") + " " + (s.id || "")));
+    if (namedSel) return { kind: "select", el: namedSel };
+    // Fallback: pick the visible <select> populated with Bakanlık / Valilik / Belediye options.
+    let bestSel = null;
+    let bestScore = 0;
+    for (const s of allSelects) {
+      const opts = Array.from(s.options || []);
+      const score = opts.filter((o) => /(BAKANLIGI|VALILIGI|BELEDIYE)/.test(normAscii(o.text || ""))).length;
+      if (score > bestScore) {
+        bestScore = score;
+        bestSel = s;
+      }
+    }
+    if (bestSel && bestScore > 0) return { kind: "select", el: bestSel };
+
     const searchInput =
       document.querySelector('input[name*="Kurum" i]') ||
       document.querySelector('input[id*="Kurum" i]') ||
       document.querySelector('input[placeholder*="Kurum" i]');
-    if (searchInput) return { kind: "input", el: searchInput };
+    if (searchInput && isElementVisible(searchInput)) return { kind: "input", el: searchInput };
     return null;
+  }
+
+  function findNextStepButton() {
+    if (typeof document === "undefined" || !document.querySelectorAll) return null;
+    const candidates = Array.from(
+      document.querySelectorAll('button, a, input[type="submit"], input[type="button"]')
+    );
+    for (const el of candidates) {
+      if (!isElementVisible(el)) continue;
+      const txt = normAscii(el.textContent || el.value || "");
+      if (!txt || /(GERI|IPTAL|ONCEKI|SIL|KAPAT)/.test(txt)) continue;
+      if (/\b(ILERI|DEVAM|SONRAKI)\b/.test(txt)) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function handleYasalBilgilendirmeWithMemory(payload) {
+    if (typeof document === "undefined" || !document.querySelectorAll) return null;
+    const boxes = Array.from(document.querySelectorAll('input[type="checkbox"]')).filter((b) => {
+      if (String(b.name || "") === "Vatandas.KisiselVerilerinKorunmasiKanunu") return false;
+      if (!isElementVisible(b)) return false;
+      const c = (b.closest && b.closest("label, .form-group, .checkbox, .row")) || b.parentElement || b;
+      const t = normAscii(c?.textContent || "");
+      return /(YASAL|BILGILENDIRME|BASVURU SART|OKUDUM|ONAYLIYORUM)/.test(t);
+    });
+    if (boxes.length === 0) return null;
+    const box = boxes[0];
+    const container =
+      (box.closest && box.closest("label, .form-group, .checkbox, .row")) ||
+      box.parentElement ||
+      box;
+    const sourceText = String(container?.textContent || "Yasal Bilgilendirme Metni")
+      .replace(/\s+/g, " ")
+      .trim();
+    const textHash = hashConsentText(sourceText);
+
+    if ((!box.dataset || box.dataset.sikayetYasalBound !== "1") && typeof box.addEventListener === "function") {
+      if (box.dataset) box.dataset.sikayetYasalBound = "1";
+      box.addEventListener("change", (ev) => {
+        if (!ev || ev.isTrusted !== true || box.__sikayetScriptClick === true) return;
+        if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
+          globalScope.SikayetBridge.postMessage(
+            JSON.stringify({
+              type: "consentEvent",
+              action: box.checked ? "approve" : "revoke",
+              portalId: (payload && payload.portalId) || "cimer",
+              formType: (payload && payload.formType) || "cimer",
+              checkboxKey: "yasal_bilgilendirme",
+              textHash,
+              labelPreview: "Yasal Bilgilendirme Metni",
+            })
+          );
+        }
+      });
+    }
+
+    const remembered =
+      payload &&
+      payload.autoCheckConsents === true &&
+      payload.rememberedConsents &&
+      payload.rememberedConsents.yasal_bilgilendirme;
+    if (remembered && remembered.textHash && remembered.textHash === textHash) {
+      box.__sikayetScriptClick = true;
+      try {
+        box.checked = true;
+        if (typeof globalScope.jQuery === "function") {
+          globalScope.jQuery(box).prop("checked", true);
+        }
+        if (typeof box.dispatchEvent === "function") {
+          box.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      } finally {
+        box.__sikayetScriptClick = false;
+      }
+      if (box.checked === true) {
+        return {
+          status: "filled",
+          detail: remembered.approvedDate
+            ? "Daha önce " + remembered.approvedDate + " tarihinde onayladığınız için işaretlendi"
+            : "Daha önce onayladığınız için işaretlendi",
+        };
+      }
+    }
+
+    highlightElement(
+      container,
+      "⚖️ Yasal Bilgilendirme metnini onaylayın (sonraki başvurularda hatırlanır)",
+      "#E65100"
+    );
+    if (typeof container.scrollIntoView === "function") {
+      container.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    return { status: "manual", detail: "Yasal Bilgilendirme metnini onaylayın" };
   }
 
   function detectCurrentStep() {
@@ -300,8 +434,11 @@
     return { status: "skipped", detail: "" };
   }
 
-  async function selectTargetInstitution(targetName, fallbackName) {
-    const wanted = [targetName, fallbackName]
+  async function selectTargetInstitution(targetNameOrList, fallbackName) {
+    const rawList = Array.isArray(targetNameOrList)
+      ? targetNameOrList
+      : [targetNameOrList, fallbackName];
+    const wanted = rawList
       .map((s) => String(s || "").trim())
       .filter(Boolean);
     if (wanted.length === 0) return { status: "skipped", detail: "" };
@@ -556,10 +693,29 @@
 
       // Step 3: standalone institution selection screen
       if (step === "institution") {
-        const instRes = await selectTargetInstitution(data.targetInstitution, data.fallbackInstitution);
+        const instList =
+          Array.isArray(data.targetInstitutions) && data.targetInstitutions.length > 0
+            ? data.targetInstitutions
+            : [data.targetInstitution, data.fallbackInstitution].filter(Boolean);
+        const instRes = await selectTargetInstitution(instList, data.fallbackInstitution);
         fields.push({ key: "institution", label: "Hedef Kurum", status: instRes.status, mandatory: true, detail: instRes.detail });
         if (instRes.status === "filled") filled.push("institution");
         else skipped.push("institution");
+
+        const yasalRes = handleYasalBilgilendirmeWithMemory(data);
+        if (yasalRes) {
+          fields.push({ key: "yasalBilgilendirme", label: "Yasal Bilgilendirme", status: yasalRes.status, mandatory: true, detail: yasalRes.detail });
+          if (yasalRes.status === "filled") filled.push("yasalBilgilendirme");
+          else skipped.push("yasalBilgilendirme");
+        }
+
+        const nextBtn = findNextStepButton();
+        if (nextBtn && instRes.status === "filled" && (!yasalRes || yasalRes.status === "filled")) {
+          highlightElement(nextBtn, "➡️ Seçimi kontrol edip hızlıca İleri'ye basın", "#2E7D32");
+          if (typeof nextBtn.scrollIntoView === "function") {
+            nextBtn.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        }
         fields.push({ key: "submit", label: "Başvuruyu Onayla", status: "manual", mandatory: true, detail: "Seçili kurumu kontrol edip başvuruyu tamamlayın" });
         skipped.push("submit");
         ensureStepWatcher(data);
@@ -599,7 +755,11 @@
       }
 
       if (findInstitutionControl()) {
-        const instRes = await selectTargetInstitution(data.targetInstitution, data.fallbackInstitution);
+        const instList =
+          Array.isArray(data.targetInstitutions) && data.targetInstitutions.length > 0
+            ? data.targetInstitutions
+            : [data.targetInstitution, data.fallbackInstitution].filter(Boolean);
+        const instRes = await selectTargetInstitution(instList, data.fallbackInstitution);
         if (instRes.status !== "skipped") {
           fields.push({ key: "institution", label: "Hedef Kurum", status: instRes.status, mandatory: true, detail: instRes.detail });
           if (instRes.status === "filled") filled.push("institution");
@@ -607,19 +767,38 @@
         }
       }
 
-      const fileInput = document.querySelector('input[type="file"]');
-      if (fileInput && (data.photoCount || 0) > 0) {
-        const target =
-          (fileInput.closest && fileInput.closest("label, .form-group")) ||
-          fileInput.parentElement ||
-          fileInput;
+      const yasalRes = handleYasalBilgilendirmeWithMemory(data);
+      if (yasalRes) {
+        fields.push({ key: "yasalBilgilendirme", label: "Yasal Bilgilendirme", status: yasalRes.status, mandatory: true, detail: yasalRes.detail });
+        if (yasalRes.status === "filled") filled.push("yasalBilgilendirme");
+        else skipped.push("yasalBilgilendirme");
+      }
+
+      const rawFileInput = document.querySelector('input[type="file"]');
+      const fileTarget = rawFileInput
+        ? ((rawFileInput.closest && rawFileInput.closest("label, .form-group")) ||
+            rawFileInput.parentElement ||
+            rawFileInput)
+        : null;
+      const hasVisibleFileInput = Boolean(
+        rawFileInput && (isElementVisible(rawFileInput) || isElementVisible(fileTarget))
+      );
+      if (hasVisibleFileInput && (data.photoCount || 0) > 0) {
         highlightElement(
-          target,
+          fileTarget,
           "📷 " + data.photoCount + " fotoğrafınız hazır — eklemek için buraya dokunun",
           "#0277BD"
         );
         fields.push({ key: "photo", label: "Ek Dosya", status: "manual", mandatory: false, detail: data.photoCount + " fotoğraf hazır" });
         skipped.push("photo");
+      } else {
+        const nextBtn = findNextStepButton();
+        if (nextBtn) {
+          highlightElement(nextBtn, "➡️ Metni kontrol edip hızlıca İleri'ye basın", "#2E7D32");
+          if (typeof nextBtn.scrollIntoView === "function") {
+            nextBtn.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        }
       }
 
       fields.push({
@@ -665,6 +844,9 @@
       isLoginOrIdentityScreen,
       isDirectIdentityForm,
       detectCurrentStep,
+      isElementVisible,
+      findNextStepButton,
+      handleYasalBilgilendirmeWithMemory,
       enhanceOtpInputs,
       selectTargetInstitution,
       runAutofill,

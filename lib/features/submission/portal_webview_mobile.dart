@@ -56,12 +56,16 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   int _navigationEpoch = 0;
   bool _isLoading = true;
   bool _isOnAuthOrigin = false;
-  bool _sawAuthOriginForCurrent = false;
+  bool _sawLoginOriginForCurrent = false;
   bool _returnedToEntryAfterAuth = false;
   bool _hasAutoFilledForCurrent = false;
   bool _photosAttachedForCurrentPortal = false;
+  bool _draftPhotosSentForCurrentPortal = false;
   bool _showFieldDetails = false;
   bool _sensitiveUnlockedForSession = false;
+  bool _offeredIdSerialCaptureThisSession = false;
+  bool _isShowingCaptureDialog = false;
+  String? _currentAuthHost;
   String? _lastLoadedUrlPath;
   String _pendingTrackingNumber = '';
   String? _saveError;
@@ -104,6 +108,13 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
           _capturedProfile = _capturedProfile.merge(
             CapturedProfileFields.fromRawMap(rawFields),
           );
+          if (!widget.controller.profile.hasValidIdSerial &&
+              _capturedProfile.idSerialNumber.isNotEmpty &&
+              !_offeredIdSerialCaptureThisSession &&
+              !_isShowingCaptureDialog) {
+            _offeredIdSerialCaptureThisSession = true;
+            await _promptSaveIdSerialNow(_capturedProfile.idSerialNumber);
+          }
         }
         return;
       }
@@ -220,11 +231,15 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                 PortalSecurityGuard.isAllowedOrigin(uri, _currentPortal);
             final onAuth = !allowed &&
                 PortalSecurityGuard.isAllowedAuthOrigin(uri, _currentPortal);
+            final authHost = uri?.host.toLowerCase();
+            final isLoginHost = authHost == 'giris.turkiye.gov.tr' ||
+                authHost == 'kimlik.turkiye.gov.tr';
             setState(() {
               _isLoading = true;
               _loadError = null;
               _isOnAuthOrigin = onAuth;
-              if (onAuth) _sawAuthOriginForCurrent = true;
+              _currentAuthHost = onAuth ? authHost : null;
+              if (isLoginHost) _sawLoginOriginForCurrent = true;
               _securityError = (allowed || onAuth)
                   ? null
                   : (_currentPortal.supportsAssistedJsFill
@@ -260,10 +275,14 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                 PortalSecurityGuard.isAllowedOrigin(uri, _currentPortal);
             final onAuth = !allowed &&
                 PortalSecurityGuard.isAllowedAuthOrigin(uri, _currentPortal);
+            final finHost = uri?.host.toLowerCase();
+            final isFinLoginHost = finHost == 'giris.turkiye.gov.tr' ||
+                finHost == 'kimlik.turkiye.gov.tr';
             setState(() {
               _isLoading = false;
               _isOnAuthOrigin = onAuth;
-              if (onAuth) _sawAuthOriginForCurrent = true;
+              _currentAuthHost = onAuth ? finHost : null;
+              if (isFinLoginHost) _sawLoginOriginForCurrent = true;
               if (!allowed && !onAuth) {
                 _securityError = _currentPortal.supportsAssistedJsFill
                     ? 'Güvenlik engeli: Beklenen resmi alan adı (${_currentPortal.allowedHostnames.join(", ")}) doğrulanamadı. Otomatik doldurma engellendi.'
@@ -273,11 +292,10 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
             // If e-Devlet redirects to its root homepage right after login,
             // navigate back to the -4696 e-Belediye service page automatically.
             if (_currentPortal.id == 'edevlet_ebelediye' &&
-                _sawAuthOriginForCurrent &&
+                _sawLoginOriginForCurrent &&
                 !_returnedToEntryAfterAuth &&
                 uri != null &&
-                (uri.host.toLowerCase() == 'www.turkiye.gov.tr' ||
-                    uri.host.toLowerCase() == 'turkiye.gov.tr') &&
+                (finHost == 'www.turkiye.gov.tr' || finHost == 'turkiye.gov.tr') &&
                 (uri.path.isEmpty || uri.path == '/')) {
               _returnedToEntryAfterAuth = true;
               await _webController
@@ -349,54 +367,14 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
           }
         }
 
-        // S-18: respect single vs multiple selection mode & let user pick other files.
+        // Direct 1-tap draft photo upload on first file-selector click;
+        // subsequent taps open the system gallery directly so draft photos are never duplicated.
         final allowMultiple = params.mode == FileSelectorMode.openMultiple;
         List<String> candidatePaths = const [];
-        if (existing.isNotEmpty && mounted) {
-          final pickSource = await showModalBottomSheet<String>(
-            context: context,
-            builder: (ctx) => SafeArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.photo_library),
-                    title: Text(
-                      allowMultiple
-                          ? 'Taslak fotoğraflarını kullan (${existing.length})'
-                          : 'İlk taslak fotoğrafını kullan',
-                    ),
-                    onTap: () => Navigator.of(ctx).pop('draft'),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.add_photo_alternate_outlined),
-                    title: const Text('Galeriden başka dosya seç'),
-                    onTap: () => Navigator.of(ctx).pop('gallery'),
-                  ),
-                ],
-              ),
-            ),
-          );
-          if (pickSource == 'draft') {
-            candidatePaths = allowMultiple ? existing : [existing.first];
-          } else if (pickSource == 'gallery') {
-            if (allowMultiple) {
-              final picked = await _picker.pickMultiImage(imageQuality: 88);
-              candidatePaths = picked
-                  .map((x) => x.path)
-                  .where(SafePathValidator.isSafeImageFilePath)
-                  .toList();
-            } else {
-              final picked = await _picker.pickImage(
-                source: ImageSource.gallery,
-                imageQuality: 88,
-              );
-              if (picked != null &&
-                  SafePathValidator.isSafeImageFilePath(picked.path)) {
-                candidatePaths = [picked.path];
-              }
-            }
-          }
+        var usedDraftPhotos = false;
+        if (existing.isNotEmpty && !_draftPhotosSentForCurrentPortal) {
+          usedDraftPhotos = true;
+          candidatePaths = allowMultiple ? existing : [existing.first];
         } else if (allowMultiple) {
           final picked = await _picker.pickMultiImage(imageQuality: 88);
           candidatePaths = picked
@@ -455,6 +433,12 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
           return const [];
         }
 
+        if (usedDraftPhotos && mounted) {
+          setState(() {
+            _draftPhotosSentForCurrentPortal = true;
+            _photosAttachedForCurrentPortal = true;
+          });
+        }
         return candidatePaths.map((p) => Uri.file(p).toString()).toList();
       });
     }
@@ -634,6 +618,51 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         remainingPortalIds: _remainingPortalIds,
       ),
     );
+  }
+
+  Future<void> _promptSaveIdSerialNow(String serial) async {
+    if (!mounted) return;
+    _isShowingCaptureDialog = true;
+    try {
+      final masked = CapturedProfileFields.maskIdSerial(serial);
+      final save = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Kimlik Seri No Kaydedilsin mi?'),
+          content: Text(
+            'Girdiğiniz Kimlik Seri No ($masked) bundan sonraki CİMER başvurularında otomatik doldurulsun mu?\n\n'
+            'Bu bilgi yalnızca sizin cihazınızda AES-256-GCM şifreli ve biyometrik/ekran kilidi korumalı olarak saklanır; hiçbir sunucuya gönderilmez.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Hayır'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Evet, Şifreli Kaydet'),
+            ),
+          ],
+        ),
+      );
+      if (save == true && mounted) {
+        await widget.controller.saveProfile(
+          widget.controller.profile.copyWith(
+            idSerialNumber: serial,
+            requireBiometricForSensitive: true,
+          ),
+        );
+        _sensitiveUnlockedForSession = true;
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Kimlik Seri No şifreli olarak cihazınıza kaydedildi.'),
+          ),
+        );
+      }
+    } finally {
+      _isShowingCaptureDialog = false;
+    }
   }
 
   Future<void> _syncAndOfferSaveCapturedProfile() async {
@@ -819,10 +848,12 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         _portalIndex++;
         _hasAutoFilledForCurrent = false;
         _isOnAuthOrigin = false;
-        _sawAuthOriginForCurrent = false;
+        _sawLoginOriginForCurrent = false;
         _returnedToEntryAfterAuth = false;
+        _currentAuthHost = null;
         _lastLoadedUrlPath = null;
         _photosAttachedForCurrentPortal = false;
+        _draftPhotosSentForCurrentPortal = false;
         _isLoading = !_currentPortal.isWhatsAppChannel;
         _statusMessage = null;
         _securityError = null;
@@ -1062,9 +1093,13 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                 width: double.infinity,
                 color: Colors.amber.withValues(alpha: 0.22),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: const Text(
-                  '🔒 Resmi giriş ekranındasınız — uygulama bu sayfaya erişmez. Girişi tamamladıktan sonra hızlı kopyala / doldur aktif olur.',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                child: Text(
+                  (_currentPortal.id == 'edevlet_ebelediye' &&
+                          _currentAuthHost != 'giris.turkiye.gov.tr' &&
+                          _currentAuthHost != 'kimlik.turkiye.gov.tr')
+                      ? '➡️ e-Devlet hizmet sayfasındasınız: alttaki "Uygulamaya Git" butonuna dokunun; e-Belediye açılınca "Yeni Kayıt" ve form otomatik yönlendirilecek.'
+                      : '🔒 Resmi giriş ekranındasınız — uygulama bu sayfaya erişmez. Girişi tamamladıktan sonra hızlı kopyala / doldur aktif olur.',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
               ),
             Container(
@@ -1155,7 +1190,15 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                         ),
                       if (showFillButton &&
                           widget.draft.photoPaths.isNotEmpty &&
-                          !_photosAttachedForCurrentPortal) ...[
+                          !_photosAttachedForCurrentPortal &&
+                          (!const {'cimer', 'ihbar_112', 'edevlet_ebelediye'}
+                                  .contains(portal.id) ||
+                              (report?.fields.any(
+                                    (f) =>
+                                        f.key == 'photo' &&
+                                        f.status != 'skipped',
+                                  ) ??
+                                  false))) ...[
                         const SizedBox(width: 6),
                         FilledButton.tonalIcon(
                           onPressed: () async {

@@ -229,9 +229,11 @@ class CapturedProfileFields {
     return '${tc.substring(0, 3)}******${tc.substring(9)}';
   }
 
-  static String _maskSerial(String serial) {
-    if (serial.length != 9) return serial;
-    return '${serial.substring(0, 3)}****${serial.substring(7)}';
+  /// Masks a 9-character Turkish ID card serial number (`A12****67`).
+  static String maskIdSerial(String serial) {
+    final norm = TurkishValidators.normalizeTurkishIdSerial(serial);
+    if (norm.length != 9) return serial;
+    return '${norm.substring(0, 3)}****${norm.substring(7)}';
   }
 
   List<String> summaryLines() {
@@ -241,7 +243,7 @@ class CapturedProfileFields {
     }
     if (idSerialNumber.isNotEmpty) {
       lines.add(
-        '• Kimlik Seri No (şifreli + biyometrik korumalı): ${_maskSerial(idSerialNumber)}',
+        '• Kimlik Seri No (şifreli + biyometrik korumalı): ${maskIdSerial(idSerialNumber)}',
       );
     }
     if (firstName.isNotEmpty) lines.add('• Ad: $firstName');
@@ -364,8 +366,21 @@ class ProfileCaptureHelper {
 
     if (!window.__sikayetProfileCaptureBound) {
       window.__sikayetProfileCaptureBound = true;
+      let lastSerialEmitted = '';
       document.addEventListener('change', emit, true);
       document.addEventListener('blur', emit, true);
+      document.addEventListener('input', function (ev) {
+        try {
+          const el = ev && ev.target;
+          if (el && String(el.name || '') === 'Vatandas.SeriSiraNo') {
+            const clean = String(el.value || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+            if (clean.length === 9 && clean !== lastSerialEmitted) {
+              lastSerialEmitted = clean;
+              emit();
+            }
+          }
+        } catch (_) {}
+      }, true);
     }
   } catch (_) {}
 })();

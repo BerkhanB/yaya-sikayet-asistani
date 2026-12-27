@@ -160,6 +160,19 @@ class CimerPortalAdapter extends PortalAdapter {
         : (isIstanbul ? 'İSTANBUL BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI' : '');
     final fallbackInstitution =
         isIstanbul ? 'İSTANBUL BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI' : '';
+    // Ordered candidates for CİMER's fixed institution list (district -> metro -> Valilik -> İçişleri).
+    final targetInstitutions = <String>[
+      if (districtUpper.isNotEmpty) ...[
+        '$districtUpper BELEDİYESİ',
+        '$districtUpper BELEDİYE BAŞKANLIĞI',
+      ],
+      if (cityUpper.isNotEmpty) ...[
+        '$cityUpper BÜYÜKŞEHİR BELEDİYESİ',
+        '$cityUpper BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI',
+        '$cityUpper VALİLİĞİ',
+      ],
+      'İÇİŞLERİ BAKANLIĞI',
+    ];
 
     return {
       'portalName': displayName,
@@ -173,6 +186,7 @@ class CimerPortalAdapter extends PortalAdapter {
       'district': districtUpper,
       'targetInstitution': targetInstitution,
       'fallbackInstitution': fallbackInstitution,
+      'targetInstitutions': targetInstitutions,
       'contentType': template.municipalContentType,
       'description': draft.descriptionForPortal(id).trim(),
       'photoCount': draft.photoPaths.length,

@@ -534,11 +534,14 @@ void main() {
     );
   });
 
-  test('EdevletEbelediyeAdapter injects zero JS and serves non-Istanbul fallback', () {
+  test('EdevletEbelediyeAdapter injects zero JS on turkiye.gov.tr and runs guided fill on belediye.gov.tr', () {
     final registry = PortalRegistry();
     const ebelediye = EdevletEbelediyeAdapter();
-    expect(ebelediye.supportsAssistedJsFill, isFalse);
-    expect(ebelediye.autofillScriptAsset, isEmpty);
+    // turkiye.gov.tr moved to strictly zero-JS authHostnames; guided JS runs only on *.belediye.gov.tr.
+    expect(ebelediye.supportsAssistedJsFill, isTrue);
+    expect(ebelediye.autofillScriptAsset, 'assets/adapters/edevlet_ebelediye.js');
+    expect(ebelediye.authHostnames, contains('www.turkiye.gov.tr'));
+    expect(ebelediye.allowedHostnames, contains('*.belediye.gov.tr'));
     expect(ebelediye.authMode, PortalAuthMode.edevletManual);
 
     final snippets = ebelediye.buildCopySnippets(
