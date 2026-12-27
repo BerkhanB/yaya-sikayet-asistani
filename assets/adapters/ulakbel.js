@@ -75,6 +75,18 @@
     el.removeAttribute("data-sikayet-highlighted");
   }
 
+  function scrollToElement(el) {
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (typeof window !== "undefined" && typeof setTimeout === "function") {
+      setTimeout(() => {
+        if (typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 350);
+    }
+  }
+
   function highlightField(el, message, kind) {
     if (!el || typeof document === "undefined" || !document.createElement) return;
     const palette =
@@ -465,6 +477,9 @@
     const warnings = [];
     const filled = [];
     const skipped = [];
+    const problemFields = [];
+    const fieldTargets = Object.create(null);
+    globalScope.__sikayetFieldTargets = fieldTargets;
     let firstProblem = null;
 
     function record(key, label, status, mandatory, detail, element, actionHint) {
@@ -472,17 +487,23 @@
       if (status === "filled") filled.push(key);
       else skipped.push(key);
 
+      const msg =
+        actionHint ||
+        "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : "");
+      if (element) {
+        fieldTargets[key] = {
+          element,
+          message: msg,
+          kind: status === "photo" ? "photo" : "warn",
+        };
+      }
+
       if (status === "missing" || status === "ambiguous") {
         warnings.push(label + (detail ? ": " + detail : " doldurulamadı"));
-        if (!firstProblem && element) {
-          firstProblem = {
-            key,
-            label,
-            element,
-            message:
-              actionHint ||
-              "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : ""),
-          };
+        if (element) {
+          const item = { key, label, element, message: msg };
+          problemFields.push(item);
+          if (!firstProblem) firstProblem = item;
         }
       }
     }
@@ -736,19 +757,19 @@
           : "Görseldeki kodu yazıp Başvuru Oluştur'a basın"
       );
 
+      for (const p of problemFields) {
+        highlightField(p.element, p.message, "warn");
+      }
       if (firstProblem && firstProblem.element) {
-        highlightField(firstProblem.element, firstProblem.message, "warn");
-        if (typeof firstProblem.element.scrollIntoView === "function") {
-          firstProblem.element.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
-      } else if (uncheckedKvkkTarget && typeof uncheckedKvkkTarget.scrollIntoView === "function") {
-        uncheckedKvkkTarget.scrollIntoView({ behavior: "smooth", block: "center" });
-      } else if (photoEl && typeof photoEl.scrollIntoView === "function") {
-        photoEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        scrollToElement(firstProblem.element);
+      } else if (uncheckedKvkkTarget) {
+        scrollToElement(uncheckedKvkkTarget);
+      } else if (photoEl) {
+        scrollToElement(photoEl);
       } else {
         const capBox = highlightCaptchaBox(payload.requiresSmsOtp === true);
-        if (!capBox && descEl && typeof descEl.scrollIntoView === "function") {
-          descEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (!capBox && descEl) {
+          scrollToElement(descEl);
         }
       }
 
@@ -803,6 +824,15 @@
   }
 
   globalScope.__sikayetAutofill = runAutofill;
+  globalScope.__sikayetFocusField = function (fieldKey) {
+    const entry =
+      globalScope.__sikayetFieldTargets &&
+      globalScope.__sikayetFieldTargets[fieldKey];
+    if (!entry || !entry.element) return false;
+    highlightField(entry.element, entry.message, entry.kind || "warn");
+    scrollToElement(entry.element);
+    return true;
+  };
   globalScope.__sikayetScrollToPhoto = function () {
     const fileInput =
       document.getElementById("dosya") ||

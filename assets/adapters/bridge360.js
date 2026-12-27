@@ -54,6 +54,18 @@
       .trim();
   }
 
+  function normalizePhoneDigits(raw) {
+    let digits = String(raw || "").replace(/\D+/g, "");
+    if (digits.startsWith("0090") && digits.length === 14) {
+      digits = digits.slice(4);
+    } else if (digits.startsWith("90") && digits.length === 12) {
+      digits = digits.slice(2);
+    } else if (digits.startsWith("0") && digits.length === 11) {
+      digits = digits.slice(1);
+    }
+    return digits;
+  }
+
   function parseStreetCanonical(raw) {
     const fold = normAscii(raw).replace(/[^A-Z0-9\s]/g, " ");
     const tokens = fold.split(/\s+/).filter(Boolean);
@@ -141,6 +153,26 @@
         el.removeAttribute("data-sikayet-highlighted");
       }
     });
+  }
+
+  function resolveGuideTarget(el) {
+    if (!el) return null;
+    if (typeof el.closest === "function") {
+      return el.closest("aphel-phonebox, aphel-textbox") || el;
+    }
+    return el;
+  }
+
+  function scrollToElement(el) {
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (typeof window !== "undefined" && typeof setTimeout === "function") {
+      setTimeout(() => {
+        if (typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 350);
+    }
   }
 
   function highlightField(el, message, kind) {
@@ -280,7 +312,7 @@
     return target;
   }
 
-  function setAngularInput(el, value) {
+  function setAngularInput(el, value, opts) {
     if (!el || value === undefined || value === null || value === "") return false;
     const expected = String(value);
     el.focus();
@@ -304,7 +336,28 @@
     el.dispatchEvent(new Event("blur", { bubbles: true }));
     // S-15: verify DOM actually accepted the value before reporting filled.
     const actual = String(el.value === undefined || el.value === null ? "" : el.value);
-    return actual === expected || normAscii(actual) === normAscii(expected);
+    if (actual === expected || normAscii(actual) === normAscii(expected)) {
+      return true;
+    }
+    if (opts && opts.phone === true) {
+      const expDigits = normalizePhoneDigits(expected);
+      const actDigits = normalizePhoneDigits(actual);
+      if (expDigits.length >= 10 && actDigits === expDigits) {
+        return true;
+      }
+      if (globalScope.angular && typeof globalScope.angular.element === "function") {
+        try {
+          const sc = globalScope.angular.element(el).scope?.();
+          const modelDigits = normalizePhoneDigits(
+            sc?.ngModel ?? sc?.form?.cellPhoneNumber
+          );
+          if (expDigits.length >= 10 && modelDigits === expDigits) {
+            return true;
+          }
+        } catch (_) {}
+      }
+    }
+    return false;
   }
 
   // --- S-33: Per-portal KVKK consent memory helpers ---
@@ -724,6 +777,9 @@
     const warnings = [];
     const filled = [];
     const skipped = [];
+    const problemFields = [];
+    const fieldTargets = Object.create(null);
+    globalScope.__sikayetFieldTargets = fieldTargets;
     let firstProblem = null;
 
     function record(key, label, status, mandatory, detail, element, actionHint) {
@@ -731,16 +787,26 @@
       if (status === "filled") filled.push(key);
       else skipped.push(key);
 
+      const target = resolveGuideTarget(element);
+      const msg =
+        actionHint ||
+        "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : "");
+      if (target) {
+        fieldTargets[key] = {
+          element: target,
+          input: element,
+          message: msg,
+          kind: status === "photo" ? "photo" : "warn",
+        };
+      }
+
       const isProblem = status === "missing" || status === "ambiguous";
       if (isProblem) {
         warnings.push(label + (detail ? ": " + detail : " doldurulamadı"));
-        if (!firstProblem && element) {
-          firstProblem = {
-            key,
-            label,
-            element,
-            message: actionHint || "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : ""),
-          };
+        if (target) {
+          const item = { key, label, element: target, input: element, message: msg };
+          problemFields.push(item);
+          if (!firstProblem) firstProblem = item;
         }
       }
     }
@@ -794,13 +860,19 @@
         radioSelected =
           chosenRadio.checked === undefined ? true : chosenRadio.checked === true;
       }
+      const contentTypeContainer =
+        chosenRadio?.closest?.("tr, .wt-row, .form-group") ||
+        document.querySelector?.('input[type="radio"]')?.closest?.("tr, .wt-row, .form-group") ||
+        document.querySelector?.('input[type="radio"]')?.parentElement ||
+        null;
       record(
         "contentType",
         "İçerik Türü",
         radioSelected ? "filled" : "missing",
         true,
         radioSelected ? payload.contentType : "Seçilemedi",
-        null
+        contentTypeContainer,
+        "⚠️ İçerik türünü seçin (" + (payload.contentType || "ŞİKAYET") + ")"
       );
 
       await sleep(250);
@@ -855,9 +927,12 @@
 
       // 5. Cep Telefonu
       const phoneInput = findVisibleInput(
-        'aphel-phonebox div[ng-hide="hasError"] input, input.phonenumber'
+        'aphel-phonebox[phone-box-id="webTicketCellPhoneNumber"] input.phonenumber, ' +
+          'aphel-phonebox[ng-model="form.cellPhoneNumber"] input.phonenumber, ' +
+          'aphel-phonebox div[ng-hide="hasError"] input, ' +
+          'aphel-phonebox input.phonenumber, input.phonenumber'
       );
-      const phoneOk = setAngularInput(phoneInput, payload.phone);
+      const phoneOk = setAngularInput(phoneInput, payload.phone, { phone: true });
       record(
         "phone",
         "Cep Telefonu",
@@ -970,7 +1045,15 @@
             "warn"
           );
         }
-        record("kvkk", "KVKK Onayı", kvkkRes.status, true, kvkkRes.detail);
+        record(
+          "kvkk",
+          "KVKK Onayı",
+          kvkkRes.status,
+          true,
+          kvkkRes.detail,
+          uncheckedKvkkTarget,
+          "⚠️ KVKK onay kutusunu işaretleyin (sonraki başvurularda otomatik hatırlanır)"
+        );
       } else {
         record("kvkk", "KVKK Onayı", "manual", true, "KVKK onay kutusunu kendiniz işaretleyin");
       }
@@ -997,8 +1080,12 @@
           ? "Fotoğraf eklendi"
           : (payload.photoCount || 0) > 0
           ? payload.photoCount + " fotoğraf hazır — mavi işaretli butona dokunun"
-          : "İsterseniz fotoğraf ekleyin"
+          : "İsterseniz fotoğraf ekleyin",
+        photoEl
       );
+      if (photoEl && fieldTargets.photo) {
+        fieldTargets.photo.kind = "photo";
+      }
 
       if (payload.requiresSmsOtp === true) {
         record(
@@ -1021,23 +1108,41 @@
       );
 
       // Focus guidance:
-      // 1) If there is a problem field, highlight & scroll to it
+      // 1) Highlight ALL problem fields and bind clear-on-fix listener; scroll to first problem
       // 2) Else if KVKK checkbox is still unchecked, scroll straight to it
       // 3) Else if user has photos waiting, highlight & scroll to photo button (reCAPTCHA highlights after upload)
       // 4) Else highlight & scroll straight to reCAPTCHA!
-      if (firstProblem && firstProblem.element) {
-        highlightField(firstProblem.element, firstProblem.message, "warn");
-        if (typeof firstProblem.element.scrollIntoView === "function") {
-          firstProblem.element.scrollIntoView({ behavior: "smooth", block: "center" });
+      for (const p of problemFields) {
+        highlightField(p.element, p.message, "warn");
+        if (p.input && typeof p.input.addEventListener === "function") {
+          const alreadyBound = p.input.dataset && p.input.dataset.sikayetProblemBound === "1";
+          if (!alreadyBound) {
+            if (p.input.dataset) p.input.dataset.sikayetProblemBound = "1";
+            const clearOnFix = () => {
+              const val = String(p.input.value === undefined || p.input.value === null ? "" : p.input.value).trim();
+              if (val.length > 0 || p.input.checked === true) {
+                clearElementGuide(p.element);
+                if (typeof p.input.removeEventListener === "function") {
+                  p.input.removeEventListener("input", clearOnFix);
+                  p.input.removeEventListener("change", clearOnFix);
+                }
+              }
+            };
+            p.input.addEventListener("input", clearOnFix);
+            p.input.addEventListener("change", clearOnFix);
+          }
         }
-      } else if (uncheckedKvkkTarget && typeof uncheckedKvkkTarget.scrollIntoView === "function") {
-        uncheckedKvkkTarget.scrollIntoView({ behavior: "smooth", block: "center" });
-      } else if (photoEl && typeof photoEl.scrollIntoView === "function") {
-        photoEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      if (firstProblem && firstProblem.element) {
+        scrollToElement(firstProblem.element);
+      } else if (uncheckedKvkkTarget) {
+        scrollToElement(uncheckedKvkkTarget);
+      } else if (photoEl) {
+        scrollToElement(photoEl);
       } else {
         const captchaBox = highlightCaptchaBox(payload.requiresSmsOtp === true);
-        if (!captchaBox && descInput && typeof descInput.scrollIntoView === "function") {
-          descInput.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (!captchaBox && descInput) {
+          scrollToElement(descInput);
         }
       }
 
@@ -1093,6 +1198,15 @@
   }
 
   globalScope.__sikayetAutofill = runAutofill;
+  globalScope.__sikayetFocusField = function (fieldKey) {
+    const entry =
+      globalScope.__sikayetFieldTargets &&
+      globalScope.__sikayetFieldTargets[fieldKey];
+    if (!entry || !entry.element) return false;
+    highlightField(entry.element, entry.message, entry.kind || "warn");
+    scrollToElement(entry.element);
+    return true;
+  };
   globalScope.__sikayetScrollToPhoto = function () {
     const fileInput =
       document.getElementById("webTicketImage") ||
@@ -1110,6 +1224,7 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       normAscii,
+      normalizePhoneDigits,
       parseStreetCanonical,
       pickBestStreetOption,
       selectUiSelect,

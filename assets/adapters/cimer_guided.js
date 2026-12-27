@@ -16,6 +16,18 @@
       .trim();
   }
 
+  function normalizePhoneDigits(raw) {
+    let digits = String(raw || "").replace(/\D+/g, "");
+    if (digits.startsWith("0090") && digits.length === 14) {
+      digits = digits.slice(4);
+    } else if (digits.startsWith("90") && digits.length === 12) {
+      digits = digits.slice(2);
+    } else if (digits.startsWith("0") && digits.length === 11) {
+      digits = digits.slice(1);
+    }
+    return digits;
+  }
+
   function hashConsentText(str) {
     const clean = normAscii(String(str || ""));
     if (!clean) return "";
@@ -219,7 +231,7 @@
     return "unknown";
   }
 
-  function setInputValue(el, value) {
+  function setInputValue(el, value, opts) {
     if (!el || value === undefined || value === null || value === "") return false;
     const strVal = String(value);
     const current = String(el.value || "").trim();
@@ -244,7 +256,18 @@
       el.dispatchEvent(new Event("change", { bubbles: true }));
       el.dispatchEvent(new Event("blur", { bubbles: true }));
     }
-    return String(el.value || "").trim() === strVal.trim();
+    const actual = String(el.value || "").trim();
+    if (actual === strVal.trim() || normAscii(actual) === normAscii(strVal)) {
+      return true;
+    }
+    if (opts && opts.phone === true) {
+      const expDigits = normalizePhoneDigits(strVal);
+      const actDigits = normalizePhoneDigits(actual);
+      if (expDigits.length >= 10 && actDigits === expDigits) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function highlightElement(el, message, color) {
@@ -526,7 +549,7 @@
       { key: "firstName", label: "Ad", selector: 'input[name="Vatandas.Ad"]', value: payload.firstName || "", mandatory: true },
       { key: "lastName", label: "Soyad", selector: 'input[name="Vatandas.Soyad"]', value: payload.lastName || "", mandatory: true },
       { key: "birthDate", label: "Doğum Tarihi", selector: 'input[name="Vatandas.DogumTarihi"]', value: payload.birthDateIso || "", mandatory: true },
-      { key: "phone", label: "Cep Telefonu", selector: 'input[name="Vatandas.CepTelefonu"]', value: payload.phone || "", mandatory: true },
+      { key: "phone", label: "Cep Telefonu", selector: 'input[name="Vatandas.CepTelefonu"]', value: payload.phone || "", mandatory: true, phone: true },
     ];
 
     for (const b of bindings) {
@@ -541,7 +564,7 @@
         skipped.push(b.key);
         continue;
       }
-      if (setInputValue(el, b.value)) {
+      if (setInputValue(el, b.value, b.phone ? { phone: true } : undefined)) {
         fields.push({ key: b.key, label: b.label, status: "filled", mandatory: b.mandatory, detail: "" });
         filled.push(b.key);
       } else {

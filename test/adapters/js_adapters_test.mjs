@@ -1738,3 +1738,242 @@ test("bridge360 finds KVKK label across table row, highlights and scrolls on 1st
 
   delete globalThis.SikayetBridge;
 });
+
+test("bridge360 accepts masked aphel-phonebox value like (532) 123-4567 without false phone error", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeInput = (tag = "INPUT") => ({
+    tagName: tag,
+    value: "",
+    offsetParent: {},
+    focus() {},
+    dispatchEvent() {},
+    scrollIntoView() {},
+  });
+  let phoneRaw = "";
+  const phoneEl = {
+    tagName: "INPUT",
+    offsetParent: {},
+    get value() { return phoneRaw; },
+    set value(v) {
+      const d = String(v || "").replace(/\D+/g, "");
+      phoneRaw = d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6, 10)}` : String(v || "");
+    },
+    focus() {},
+    dispatchEvent() {},
+    scrollIntoView() {},
+  };
+  assert.equal(besiktas.normalizePhoneDigits("0 (532) 123 45 67"), "5321234567");
+  assert.equal(besiktas.setAngularInput(phoneEl, "5321234567", { phone: true }), true);
+  assert.equal(phoneEl.value, "(532) 123-4567");
+
+  const tcEl = makeInput("INPUT");
+  const nameEl = makeInput("INPUT");
+  const descEl = makeInput("TEXTAREA");
+  const radioEl = { checked: false, click() { this.checked = true; } };
+  const makeSelect = (val) => ({
+    options: [{ textContent: val, value: val }],
+    value: "",
+    dispatchEvent() {},
+    parentElement: {},
+  });
+  const daySel = makeSelect("15");
+  const monthSel = makeSelect("Mart");
+  const yearSel = makeSelect("1992");
+
+  globalThis.document = {
+    getElementById() { return null; },
+    querySelector(sel) {
+      if (sel.includes('textarea[ng-model="form.content"]')) return descEl;
+      if (sel.includes("birthdateDay")) return daySel;
+      if (sel.includes("birthdateMonth")) return monthSel;
+      if (sel.includes("birthdateYear")) return yearSel;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "span, label") {
+        return [{ textContent: "ŞİKAYET", querySelector: () => radioEl }];
+      }
+      if (sel.includes("identityNumber")) return [tcEl];
+      if (sel.includes("form.title")) return [nameEl];
+      if (sel.includes("aphel-phonebox")) return [phoneEl];
+      return [];
+    },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+
+  phoneRaw = "";
+  const parsed = JSON.parse(
+    await besiktas.runAutofill({
+      portalName: "Beşiktaş Belediyesi",
+      contentType: "ŞİKAYET",
+      identityNumber: "10000000146",
+      birthDay: "15",
+      birthMonth: "Mart",
+      birthYear: "1992",
+      fullName: "Deniz Yılmaz",
+      phone: "5321234567",
+      neighborhood: "",
+      skipNeighborhood: true,
+      description: "Kaldırım işgali açıklaması.",
+      autoCheckConsents: false,
+      photoCount: 0,
+    })
+  );
+  assert.equal(parsed.ok, true);
+  assert.equal(phoneEl.value, "(532) 123-4567");
+  assert.equal(parsed.fields.find((f) => f.key === "phone").status, "filled");
+  assert.equal(parsed.warnings.some((w) => w.includes("Cep Telefonu")), false);
+});
+
+test("bridge360 highlights all failed fields, scrolls to first failed field, and supports __sikayetFocusField", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  let phoneScrollCalls = 0;
+  let descScrollCalls = 0;
+  const phoneBox = {
+    tagName: "APHEL-PHONEBOX",
+    style: {},
+    attrs: {},
+    parentNode: { insertBefore() {} },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    scrollIntoView() { phoneScrollCalls++; },
+  };
+  const phoneEl = {
+    tagName: "INPUT",
+    offsetParent: {},
+    get value() { return ""; },
+    set value(_) {},
+    focus() {},
+    dispatchEvent() {},
+    closest(sel) { return sel.includes("aphel-phonebox") ? phoneBox : null; },
+  };
+  const descEl = {
+    tagName: "TEXTAREA",
+    offsetParent: {},
+    style: {},
+    attrs: {},
+    parentNode: { insertBefore() {} },
+    get value() { return ""; },
+    set value(_) {},
+    focus() {},
+    dispatchEvent() {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    scrollIntoView() { descScrollCalls++; },
+  };
+  const tcEl = { tagName: "INPUT", value: "", offsetParent: {}, focus() {}, dispatchEvent() {} };
+  const nameEl = { tagName: "INPUT", value: "", offsetParent: {}, focus() {}, dispatchEvent() {} };
+  const radioEl = { checked: false, click() { this.checked = true; } };
+  const makeSelect = (val) => ({
+    options: [{ textContent: val, value: val }],
+    value: "",
+    dispatchEvent() {},
+    parentElement: {},
+  });
+  const daySel = makeSelect("15");
+  const monthSel = makeSelect("Mart");
+  const yearSel = makeSelect("1992");
+
+  globalThis.document = {
+    getElementById() { return null; },
+    querySelector(sel) {
+      if (sel.includes('textarea[ng-model="form.content"]')) return descEl;
+      if (sel.includes("birthdateDay")) return daySel;
+      if (sel.includes("birthdateMonth")) return monthSel;
+      if (sel.includes("birthdateYear")) return yearSel;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "span, label") {
+        return [{ textContent: "ŞİKAYET", querySelector: () => radioEl }];
+      }
+      if (sel.includes("identityNumber")) return [tcEl];
+      if (sel.includes("form.title")) return [nameEl];
+      if (sel.includes("aphel-phonebox")) return [phoneEl];
+      return [];
+    },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+
+  const parsed = JSON.parse(
+    await besiktas.runAutofill({
+      portalName: "Beşiktaş Belediyesi",
+      contentType: "ŞİKAYET",
+      identityNumber: "10000000146",
+      birthDay: "15",
+      birthMonth: "Mart",
+      birthYear: "1992",
+      fullName: "Deniz Yılmaz",
+      phone: "5321234567",
+      neighborhood: "",
+      skipNeighborhood: true,
+      description: "Kaldırım işgali açıklaması.",
+      autoCheckConsents: false,
+      photoCount: 0,
+    })
+  );
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.warnings.includes("Cep Telefonu doldurulamadı"), true);
+  assert.equal(parsed.warnings.includes("Açıklama doldurulamadı"), true);
+  assert.equal(phoneBox.attrs["data-sikayet-highlighted"], "warn");
+  assert.equal(descEl.attrs["data-sikayet-highlighted"], "warn");
+  assert.ok(phoneScrollCalls >= 1);
+  assert.equal(descScrollCalls, 0);
+
+  assert.equal(globalThis.__sikayetFocusField("description"), true);
+  assert.ok(descScrollCalls >= 1);
+});
+
+test("cimer_guided accepts masked phone value on Vatandas.CepTelefonu", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/" };
+  let phoneRaw = "";
+  const phoneEl = {
+    tagName: "INPUT",
+    name: "Vatandas.CepTelefonu",
+    get value() { return phoneRaw; },
+    set value(v) {
+      const d = String(v || "").replace(/\D+/g, "");
+      phoneRaw = d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8, 10)}` : String(v || "");
+    },
+    focus() {},
+    dispatchEvent() {},
+    getBoundingClientRect() { return { width: 120, height: 32 }; },
+  };
+  const makeBasic = (name) => ({
+    tagName: "INPUT",
+    name,
+    value: "",
+    focus() {},
+    dispatchEvent() {},
+    getBoundingClientRect() { return { width: 120, height: 32 }; },
+  });
+  const bySelector = {
+    'input[name="Vatandas.TcKimlikNo"]': makeBasic("Vatandas.TcKimlikNo"),
+    'input[name="Vatandas.Ad"]': makeBasic("Vatandas.Ad"),
+    'input[name="Vatandas.Soyad"]': makeBasic("Vatandas.Soyad"),
+    'input[name="Vatandas.DogumTarihi"]': makeBasic("Vatandas.DogumTarihi"),
+    'input[name="Vatandas.CepTelefonu"]': phoneEl,
+  };
+  globalThis.document = {
+    querySelector(sel) { return bySelector[sel] || null; },
+    querySelectorAll() { return []; },
+    createElement() { return { style: {}, classList: { contains: () => false } }; },
+  };
+
+  const parsed = JSON.parse(
+    await cimer.runAutofill({
+      portalId: "cimer",
+      formType: "cimer",
+      tc: "10000000146",
+      firstName: "Deniz",
+      lastName: "Yılmaz",
+      birthDateIso: "1992-03-15",
+      phone: "5321234567",
+      autoCheckConsents: false,
+    })
+  );
+  cimer.stopStepWatcher();
+  assert.equal(phoneEl.value, "(532) 123 45 67");
+  assert.equal(parsed.fields.find((f) => f.key === "phone").status, "filled");
+});

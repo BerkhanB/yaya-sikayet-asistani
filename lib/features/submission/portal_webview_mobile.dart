@@ -444,6 +444,26 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     }
   }
 
+  Future<void> _focusFieldInWebView(String fieldKey) async {
+    final webController = _webController;
+    if (webController == null ||
+        _loadError != null ||
+        !_currentPortal.supportsAssistedJsFill) {
+      return;
+    }
+    try {
+      final currentUrl = await webController.currentUrl();
+      if (!mounted ||
+          !PortalSecurityGuard.isAllowedUrlString(currentUrl, _currentPortal)) {
+        return;
+      }
+      final encodedKey = jsonEncode(fieldKey);
+      await webController.runJavaScript(
+        'if (window.__sikayetFocusField) window.__sikayetFocusField($encodedKey);',
+      );
+    } catch (_) {}
+  }
+
   void _handleAutofillResult(String resultStr) {
     if (!mounted) return;
     final report = AutofillExecutionReport.parse(resultStr);
@@ -453,10 +473,14 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         : (report.error ??
             'Zorunlu alanlarda eksiklik var (${report.warnings.take(2).join("; ")}).');
     AutofillFieldReport? photoField;
+    AutofillFieldReport? firstProblem;
     for (final f in report.fields) {
       if (f.key == 'photo') {
         photoField = f;
-        break;
+      }
+      if (firstProblem == null &&
+          (f.status == 'missing' || f.status == 'ambiguous')) {
+        firstProblem = f;
       }
     }
     setState(() {
@@ -473,6 +497,14 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         _showFieldDetails = true;
       }
     });
+    if (firstProblem != null) {
+      final targetKey = firstProblem.key;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _focusFieldInWebView(targetKey);
+        }
+      });
+    }
   }
 
   Future<void> _runAutofill() async {
@@ -1008,7 +1040,10 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     final text = f.detail.isNotEmpty && f.status != 'filled'
         ? '${f.label}: ${f.detail}'
         : f.label;
-    return Container(
+    final isInteractive = f.status == 'missing' ||
+        f.status == 'ambiguous' ||
+        f.status == 'manual';
+    final chipBody = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: bg,
@@ -1027,6 +1062,15 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
             ),
           ),
         ],
+      ),
+    );
+    if (!isInteractive) return chipBody;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _focusFieldInWebView(f.key),
+        child: chipBody,
       ),
     );
   }
