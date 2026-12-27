@@ -1,5 +1,5 @@
 name: sikayet_uygulamasi
-description: "A new Flutter project."
+description: "İstanbul ve Türkiye geneli yaya güvenliği şikayet asistanı (belediye portalları, WhatsApp ve 112 İhbar)."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -29,6 +29,8 @@ environment:
 # versions available, run `flutter pub outdated`.
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   material_ui: ^1.1.0
 

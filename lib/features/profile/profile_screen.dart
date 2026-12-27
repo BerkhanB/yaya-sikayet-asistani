@@ -562,7 +562,7 @@ class ProfileScreenState extends State<ProfileScreen> {
             contentPadding: EdgeInsets.zero,
             title: const Text('GPS koordinatından otomatik adres çöz'),
             subtitle: const Text(
-              'Varsayılan olarak kapalıdır (gizlilik için). Açarsanız GPS koordinatlarınız sokak/mahalle çözümlemek için OS veya OpenStreetMap Nominatim servisine gönderilir.',
+              'Varsayılan olarak kapalıdır (gizlilik için). Açarsanız GPS koordinatlarınız sokak/mahalle çözümlemek için OS veya OpenStreetMap Nominatim servisine gönderilir. Adres çözümleme açıkken: © OpenStreetMap katkıda bulunanlar (Nominatim).',
             ),
             value: _allowExternalGeocoding,
             onChanged: (v) {
@@ -577,6 +577,35 @@ class ProfileScreenState extends State<ProfileScreen> {
             label: const Text('Profili Şifreli Kaydet'),
           ),
           const SizedBox(height: 12),
+          OutlinedButton.icon(
+            key: const ValueKey('privacy_policy_btn'),
+            onPressed: () {
+              showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Gizlilik ve Veri Politikası'),
+                  content: const SingleChildScrollView(
+                    child: Text(
+                      '• Kişisel bilgileriniz, şikayet geçmişiniz ve KVKK onay kayıtlarınız yalnızca cihazınızda AES-256-GCM ile şifreli olarak saklanır.\n'
+                      '• Bulut yedeklemesi, reklam veya üçüncü taraf analitik aracı kullanılmaz.\n'
+                      '• Veriler yalnızca sizin açık onayınızla seçtiğiniz resmi belediye portalına, WhatsApp hattına veya 112 İhbar ekranına aktarılır.\n'
+                      '• Harici adres çözümleme (OpenStreetMap Nominatim) varsayılan olarak kapalıdır; açtığınızda yalnızca koordinat gönderilir (© OpenStreetMap katkıda bulunanlar).\n'
+                      '• "Tüm Yerel Verileri Sil" düğmesiyle tüm kayıtları, fotoğrafları, şifreleme anahtarını ve WebView çerezlerini tek seferde kalıcı olarak silebilirsiniz.',
+                    ),
+                  ),
+                  actions: [
+                    FilledButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Kapat'),
+                    ),
+                  ],
+                ),
+              );
+            },
+            icon: const Icon(Icons.privacy_tip_outlined),
+            label: const Text('Gizlilik ve Veri Politikası'),
+          ),
+          const SizedBox(height: 8),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
               foregroundColor: Theme.of(context).colorScheme.error,

@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_controller.dart';
 import '../../core/geo/geo_utils.dart';
-import '../../core/geo/turkish_cities.dart';
 import '../../core/platform/file_bytes_factory.dart';
 import '../../core/platform/platform_capabilities.dart';
 import '../../core/validators/turkish_validators.dart';
@@ -19,17 +18,10 @@ import '../../domain/services/service_interfaces.dart';
 import '../../portals/istanbul_portals.dart';
 import '../../portals/portal_adapter.dart';
 import '../../portals/portal_security_guard.dart';
-import '../shared/searchable_option_field.dart';
 import '../submission/portal_submission_factory.dart';
 import '../submission/portal_submission_result.dart';
+import 'composer_section_widgets.dart';
 import 'plate_verification_dialog.dart';
-
-class _AttachedPhoto {
-  final String path;
-  final Uint8List? bytes;
-
-  const _AttachedPhoto({required this.path, this.bytes});
-}
 
 class ComposerScreen extends StatefulWidget {
   final AppController controller;
@@ -66,7 +58,7 @@ class _ComposerScreenState extends State<ComposerScreen>
   final _ihbar112Ctrl = TextEditingController();
 
   late ComplaintDraft _draft;
-  final List<_AttachedPhoto> _photos = [];
+  final List<ComposerPhotoItem> _photos = [];
   TemplateMatch? _suggestedTemplate;
   List<PriorComplaintMatch> _relatedHistory = const [];
   String _selectedGroupId = kTemplateGroups.first.id;
@@ -250,11 +242,11 @@ class _ComposerScreenState extends State<ComposerScreen>
     _autosaveTimer?.cancel();
     final epoch = ++_draftEpoch;
     final saved = entry.draft;
-    final loadedPhotos = <_AttachedPhoto>[];
+    final loadedPhotos = <ComposerPhotoItem>[];
     for (final p in saved.photoPaths) {
       final bytes = await readLocalFileBytes(p);
       if (bytes != null) {
-        loadedPhotos.add(_AttachedPhoto(path: p, bytes: bytes));
+        loadedPhotos.add(ComposerPhotoItem(path: p, bytes: bytes));
       }
     }
     if (!mounted || epoch != _draftEpoch) return;
@@ -511,7 +503,7 @@ class _ComposerScreenState extends State<ComposerScreen>
     final shouldStampPhotoAddTime =
         isFirstPhoto && !_observedAtManuallyEdited && !_observedAtFromExif;
     setState(() {
-      _photos.add(_AttachedPhoto(path: path, bytes: bytes));
+      _photos.add(ComposerPhotoItem(path: path, bytes: bytes));
       if (shouldStampPhotoAddTime) {
         _observedAtFromPhotoAdd = true;
       }
@@ -1420,1148 +1412,418 @@ class _ComposerScreenState extends State<ComposerScreen>
         '${obs.hour.toString().padLeft(2, '0')}:${obs.minute.toString().padLeft(2, '0')}';
 
     final recovered = widget.controller.pendingRecoveredDraft;
-    String recoveredAgeText = '';
-    if (recovered != null) {
-      final mins = DateTime.now().difference(recovered.savedAt).inMinutes;
-      if (mins < 1) {
-        recoveredAgeText = 'az önce';
-      } else if (mins < 60) {
-        recoveredAgeText = '$mins dk önce';
-      } else {
-        recoveredAgeText = '${(mins / 60).floor()} saat önce';
-      }
-    }
-
     final storageWarning = widget.controller.storageWarning;
+    final availablePortals = tpl == null
+        ? widget.controller.portalRegistry
+            .forLocation(city: _draft.city, district: _draft.district)
+        : widget.controller.portalRegistry.availablePortalsFor(
+            template: tpl,
+            city: _draft.city,
+            district: _draft.district,
+          );
+    final selectedAdapters = _draft.selectedPortals
+        .map(widget.controller.portalRegistry.byId)
+        .whereType<PortalAdapter>()
+        .toList();
+    final onlyWhatsAppSelected = selectedAdapters.isNotEmpty &&
+        selectedAdapters.every((p) => p.isWhatsAppChannel);
+    final show112Editor = _draft.selectedPortals.contains('ihbar_112') &&
+        (tpl?.portalBodyTemplates.containsKey('ihbar_112') ?? false);
+    final showMunicipalEditor =
+        _draft.selectedPortals.any((id) => id != 'ihbar_112') ||
+            !_draft.selectedPortals.contains('ihbar_112');
+    final showParkingMunicipalityHint = tpl?.isParkingTemplate == true &&
+        _draft.selectedPortals.any((id) {
+          final p = widget.controller.portalRegistry.byId(id);
+          return p != null &&
+              (p.role == PortalRole.districtMunicipality ||
+                  p.role == PortalRole.metropolitanMunicipality);
+        });
+    final observedAtLabel =
+        'Olay zamanı: $obsText (${_observedAtManuallyEdited ? 'Elle seçildi' : (_observedAtFromExif ? 'EXIF' : (_observedAtFromPhotoAdd ? 'Fotoğraf ekleme anı' : 'Taslak açılışı'))})'
+        '${!PlatformCapabilities.supportsOnDeviceAlpr ? ' • Web modunda plaka manuel eklenir' : ''}';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
       children: [
-        if (storageWarning != null)
-          Card(
-            color: Theme.of(context).colorScheme.errorContainer,
-            margin: const EdgeInsets.only(bottom: 12),
-            child: ListTile(
-              leading: Icon(
-                Icons.lock_outline,
-                color: Theme.of(context).colorScheme.onErrorContainer,
-              ),
-              title: Text(
-                'Şifreli Depolama Uyarısı',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onErrorContainer,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              subtitle: Text(
-                '$storageWarning\nVeri kaybını önlemek için mevcut şifreli kayıtlar korunuyor.',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onErrorContainer,
-                ),
-              ),
-            ),
-          ),
-        if (recovered != null)
-          Card(
-            color: Theme.of(context).colorScheme.primaryContainer,
-            margin: const EdgeInsets.only(bottom: 12),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Yarım kalan şikayete devam etmek ister misiniz? ($recoveredAgeText)',
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      FilledButton.icon(
-                        onPressed: () => _restoreSavedDraft(recovered),
-                        icon: const Icon(Icons.restore, size: 18),
-                        label: const Text('Devam Et'),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed: () {
-                          _autosaveTimer?.cancel();
-                          _draftEpoch++;
-                          widget.controller.clearSavedDraft();
-                        },
-                        child: const Text('Temizle'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        if (!widget.controller.profile.hasValidTc &&
-            PlatformCapabilities.supportsWebViewAutofill)
-          Card(
-            color: Theme.of(context).colorScheme.tertiaryContainer,
-            child: const ListTile(
-              leading: Icon(Icons.person_outline),
-              title: Text('Profil bilgileri eksik'),
-              subtitle: Text(
-                'Otomatik form doldurma için "Profil" sekmesinden bilgilerinizi bir kez kaydedin (şifreli olarak yalnızca cihazınızda saklanır).',
-              ),
-            ),
-          ),
+        ComposerStatusBanners(
+          storageWarning: storageWarning,
+          recoveredDraft: recovered,
+          showMissingProfileBanner: !widget.controller.profile.hasValidTc &&
+              PlatformCapabilities.supportsWebViewAutofill,
+          onRestoreRecovered: () {
+            if (recovered != null) _restoreSavedDraft(recovered);
+          },
+          onClearRecovered: () {
+            _autosaveTimer?.cancel();
+            _draftEpoch++;
+            widget.controller.clearSavedDraft();
+          },
+        ),
 
         // 1. Kategori & Yaya Şablonu (Net Ana Kategori -> Alt Kategori Dropdown Hiyerarşisi)
-        _SectionCard(
-          title: '1. Kategori & Şikayet Konusu',
-          trailing: TextButton(
-            onPressed: _initFreshDraft,
-            child: const Text('Temizle'),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Hızlı tek satır yatay kısayol
-              Text(
-                'Hızlı Seçim (Sık Kullanılanlar)',
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
-              const SizedBox(height: 6),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: widget.controller
-                      .mostUsedTemplates(limit: 4)
-                      .map((t) {
-                    final selected = t.id == _draft.templateId;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ActionChip(
-                        avatar: Icon(
-                          selected ? Icons.check_circle : Icons.star_outline,
-                          size: 16,
-                        ),
-                        backgroundColor: selected
-                            ? Theme.of(context).colorScheme.primaryContainer
-                            : null,
-                        label: Text(t.shortTitle),
-                        onPressed: () => _selectTemplate(t),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Ana Kategori Dropdown
-              DropdownButtonFormField<String>(
-                key: ValueKey('grp_$_selectedGroupId'),
-                initialValue: kTemplateGroups.any((g) => g.id == _selectedGroupId)
-                    ? _selectedGroupId
-                    : kTemplateGroups.first.id,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Ana Kategori',
-                  prefixIcon: Icon(Icons.category_outlined),
-                  border: OutlineInputBorder(),
-                ),
-                items: kTemplateGroups
-                    .map(
-                      (g) => DropdownMenuItem(
-                        value: g.id,
-                        child: Text(
-                          g.title,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (groupId) async {
-                  if (groupId == null) return;
-                  final groupTemplates = widget.controller.templates
-                      .where(
-                        (t) =>
-                            t.groupIds.isEmpty || t.groupIds.contains(groupId),
-                      )
-                      .toList();
-                  final willSwitchTemplate = groupTemplates.isNotEmpty &&
-                      !groupTemplates.any((t) => t.id == _draft.templateId);
-                  if (willSwitchTemplate) {
-                    if (!await _confirmOverwriteManualTextIfNeeded()) return;
-                    setState(() => _selectedGroupId = groupId);
-                    await _selectTemplate(groupTemplates.first);
-                  } else {
-                    setState(() => _selectedGroupId = groupId);
-                  }
-                },
-              ),
-              const SizedBox(height: 10),
-
-              // Alt Kategori (Şikayet Konusu) Dropdown — girintili ve görsel olarak bağlı
-              Padding(
-                padding: const EdgeInsets.only(left: 12),
-                child: Builder(
-                  builder: (_) {
-                    final filtered = widget.controller.templates
-                        .where(
-                          (t) =>
-                              t.groupIds.isEmpty ||
-                              t.groupIds.contains(_selectedGroupId),
-                        )
-                        .toList();
-                    final currentSubId =
-                        filtered.any((t) => t.id == _draft.templateId)
-                            ? _draft.templateId
-                            : (filtered.isNotEmpty ? filtered.first.id : null);
-                    return DropdownButtonFormField<String>(
-                      key: ValueKey('tpl_${_selectedGroupId}_$currentSubId'),
-                      initialValue: currentSubId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Alt Kategori (Şikayet Konusu)',
-                        prefixIcon: Icon(Icons.subdirectory_arrow_right),
-                        border: OutlineInputBorder(),
-                      ),
-                      items: filtered
-                          .map(
-                            (t) => DropdownMenuItem(
-                              value: t.id,
-                              child: Text(
-                                t.title,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (tplId) {
-                        if (tplId == null) return;
-                        final found = widget.controller.templateById(tplId);
-                        if (found != null) _selectTemplate(found);
-                      },
-                    );
-                  },
-                ),
-              ),
-
-              if (tpl != null && tpl.subOptions.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest
-                        .withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Durum Detayı (metni otomatik uyarlar):',
-                        style: Theme.of(context).textTheme.labelMedium,
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: tpl.subOptions.map((opt) {
-                          final activeOpt = tpl
-                                  .resolveSubOption(_draft.selectedSubOptionId)
-                                  ?.id ==
-                              opt.id;
-                          return ChoiceChip(
-                            label: Text(opt.label),
-                            selected: activeOpt,
-                            onSelected: (_) async {
-                              if (activeOpt) return;
-                              if (!await _confirmOverwriteManualTextIfNeeded()) {
-                                return;
-                              }
-                              setState(() {
-                                _draft = _draft.copyWith(
-                                  selectedSubOptionId: opt.id,
-                                );
-                                _manualDescriptionEdited = false;
-                                _manual112Edited = false;
-                              });
-                              _refreshDerivedState(
-                                forceMunicipal: true,
-                                force112: true,
-                              );
-                            },
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-
-              const SizedBox(height: 12),
-              TextField(
-                controller: _noteCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Kısa notunuz (opsiyonel — otomatik konu önerir)',
-                  hintText:
-                      'Örn: Kaldırıma araç park etmiş, yaya geçişi kapanmış',
-                  border: OutlineInputBorder(),
-                ),
-                onChanged: (val) {
-                  _draft = _draft.copyWith(userNote: val);
-                  _updateTemplateSuggestion();
-                  _refreshDerivedState();
-                },
-              ),
-              if (_suggestedTemplate != null) ...[
-                const SizedBox(height: 8),
-                ActionChip(
-                  avatar: const Icon(Icons.lightbulb_outline, size: 18),
-                  label: Text(
-                    'Önerilen konu: ${_suggestedTemplate!.template.shortTitle} (Uygula)',
-                  ),
-                  onPressed: () =>
-                      _selectTemplate(_suggestedTemplate!.template),
-                ),
-              ],
-            ],
-          ),
+        ComposerCategorySection(
+          quickTemplates: widget.controller.mostUsedTemplates(limit: 4),
+          allTemplates: widget.controller.templates,
+          activeTemplate: tpl,
+          selectedGroupId: _selectedGroupId,
+          activeTemplateId: _draft.templateId,
+          selectedSubOptionId: _draft.selectedSubOptionId,
+          noteController: _noteCtrl,
+          suggestedTemplate: _suggestedTemplate,
+          onClearDraft: _initFreshDraft,
+          onSelectTemplate: _selectTemplate,
+          onSelectGroup: (groupId) async {
+            final groupTemplates = widget.controller.templates
+                .where(
+                  (t) => t.groupIds.isEmpty || t.groupIds.contains(groupId),
+                )
+                .toList();
+            final willSwitchTemplate = groupTemplates.isNotEmpty &&
+                !groupTemplates.any((t) => t.id == _draft.templateId);
+            if (willSwitchTemplate) {
+              if (!await _confirmOverwriteManualTextIfNeeded()) return;
+              setState(() => _selectedGroupId = groupId);
+              await _selectTemplate(groupTemplates.first);
+            } else {
+              setState(() => _selectedGroupId = groupId);
+            }
+          },
+          onSelectSubOption: (optId) async {
+            if (!await _confirmOverwriteManualTextIfNeeded()) return;
+            setState(() {
+              _draft = _draft.copyWith(selectedSubOptionId: optId);
+              _manualDescriptionEdited = false;
+              _manual112Edited = false;
+            });
+            _refreshDerivedState(forceMunicipal: true, force112: true);
+          },
+          onNoteChanged: (val) {
+            _draft = _draft.copyWith(userNote: val);
+            _updateTemplateSuggestion();
+            _refreshDerivedState();
+          },
         ),
 
         // 2. Fotoğraf ve Plaka (Hatalı parkta araç/plaka zoom doğrulaması açılır)
-        _SectionCard(
-          title: '2. Fotoğraf & Plaka',
-          trailing: _isBusyPlate
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : null,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (tpl?.requiresPlate == true && _photos.isEmpty)
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .secondaryContainer
-                        .withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.info_outline, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Hatalı park şikayetlerinde fotoğraf eklemeniz işlem yapılması için çok daha faydalıdır.',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pickPhoto(ImageSource.camera),
-                      icon: const Icon(Icons.camera_alt_outlined),
-                      label: const Text('Fotoğraf Çek'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pickPhoto(ImageSource.gallery),
-                      icon: const Icon(Icons.photo_library_outlined),
-                      label: const Text('Galeriden Seç'),
-                    ),
-                  ),
-                ],
-              ),
-              if (_photos.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                SizedBox(
-                  height: 76,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _photos.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (_, idx) {
-                      final p = _photos[idx];
-                      return Stack(
-                        children: [
-                          InkWell(
-                            onTap: p.bytes == null
-                                ? null
-                                : () async {
-                                    final epoch = _draftEpoch;
-                                    final boxes = PlatformCapabilities
-                                            .supportsOnDeviceAlpr
-                                        ? await widget.controller
-                                            .detectPlateBoxesFromPath(p.path)
-                                        : const <DetectedPlateBox>[];
-                                    if (mounted &&
-                                        epoch == _draftEpoch &&
-                                        _draft.photoPaths.contains(p.path)) {
-                                      await _runInteractivePlateDialog(
-                                        path: p.path,
-                                        bytes: p.bytes!,
-                                        boxes: boxes,
-                                        epoch: epoch,
-                                      );
-                                    }
-                                  },
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: p.bytes != null
-                                  ? Image.memory(
-                                      p.bytes!,
-                                      width: 76,
-                                      height: 76,
-                                      cacheWidth: 180,
-                                      fit: BoxFit.cover,
-                                    )
-                                  : Container(
-                                      width: 76,
-                                      height: 76,
-                                      color: Colors.black12,
-                                      child: const Icon(Icons.image),
-                                    ),
-                            ),
-                          ),
-                          Positioned(
-                            top: 2,
-                            right: 2,
-                            child: InkWell(
-                              onTap: () {
-                                setState(() {
-                                  final removedPath = _photos[idx].path;
-                                  _photos.removeAt(idx);
-                                  _draft = _draft.removePhotoPath(removedPath);
-                                });
-                                _refreshDerivedState();
-                              },
-                              child: const CircleAvatar(
-                                radius: 10,
-                                backgroundColor: Colors.black54,
-                                child: Icon(
-                                  Icons.close,
-                                  size: 12,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    'Fotoğrafa dokunarak plaka yakınlaştırma ekranını tekrar açabilirsiniz.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  ..._draft.unverifiedPlates.map(
-                    (cand) => InputChip(
-                      avatar: const Icon(Icons.help_outline, size: 16),
-                      backgroundColor: Colors.amber.withValues(alpha: 0.25),
-                      label: Text('Onayla: ${cand.plate}'),
-                      onPressed: () {
-                        setState(() {
-                          _draft = _draft.verifyPlate(cand.canonical);
-                        });
-                        _refreshDerivedState();
-                      },
-                      onDeleted: () {
-                        setState(() {
-                          _draft = _draft.removePlate(cand.canonical);
-                        });
-                      },
-                    ),
-                  ),
-                  ..._draft.plateCandidates
-                      .where((c) => c.isVerified)
-                      .map(
-                        (cand) => InputChip(
-                          avatar: const Icon(Icons.verified_outlined, size: 16),
-                          label: Text(cand.plate),
-                          onDeleted: () {
-                            setState(() {
-                              _draft = _draft.removePlate(cand.canonical);
-                            });
-                            _refreshDerivedState();
-                          },
-                        ),
-                      ),
-                  ActionChip(
-                    avatar: const Icon(Icons.add, size: 16),
-                    label: const Text('Plaka Ekle'),
-                    onPressed: _addManualPlateDialog,
-                  ),
-                ],
-              ),
-              if (tpl?.requiresPlate == true) ...[
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _vehicleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Araç marka / renk (opsiyonel — 112 ihbarı için)',
-                    hintText: 'Örn: Beyaz Renault Megane',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  onChanged: (val) {
-                    _draft = _draft.copyWith(vehicleDescription: val);
-                    _refreshDerivedState();
-                  },
-                ),
-              ],
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Olay zamanı: $obsText (${_observedAtManuallyEdited ? 'Elle seçildi' : (_observedAtFromExif ? 'EXIF' : (_observedAtFromPhotoAdd ? 'Fotoğraf ekleme anı' : 'Taslak açılışı'))})'
-                        '${!PlatformCapabilities.supportsOnDeviceAlpr ? ' • Web modunda plaka manuel eklenir' : ''}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                    TextButton.icon(
-                      key: const ValueKey('edit_observed_at_btn'),
-                      onPressed: _pickObservedAt,
-                      icon: const Icon(Icons.edit_calendar_outlined, size: 16),
-                      label: const Text('Değiştir'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        ComposerPhotoSection(
+          template: tpl,
+          photos: _photos,
+          unverifiedPlates: _draft.unverifiedPlates,
+          verifiedPlates:
+              _draft.plateCandidates.where((c) => c.isVerified).toList(),
+          vehicleController: _vehicleCtrl,
+          observedAtLabel: observedAtLabel,
+          isBusyPlate: _isBusyPlate,
+          onPickCamera: () => _pickPhoto(ImageSource.camera),
+          onPickGallery: () => _pickPhoto(ImageSource.gallery),
+          onTapPhoto: (p) async {
+            final epoch = _draftEpoch;
+            final boxes = PlatformCapabilities.supportsOnDeviceAlpr
+                ? await widget.controller.detectPlateBoxesFromPath(p.path)
+                : const <DetectedPlateBox>[];
+            if (mounted &&
+                epoch == _draftEpoch &&
+                _draft.photoPaths.contains(p.path)) {
+              await _runInteractivePlateDialog(
+                path: p.path,
+                bytes: p.bytes!,
+                boxes: boxes,
+                epoch: epoch,
+              );
+            }
+          },
+          onRemovePhoto: (idx) {
+            setState(() {
+              final removedPath = _photos[idx].path;
+              _photos.removeAt(idx);
+              _draft = _draft.removePhotoPath(removedPath);
+            });
+            _refreshDerivedState();
+          },
+          onVerifyPlate: (canonical) {
+            setState(() {
+              _draft = _draft.verifyPlate(canonical);
+            });
+            _refreshDerivedState();
+          },
+          onRemovePlate: (canonical) {
+            setState(() {
+              _draft = _draft.removePlate(canonical);
+            });
+            _refreshDerivedState();
+          },
+          onAddManualPlate: _addManualPlateDialog,
+          onVehicleChanged: (val) {
+            _draft = _draft.copyWith(vehicleDescription: val);
+            _refreshDerivedState();
+          },
+          onEditObservedAt: _pickObservedAt,
         ),
 
         // 3. Konum Bilgileri
-        _SectionCard(
+        ComposerLocationSection(
           title: isIstanbul
               ? '3. Konum (${_draft.district.trim().isNotEmpty ? _draft.district.trim() : 'İstanbul'})'
               : '3. Konum (${_draft.city.trim()}${_draft.district.trim().isNotEmpty ? ' / ${_draft.district.trim()}' : ''})',
-          trailing: _isBusyLocation
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+          isIstanbul: isIstanbul,
+          isBusyLocation: _isBusyLocation,
+          showOutsideDistrictWarning: isOutsideBesiktas,
+          showOsmAttribution: widget.controller.profile.allowExternalGeocoding,
+          district: _draft.district,
+          resolvedIstanbulDistrict: _resolveIstanbulDistrict(_draft.district),
+          neighborhood: _draft.neighborhood,
+          neighborhoods: neighborhoods,
+          availableStreets: _availableStreets,
+          prioritizedStreets: isIstanbul
+              ? widget.controller.recentStreetsFor(
+                  district: _draft.district,
+                  neighborhood: _draft.neighborhood,
                 )
-              : TextButton.icon(
-                  onPressed: () => _detectGpsLocation(),
-                  icon: const Icon(Icons.my_location, size: 18),
-                  label: const Text('GPS Bul'),
-                ),
-          child: Column(
-            children: [
-              if (isOutsideBesiktas)
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.orange.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'Uyarı: Konum "${_draft.district}" ilçesini gösteriyor; seçili ilçe belediyesi bu sınırların dışında kalıyor.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              SearchableOptionField(
-                controller: _cityCtrl,
-                dropdownButtonKey:
-                    const ValueKey('composer_city_dropdown_btn'),
-                labelText: 'İl *',
-                hintText: 'İl seçin veya yazın',
-                options: kTurkishCities,
-                pickerTitle: 'İl Seç',
-                pickerSearchHint: 'İl ara...',
-                onChanged: (val) {
-                  final cityChanged =
-                      TurkishValidators.foldToAsciiUpper(_draft.city) !=
-                          TurkishValidators.foldToAsciiUpper(val);
-                  final nextIsIstanbul =
-                      TurkishValidators.foldToAsciiUpper(val) == 'ISTANBUL';
-                  final nextDistrict = cityChanged
-                      ? (nextIsIstanbul ? 'BEŞİKTAŞ' : '')
-                      : _draft.district;
-                  final nextPortals = tpl != null
-                      ? widget.controller.portalRegistry
-                          .resolveDefaultPortalIds(
-                          template: tpl,
-                          city: val,
-                          district: nextDistrict,
-                        )
-                      : _draft.selectedPortals;
-                  setState(() {
-                    _userEditedAddress = true;
-                    _addressFromProfileDefault = false;
-                    if (cityChanged) {
-                      _districtCtrl.text = nextDistrict;
-                      _neighborhoodCtrl.clear();
-                      _streetCtrl.clear();
-                    }
-                    _draft = _draft.copyWith(
-                      city: val,
-                      district: nextDistrict,
-                      neighborhood: cityChanged ? '' : _draft.neighborhood,
-                      street: cityChanged ? '' : _draft.street,
-                      selectedPortals: nextPortals,
-                      clearCoordinates: cityChanged,
-                      locationSource: LocationSource.manual,
-                    );
-                    if (!nextIsIstanbul) {
-                      _availableStreets = const [];
-                      _isLoadingStreets = false;
-                    }
-                  });
-                  if (cityChanged && nextIsIstanbul) {
-                    _reloadStreetsFor(nextDistrict, '');
-                  }
-                  _refreshDerivedState();
-                },
-              ),
-              const SizedBox(height: 10),
-              if (isIstanbul)
-                DropdownButtonFormField<String>(
-                  key: ValueKey('dist_${_draft.district}'),
-                  initialValue: _resolveIstanbulDistrict(_draft.district),
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'İlçe *',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: kIstanbulDistricts
-                      .map(
-                        (d) => DropdownMenuItem(value: d, child: Text(d)),
-                      )
-                      .toList(),
-                  onChanged: (val) {
-                    if (val == null) return;
-                    final districtChanged =
-                        TurkishValidators.foldToAsciiUpper(_draft.district) !=
-                            TurkishValidators.foldToAsciiUpper(val);
-                    final nextPortals = tpl != null
-                        ? widget.controller.portalRegistry
-                            .resolveDefaultPortalIds(
-                            template: tpl,
-                            city: _draft.city,
-                            district: val,
-                          )
-                        : _draft.selectedPortals;
-                    setState(() {
-                      _userEditedAddress = true;
-                      _addressFromProfileDefault = false;
-                      _districtCtrl.text = val;
-                      if (districtChanged) {
-                        _neighborhoodCtrl.clear();
-                        _streetCtrl.clear();
-                      }
-                      _draft = _draft.copyWith(
-                        district: val,
-                        neighborhood:
-                            districtChanged ? '' : _draft.neighborhood,
-                        street: districtChanged ? '' : _draft.street,
-                        selectedPortals: nextPortals,
-                        clearCoordinates: true,
-                        locationSource: LocationSource.manual,
-                      );
-                    });
-                    if (districtChanged) {
-                      _reloadStreetsFor(val, '');
-                    }
-                    _refreshDerivedState();
-                  },
-                )
-              else
-                TextField(
-                  key: const ValueKey('composer_district_text_field'),
-                  controller: _districtCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'İlçe *',
-                    hintText: 'Örn: Çankaya',
-                    border: OutlineInputBorder(),
-                  ),
-                  onChanged: (val) {
-                    setState(() {
-                      _userEditedAddress = true;
-                      _addressFromProfileDefault = false;
-                      _draft = _draft.copyWith(
-                        district: val,
-                        locationSource: LocationSource.manual,
-                      );
-                    });
-                    _refreshDerivedState();
-                  },
-                ),
-              const SizedBox(height: 10),
-              SearchableOptionField(
-                controller: _neighborhoodCtrl,
-                dropdownButtonKey:
-                    const ValueKey('composer_neighborhood_dropdown_btn'),
-                labelText: 'Mahalle *',
-                hintText: neighborhoods.isNotEmpty
-                    ? 'Listeden seçin veya yazın'
-                    : 'Örn: Caferağa veya Moda',
-                options: neighborhoods,
-                pickerTitle: _draft.district.trim().isNotEmpty
-                    ? '${_draft.district.trim()} — Mahalle Seç'
-                    : 'Mahalle Seç',
-                pickerSearchHint: 'Mahalle ara veya yaz...',
-                onChanged: (val) {
-                  setState(() {
-                    _userEditedAddress = true;
-                    _addressFromProfileDefault = false;
-                    // S-10: Preserve GPS coordinates & source on manual neighborhood edit.
-                    _draft = _draft.copyWith(
-                      neighborhood: val,
-                      locationSource: _draft.latitude != null
-                          ? _draft.locationSource
-                          : LocationSource.manual,
-                    );
-                  });
-                  if (isIstanbul) {
-                    _reloadStreetsFor(_draft.district, val);
-                  }
-                  _refreshDerivedState();
-                },
-              ),
-              const SizedBox(height: 10),
-              SearchableOptionField(
-                controller: _streetCtrl,
-                dropdownButtonKey:
-                    const ValueKey('composer_street_dropdown_btn'),
-                labelText: 'Cadde / Sokak',
-                hintText: 'Örn: Büyükdere Cd veya Bağdat Cd',
-                helperText: streetHelperText,
-                options: isIstanbul ? _availableStreets : const [],
-                prioritizedOptions: isIstanbul
-                    ? widget.controller.recentStreetsFor(
-                        district: _draft.district,
-                        neighborhood: _draft.neighborhood,
-                      )
-                    : const [],
-                isLoadingOptions: isIstanbul && _isLoadingStreets,
-                pickerTitle: _draft.neighborhood.trim().isNotEmpty
-                    ? '${_draft.neighborhood.trim()} — Cadde / Sokak'
-                    : '${_draft.district.trim()} — Cadde / Sokak',
-                pickerSearchHint: 'Cadde / sokak ara (örn. büyükdere cd)...',
-                onChanged: (val) {
-                  setState(() {
-                    _userEditedAddress = true;
-                    _addressFromProfileDefault = false;
-                    // S-10: Preserve GPS coordinates & source on manual street edit.
-                    _draft = _draft.copyWith(
-                      street: val,
-                      locationSource: _draft.latitude != null
-                          ? _draft.locationSource
-                          : LocationSource.manual,
-                    );
-                  });
-                  _refreshDerivedState();
-                },
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 1,
-                    child: TextField(
-                      controller: _doorCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Kapı No',
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (val) {
-                        _userEditedAddress = true;
-                        _addressFromProfileDefault = false;
-                        _draft = _draft.copyWith(doorNo: val);
-                        _refreshDerivedState();
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      controller: _extraAddressCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Ek Adres / Tarif',
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (val) {
-                        _userEditedAddress = true;
-                        _addressFromProfileDefault = false;
-                        _draft = _draft.copyWith(extraAddress: val);
-                        _refreshDerivedState();
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              if (_draft.latitude != null && _draft.longitude != null) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Koordinat (${_draft.locationSource.name.toUpperCase()}): '
-                        '${_draft.latitude!.toStringAsFixed(5)}, ${_draft.longitude!.toStringAsFixed(5)}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    FilterChip(
-                      visualDensity: VisualDensity.compact,
-                      label: const Text('Metne GPS ekle'),
-                      selected: _draft.includeCoordinatesInText,
-                      onSelected: (val) {
-                        setState(() {
-                          _draft = _draft.copyWith(
-                            includeCoordinatesInText: val,
-                          );
-                        });
-                        _refreshDerivedState();
-                      },
-                    ),
-                    IconButton(
-                      key: const ValueKey('clear_coords_btn'),
-                      tooltip: 'Koordinatı temizle',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.location_off_outlined, size: 18),
-                      onPressed: () {
-                        setState(() {
-                          _draft = _draft.copyWith(
-                            clearCoordinates: true,
-                            includeCoordinatesInText: false,
-                            locationSource: LocationSource.manual,
-                          );
-                        });
-                        _refreshDerivedState();
-                      },
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
+              : const [],
+          isLoadingStreets: _isLoadingStreets,
+          streetHelperText: streetHelperText,
+          latitude: _draft.latitude,
+          longitude: _draft.longitude,
+          locationSource: _draft.locationSource,
+          includeCoordinatesInText: _draft.includeCoordinatesInText,
+          cityController: _cityCtrl,
+          districtController: _districtCtrl,
+          neighborhoodController: _neighborhoodCtrl,
+          streetController: _streetCtrl,
+          doorController: _doorCtrl,
+          extraAddressController: _extraAddressCtrl,
+          onDetectGps: () => _detectGpsLocation(),
+          onCityChanged: (val) {
+            final cityChanged =
+                TurkishValidators.foldToAsciiUpper(_draft.city) !=
+                    TurkishValidators.foldToAsciiUpper(val);
+            final nextIsIstanbul =
+                TurkishValidators.foldToAsciiUpper(val) == 'ISTANBUL';
+            final nextDistrict = cityChanged
+                ? (nextIsIstanbul ? 'BEŞİKTAŞ' : '')
+                : _draft.district;
+            final nextPortals = tpl != null
+                ? widget.controller.portalRegistry.resolveDefaultPortalIds(
+                    template: tpl,
+                    city: val,
+                    district: nextDistrict,
+                  )
+                : _draft.selectedPortals;
+            setState(() {
+              _userEditedAddress = true;
+              _addressFromProfileDefault = false;
+              if (cityChanged) {
+                _districtCtrl.text = nextDistrict;
+                _neighborhoodCtrl.clear();
+                _streetCtrl.clear();
+              }
+              _draft = _draft.copyWith(
+                city: val,
+                district: nextDistrict,
+                neighborhood: cityChanged ? '' : _draft.neighborhood,
+                street: cityChanged ? '' : _draft.street,
+                selectedPortals: nextPortals,
+                clearCoordinates: cityChanged,
+                locationSource: LocationSource.manual,
+              );
+              if (!nextIsIstanbul) {
+                _availableStreets = const [];
+                _isLoadingStreets = false;
+              }
+            });
+            if (cityChanged && nextIsIstanbul) {
+              _reloadStreetsFor(nextDistrict, '');
+            }
+            _refreshDerivedState();
+          },
+          onIstanbulDistrictChanged: (val) {
+            final districtChanged =
+                TurkishValidators.foldToAsciiUpper(_draft.district) !=
+                    TurkishValidators.foldToAsciiUpper(val);
+            final nextPortals = tpl != null
+                ? widget.controller.portalRegistry.resolveDefaultPortalIds(
+                    template: tpl,
+                    city: _draft.city,
+                    district: val,
+                  )
+                : _draft.selectedPortals;
+            setState(() {
+              _userEditedAddress = true;
+              _addressFromProfileDefault = false;
+              _districtCtrl.text = val;
+              if (districtChanged) {
+                _neighborhoodCtrl.clear();
+                _streetCtrl.clear();
+              }
+              _draft = _draft.copyWith(
+                district: val,
+                neighborhood: districtChanged ? '' : _draft.neighborhood,
+                street: districtChanged ? '' : _draft.street,
+                selectedPortals: nextPortals,
+                clearCoordinates: true,
+                locationSource: LocationSource.manual,
+              );
+            });
+            if (districtChanged) {
+              _reloadStreetsFor(val, '');
+            }
+            _refreshDerivedState();
+          },
+          onFreeTextDistrictChanged: (val) {
+            setState(() {
+              _userEditedAddress = true;
+              _addressFromProfileDefault = false;
+              _draft = _draft.copyWith(
+                district: val,
+                locationSource: LocationSource.manual,
+              );
+            });
+            _refreshDerivedState();
+          },
+          onNeighborhoodChanged: (val) {
+            setState(() {
+              _userEditedAddress = true;
+              _addressFromProfileDefault = false;
+              // S-10: Preserve GPS coordinates & source on manual neighborhood edit.
+              _draft = _draft.copyWith(
+                neighborhood: val,
+                locationSource: _draft.latitude != null
+                    ? _draft.locationSource
+                    : LocationSource.manual,
+              );
+            });
+            if (isIstanbul) {
+              _reloadStreetsFor(_draft.district, val);
+            }
+            _refreshDerivedState();
+          },
+          onStreetChanged: (val) {
+            setState(() {
+              _userEditedAddress = true;
+              _addressFromProfileDefault = false;
+              // S-10: Preserve GPS coordinates & source on manual street edit.
+              _draft = _draft.copyWith(
+                street: val,
+                locationSource: _draft.latitude != null
+                    ? _draft.locationSource
+                    : LocationSource.manual,
+              );
+            });
+            _refreshDerivedState();
+          },
+          onDoorChanged: (val) {
+            _userEditedAddress = true;
+            _addressFromProfileDefault = false;
+            _draft = _draft.copyWith(doorNo: val);
+            _refreshDerivedState();
+          },
+          onExtraAddressChanged: (val) {
+            _userEditedAddress = true;
+            _addressFromProfileDefault = false;
+            _draft = _draft.copyWith(extraAddress: val);
+            _refreshDerivedState();
+          },
+          onToggleIncludeCoordinates: (val) {
+            setState(() {
+              _draft = _draft.copyWith(includeCoordinatesInText: val);
+            });
+            _refreshDerivedState();
+          },
+          onClearCoordinates: () {
+            setState(() {
+              _draft = _draft.copyWith(
+                clearCoordinates: true,
+                includeCoordinatesInText: false,
+                locationSource: LocationSource.manual,
+              );
+            });
+            _refreshDerivedState();
+          },
         ),
 
         // 4. Önceki Şikayetlere Atıf (yalnızca açık/devam eden kayıtlar)
-        if (_relatedHistory.isNotEmpty)
-          _SectionCard(
-            title: '4. İlgili Açık Geçmiş Şikayetler (${_relatedHistory.length})',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Seçtiğiniz açık kayıtlar kurum ve takip numarasıyla dilekçeye eklenir:',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 6),
-                ..._relatedHistory.map((m) {
-                  final checked =
-                      _draft.referencedRecordIds.contains(m.record.id);
-                  final track = m.record.trackingNumber.isNotEmpty
-                      ? ' • Takip: ${m.record.trackingNumber}'
-                      : '';
-                  return CheckboxListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    value: checked,
-                    title:
-                        Text('${m.record.formattedDate} — ${m.reasonLabel}$track'),
-                    subtitle: Text(
-                      '${m.record.templateTitle} (${m.record.shortLocation})',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    onChanged: (val) async {
-                      if (!await _confirmOverwriteManualTextIfNeeded()) return;
-                      final next = List<String>.from(_draft.referencedRecordIds);
-                      if (val == true) {
-                        if (!next.contains(m.record.id)) next.add(m.record.id);
-                      } else {
-                        next.remove(m.record.id);
-                      }
-                      setState(() {
-                        _draft = _draft.copyWith(referencedRecordIds: next);
-                        _manualDescriptionEdited = false;
-                      });
-                      _refreshDerivedState(forceMunicipal: true);
-                    },
-                  );
-                }),
-              ],
-            ),
-          ),
+        ComposerHistoryCitationSection(
+          relatedHistory: _relatedHistory,
+          referencedRecordIds: _draft.referencedRecordIds,
+          onToggleRecord: (recordId, checked) async {
+            if (!await _confirmOverwriteManualTextIfNeeded()) return;
+            final next = List<String>.from(_draft.referencedRecordIds);
+            if (checked) {
+              if (!next.contains(recordId)) next.add(recordId);
+            } else {
+              next.remove(recordId);
+            }
+            setState(() {
+              _draft = _draft.copyWith(referencedRecordIds: next);
+              _manualDescriptionEdited = false;
+            });
+            _refreshDerivedState(forceMunicipal: true);
+          },
+        ),
 
         // 5. Dilekçe Metni & Hedef Kurumlar
-        _SectionCard(
-          title: '5. Dilekçe Metni & Hedef Kurumlar',
-          trailing: TextButton.icon(
-            onPressed: () async {
-              final ok = await _confirmOverwriteManualTextIfNeeded(
-                title: 'Metni Şablondan Yenile',
-                confirmLabel: 'Yenile',
+        ComposerSubmissionSection(
+          template: tpl,
+          availablePortals: availablePortals,
+          selectedPortalIds: _draft.selectedPortals,
+          descriptionController: _descriptionCtrl,
+          ihbar112Controller: _ihbar112Ctrl,
+          show112Editor: show112Editor,
+          showMunicipalEditor: showMunicipalEditor,
+          showParkingMunicipalityHint: showParkingMunicipalityHint,
+          onlyWhatsAppSelected: onlyWhatsAppSelected,
+          onRefreshText: () async {
+            final ok = await _confirmOverwriteManualTextIfNeeded(
+              title: 'Metni Şablondan Yenile',
+              confirmLabel: 'Yenile',
+            );
+            if (!ok) return;
+            setState(() {
+              _manualDescriptionEdited = false;
+              _manual112Edited = false;
+            });
+            _refreshDerivedState(forceMunicipal: true, force112: true);
+          },
+          on112TextChanged: (val) {
+            setState(() {
+              _manual112Edited = true;
+              final nextMap =
+                  Map<String, String>.from(_draft.portalDescriptions)
+                    ..['ihbar_112'] = val;
+              _draft = _draft.copyWith(portalDescriptions: nextMap);
+            });
+            _scheduleAutosave();
+          },
+          onMunicipalTextChanged: (val) {
+            setState(() {
+              _manualDescriptionEdited = true;
+              final nextMap =
+                  Map<String, String>.from(_draft.portalDescriptions);
+              for (final id in _draft.selectedPortals) {
+                if (id != 'ihbar_112') nextMap[id] = val;
+              }
+              _draft = _draft.copyWith(
+                renderedDescription: val,
+                portalDescriptions: nextMap,
               );
-              if (!ok) return;
-              setState(() {
-                _manualDescriptionEdited = false;
-                _manual112Edited = false;
-              });
-              _refreshDerivedState(forceMunicipal: true, force112: true);
-            },
-            icon: const Icon(Icons.refresh, size: 18),
-            label: const Text('Yenile'),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (_draft.selectedPortals.contains('ihbar_112') &&
-                  (tpl?.portalBodyTemplates.containsKey('ihbar_112') ??
-                      false)) ...[
-                TextField(
-                  controller: _ihbar112Ctrl,
-                  maxLines: 3,
-                  decoration: InputDecoration(
-                    border: const OutlineInputBorder(),
-                    labelText:
-                        '112 İhbar Web Metni (${_ihbar112Ctrl.text.trim().length}/3000 karakter)',
-                    helperText: _ihbar112Ctrl.text.trim().length < 50
-                        ? '112 için en az 50 karakter gerekir'
-                        : (_ihbar112Ctrl.text.trim().length > 3000
-                            ? '112 için en fazla 3000 karakter olabilir'
-                            : null),
-                  ),
-                  onChanged: (val) {
-                    setState(() {
-                      _manual112Edited = true;
-                      final nextMap =
-                          Map<String, String>.from(_draft.portalDescriptions)
-                            ..['ihbar_112'] = val;
-                      _draft = _draft.copyWith(portalDescriptions: nextMap);
-                    });
-                    _scheduleAutosave();
-                  },
-                ),
-                if (_draft.selectedPortals.any((id) => id != 'ihbar_112'))
-                  const SizedBox(height: 12),
-              ],
-              if (_draft.selectedPortals.any((id) => id != 'ihbar_112') ||
-                  !_draft.selectedPortals.contains('ihbar_112'))
-                TextField(
-                  controller: _descriptionCtrl,
-                  maxLines: 7,
-                  decoration: InputDecoration(
-                    border: const OutlineInputBorder(),
-                    labelText:
-                        'Belediye Açıklaması (${_descriptionCtrl.text.trim().length}/2000 karakter)',
-                    helperText: _descriptionCtrl.text.trim().length < 10
-                        ? 'En az 10 karakter gerekir'
-                        : (_descriptionCtrl.text.trim().length > 2000
-                            ? 'En fazla 2000 karakter olabilir'
-                            : null),
-                  ),
-                  onChanged: (val) {
-                    setState(() {
-                      _manualDescriptionEdited = true;
-                      final nextMap =
-                          Map<String, String>.from(_draft.portalDescriptions);
-                      for (final id in _draft.selectedPortals) {
-                        if (id != 'ihbar_112') nextMap[id] = val;
-                      }
-                      _draft = _draft.copyWith(
-                        renderedDescription: val,
-                        portalDescriptions: nextMap,
-                      );
-                    });
-                    _scheduleAutosave();
-                  },
-                ),
-              const SizedBox(height: 12),
-              Text(
-                'Hedef Kurumlar (${tpl?.municipalContentType ?? 'ŞİKAYET'}):',
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: (tpl == null
-                        ? widget.controller.portalRegistry
-                            .forLocation(city: _draft.city, district: _draft.district)
-                        : widget.controller.portalRegistry.availablePortalsFor(
-                            template: tpl,
-                            city: _draft.city,
-                            district: _draft.district,
-                          ))
-                    .map((portal) {
-                  final selected = _draft.selectedPortals.contains(portal.id);
-                  final hasSms = portal.verificationMode ==
-                          PortalVerificationMode.recaptchaAndSmsOtp ||
-                      portal.verificationMode ==
-                          PortalVerificationMode.imageCaptchaAndSmsOtp ||
-                      portal.verificationMode == PortalVerificationMode.smsOtp;
-                  return FilterChip(
-                    avatar: portal.isWhatsAppChannel
-                        ? const Icon(Icons.chat_outlined, size: 16)
-                        : (portal.authMode == PortalAuthMode.edevletManual
-                            ? const Icon(
-                                Icons.account_balance_outlined,
-                                size: 16,
-                              )
-                            : (hasSms
-                                ? const Icon(Icons.sms_outlined, size: 16)
-                                : null)),
-                    label: Text(portal.displayName),
-                    selected: selected,
-                    onSelected: (val) {
-                      final next = List<String>.from(_draft.selectedPortals);
-                      if (val) {
-                        if (!next.contains(portal.id)) next.add(portal.id);
-                      } else {
-                        next.remove(portal.id);
-                      }
-                      setState(() {
-                        _draft = _draft.copyWith(selectedPortals: next);
-                      });
-                    },
-                  );
-                }).toList(),
-              ),
-              if (tpl?.isParkingTemplate == true &&
-                  _draft.selectedPortals.any((id) {
-                    final p = widget.controller.portalRegistry.byId(id);
-                    return p != null &&
-                        (p.role == PortalRole.districtMunicipality ||
-                            p.role == PortalRole.metropolitanMunicipality);
-                  })) ...[
-                const SizedBox(height: 8),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(Icons.info_outline, size: 17),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Not: Belediyeler hatalı park cezası kesmez, bu bildirimleri 112\'ye yönlendirir. Belediyeyi yalnızca duba/engelleyici veya zabıta denetimi de talep ediyorsanız ekleyin.',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 14),
-              Builder(
-                builder: (_) {
-                  final selectedAdapters = _draft.selectedPortals
-                      .map(widget.controller.portalRegistry.byId)
-                      .whereType<PortalAdapter>()
-                      .toList();
-                  final onlyWhatsApp = selectedAdapters.isNotEmpty &&
-                      selectedAdapters.every((p) => p.isWhatsAppChannel);
-                  return SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: _openSubmission,
-                      icon: Icon(
-                        onlyWhatsApp
-                            ? Icons.chat_outlined
-                            : (PlatformCapabilities.supportsWebViewAutofill
-                                ? Icons.send_to_mobile
-                                : Icons.open_in_new),
-                      ),
-                      label: Text(
-                        onlyWhatsApp
-                            ? 'WhatsApp ile Gönder'
-                            : (PlatformCapabilities.supportsWebViewAutofill
-                                ? 'Portalı Aç ve Otomatik Doldur'
-                                : 'Kopyala ve Portalı Aç (Web Modu)'),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
+            });
+            _scheduleAutosave();
+          },
+          onTogglePortal: (portalId, selected) {
+            final next = List<String>.from(_draft.selectedPortals);
+            if (selected) {
+              if (!next.contains(portalId)) next.add(portalId);
+            } else {
+              next.remove(portalId);
+            }
+            setState(() {
+              _draft = _draft.copyWith(selectedPortals: next);
+            });
+          },
+          onSubmit: _openSubmission,
         ),
       ],
-    );
-  }
-}
-
-class _SectionCard extends StatelessWidget {
-  final String title;
-  final Widget? trailing;
-  final Widget child;
-
-  const _SectionCard({
-    required this.title,
-    this.trailing,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                  ),
-                ),
-                ?trailing,
-              ],
-            ),
-            const SizedBox(height: 10),
-            child,
-          ],
-        ),
-      ),
     );
   }
 }

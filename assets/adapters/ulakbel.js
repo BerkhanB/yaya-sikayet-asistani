@@ -1,6 +1,9 @@
 (function (globalScope) {
   "use strict";
 
+  // S-31 cross-runtime note: Turkish ASCII folding & suffix stripping mirrors
+  // Dart `GeoUtils` (`lib/core/geo/geo_utils.dart`) and `assets/adapters/bridge360.js`.
+  // Verified in parallel by `test/core/geo_utils_test.dart` and `test/adapters/js_adapters_test.mjs`.
   function normAscii(str) {
     return String(str || "")
       .replace(/[ıİ]/g, "I")

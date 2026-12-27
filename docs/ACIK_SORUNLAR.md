@@ -20,9 +20,7 @@ Açık P1 maddesi yok (S-09 – S-24, S-33 kapatıldı).
 
 ## P2 — Yayın hazırlığı ve bakım
 
-- **S-25 · Android yayını 📖** Release derlemesi debug anahtarıyla imzalı, simge Flutter varsayılanı, `pubspec.yaml` açıklaması şablon metni, uygulama içinde gizlilik metni yok.
-- **S-30 · Yerelleştirme ve atıf 📖** `flutter_localizations` yok; Nominatim kullanıldığında OpenStreetMap atfı gösterilmiyor.
-- **S-31 · Bakım 📖** `composer_screen.dart` 2.070 satır, bölünmeli. `matchOfficialStreet`, `allowedPortalIds` ve `buildLaunchUri` yalnızca testlerde kullanılıyor. Sokak eşleştirme Dart ve iki JS dosyasında ayrı ayrı duruyor.
+Açık P2 maddesi yok (S-25 – S-32 kapatıldı).
 
 ## Kullanıcının karar vereceği konular (ajan kendiliğinden yapmaz)
 

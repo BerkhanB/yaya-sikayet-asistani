@@ -108,11 +108,6 @@ class ComplaintTemplate {
 
   bool get isParkingTemplate => groupIds.contains('hatali_park');
 
-  List<String> get allowedPortalIds => [
-        if (supports112) 'ihbar_112',
-        'besiktas_bel',
-      ];
-
   TemplateSubOption? resolveSubOption(String selectedId) {
     if (subOptions.isEmpty) return null;
     if (selectedId.trim().isNotEmpty) {

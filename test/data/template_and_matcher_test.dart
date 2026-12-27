@@ -6,6 +6,7 @@ import 'package:sikayet_uygulamasi/data/templates/keyword_template_matcher.dart'
 import 'package:sikayet_uygulamasi/data/templates/template_engine.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_template.dart';
+import 'package:sikayet_uygulamasi/portals/portal_registry.dart';
 
 void main() {
   late List<ComplaintTemplate> templates;
@@ -83,13 +84,32 @@ void main() {
           templates.firstWhere((t) => t.id == 'sidewalk_parking_vehicle');
       expect(parkTpl.groupIds, containsAll(['hatali_park', 'kaldirim_isgali']));
       expect(parkTpl.defaultPortals, ['ihbar_112']);
-      expect(parkTpl.allowedPortalIds, ['ihbar_112', 'besiktas_bel']);
+      // S-31: replaced legacy Beşiktaş-only allowedPortalIds with PortalRegistry
+      final registry = PortalRegistry();
+      final parkPortalIds = registry
+          .availablePortalsFor(
+            template: parkTpl,
+            city: 'İSTANBUL',
+            district: 'BEŞİKTAŞ',
+          )
+          .map((p) => p.id)
+          .toList();
+      expect(parkPortalIds, containsAll(['ihbar_112', 'besiktas_bel']));
 
       // Non-112 templates (e.g. crosswalk request) must NOT offer ihbar_112.
       final crosswalkTpl =
           templates.firstWhere((t) => t.id == 'crosswalk_request');
       expect(crosswalkTpl.supports112, isFalse);
-      expect(crosswalkTpl.allowedPortalIds, ['besiktas_bel']);
+      final crosswalkPortalIds = registry
+          .availablePortalsFor(
+            template: crosswalkTpl,
+            city: 'İSTANBUL',
+            district: 'BEŞİKTAŞ',
+          )
+          .map((p) => p.id)
+          .toList();
+      expect(crosswalkPortalIds, isNot(contains('ihbar_112')));
+      expect(crosswalkPortalIds, contains('besiktas_bel'));
     });
 
     test('renders cleanly with empty optional fields (no leftover braces)', () {

@@ -19,6 +19,12 @@ class SikayetUygulamasiApp extends StatelessWidget {
     return MaterialApp(
       title: 'Yaya Şikayet Asistanı',
       debugShowCheckedModeBanner: false,
+      locale: const Locale('tr', 'TR'),
+      supportedLocales: const [
+        Locale('tr', 'TR'),
+        Locale('en', 'US'),
+      ],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF0F6D5E),

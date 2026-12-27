@@ -126,6 +126,9 @@ class GeoUtils {
   }
 
   /// Extracts canonical `(coreTokens, streetType)` for resilient Turkish street matching.
+  /// S-31 cross-runtime note: mirrors `parseStreetCanonical` in `assets/adapters/bridge360.js`
+  /// and the Turkish normalization helpers in `assets/adapters/ulakbel.js` (verified in parallel
+  /// by `test/core/geo_utils_test.dart` and `test/adapters/js_adapters_test.mjs`).
   static ({String core, String? type}) parseStreetCanonical(String raw) {
     final fold = TurkishValidators.foldToAsciiUpper(raw)
         .replaceAll(RegExp(r'[^A-Z0-9\s]'), ' ');

@@ -296,23 +296,28 @@ void main() {
     final registry = PortalRegistry();
     final ibb = registry.byId('ibb_whatsapp') as WhatsAppPortalAdapter;
 
-    final withText = ibb.buildLaunchUri(
-      profile: sampleProfile,
-      draft: sampleDraft,
-      template: sampleTemplate,
-      includePrefilledText: true,
-    );
+    // S-31: unified WhatsApp URI creation through prepareLaunch
+    final withText = ibb
+        .prepareLaunch(
+          profile: sampleProfile,
+          draft: sampleDraft,
+          template: sampleTemplate,
+          includePrefilledText: true,
+        )
+        .uri;
     expect(withText.scheme, 'https');
     expect(withText.host, 'wa.me');
     expect(withText.path, '/905521530034');
     expect(withText.queryParameters['text'], 'Test şikayet açıklaması');
 
-    final empty = ibb.buildLaunchUri(
-      profile: sampleProfile,
-      draft: sampleDraft,
-      template: sampleTemplate,
-      includePrefilledText: false,
-    );
+    final empty = ibb
+        .prepareLaunch(
+          profile: sampleProfile,
+          draft: sampleDraft,
+          template: sampleTemplate,
+          includePrefilledText: false,
+        )
+        .uri;
     expect(empty.toString(), 'https://wa.me/905521530034');
 
     // Long description (>1500 chars) must NOT be silently truncated in wa.me ?text=

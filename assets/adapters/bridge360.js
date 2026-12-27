@@ -1,6 +1,10 @@
 (function (globalScope) {
   "use strict";
 
+  // S-31 cross-runtime note: mirrors Dart `GeoUtils.parseStreetCanonical`
+  // (`lib/core/geo/geo_utils.dart`) and `assets/adapters/ulakbel.js` normalization
+  // rules. Keep both runtimes aligned; verified by `test/core/geo_utils_test.dart`
+  // and `test/adapters/js_adapters_test.mjs`.
   const STREET_TYPE_ALIASES = {
     CD: "CADDESI",
     CAD: "CADDESI",
