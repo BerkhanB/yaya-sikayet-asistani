@@ -281,7 +281,22 @@ void main() {
     expect(find.textContaining('34 ABC 123'), findsWidgets);
   });
 
-  testWidgets('photo without a large plate asks for the topic and never adds a plate',
+  testWidgets('photo without a readable plate asks for the topic and never adds a plate',
+      (tester) async {
+    final app = await _start(
+      tester,
+      boxes: const [],
+      takenAt: _justNow,
+    );
+    await app.sharePhoto(tester);
+
+    expect(find.text('Fotoğrafta ne var?'), findsOneWidget);
+    await tester.tap(find.text('Su Birikintisi / Zemin'));
+    await tester.pumpAndSettle();
+    expect(find.text('Plaka girilmedi'), findsNothing);
+  });
+
+  testWidgets('photo with a distant readable plate suggests parking directly',
       (tester) async {
     final app = await _start(
       tester,
@@ -290,11 +305,9 @@ void main() {
     );
     await app.sharePhoto(tester);
 
-    expect(find.text('Fotoğrafta ne var?'), findsOneWidget);
-    await tester.tap(find.text('Su Birikintisi / Zemin'));
-    await tester.pumpAndSettle();
-    expect(find.text('34 FAR 01'), findsNothing);
-    expect(find.text('Plaka girilmedi'), findsNothing);
+    expect(find.text('34 FAR 01'), findsWidgets);
+    expect(find.text('Bu araç hatalı park mı?'), findsOneWidget);
+    expect(find.text('Evet, kaldırımda'), findsOneWidget);
   });
 
   testWidgets('parking topic chosen without a plate says that the plate is missing',

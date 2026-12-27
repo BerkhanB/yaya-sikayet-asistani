@@ -20,14 +20,14 @@ DetectedPlateBox _box(
     );
 
 void main() {
-  group('Prominent plate rule (plate width / shorter photo side >= 10%)', () {
-    test('exactly 10% of the shorter side is prominent, just below is not', () {
+  group('Prominent plate rule (any readable plate in a valid photo)', () {
+    test('any positive-width plate in a valid photo size is prominent', () {
       expect(PhotoTriage.isProminentPlate(_box('34 ABC 123', width: 300)), isTrue);
-      expect(PhotoTriage.isProminentPlate(_box('34 ABC 123', width: 299)), isFalse);
+      expect(PhotoTriage.isProminentPlate(_box('34 ABC 123', width: 120)), isTrue);
+      expect(PhotoTriage.isProminentPlate(_box('34 ABC 123', width: 0)), isFalse);
     });
 
     test('landscape photo uses the shorter side, not the width', () {
-      // 10% of 3000 (height) = 300, although the photo is 4000 px wide.
       final box = _box('34 ABC 123',
           width: 300, imageWidth: 4000, imageHeight: 3000);
       expect(PhotoTriage.isProminentPlate(box), isTrue);
@@ -39,13 +39,13 @@ void main() {
       expect(PhotoTriage.isProminentPlate(box), isFalse);
     });
 
-    test('returns only prominent plates, relatively largest first', () {
+    test('returns all valid plates, relatively largest first', () {
       final far = _box('34 FAR 01', width: 120);
       final near = _box('34 NER 02', width: 700);
       final mid = _box('34 MID 03', width: 400);
       expect(
         PhotoTriage.prominentPlates([far, mid, near]).map((b) => b.plate),
-        ['34 NER 02', '34 MID 03'],
+        ['34 NER 02', '34 MID 03', '34 FAR 01'],
       );
     });
   });

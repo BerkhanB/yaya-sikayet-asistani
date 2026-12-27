@@ -343,12 +343,30 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
   }
 
   void _chooseTemplate(ComplaintTemplate template) {
+    final previousStage = _stage;
     _change(() {
       if (_stage != _Stage.check) _stageBeforeCheck = _stage;
       _template = template;
       _subOptionId =
           template.subOptions.isNotEmpty ? template.subOptions.first.id : '';
       _portalIds = null;
+      if (template.requiresPlate && _plates.isEmpty && _boxes.isNotEmpty) {
+        final sorted = _boxes.keys.toList()
+          ..sort((a, b) => PhotoTriage.plateWidthRatio(b)
+              .compareTo(PhotoTriage.plateWidthRatio(a)));
+        final best = sorted.first;
+        _plates = [
+          PlateCandidate(
+            plate: best.plate,
+            sourcePhotoPath: _boxes[best]?.path,
+            isVerified: false,
+          ),
+        ];
+      } else if (!template.requiresPlate &&
+          (previousStage == _Stage.parkingQuestion ||
+              previousStage == _Stage.topics)) {
+        _plates = [];
+      }
       _stage = _Stage.check;
     });
   }
@@ -533,9 +551,34 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     }
     final boxes = await _controller.detectPlateBoxesFromPath(added.path);
     if (!mounted || !_photos.contains(added)) return;
-    for (final box in boxes) {
-      _boxes[box] = added;
-    }
+    await _change(() {
+      for (final box in boxes) {
+        _boxes[box] = added;
+      }
+      _prominent = PhotoTriage.prominentPlates(_boxes.keys);
+      if (_template?.requiresPlate == true && boxes.isNotEmpty) {
+        final sorted = [...boxes]
+          ..sort((a, b) => PhotoTriage.plateWidthRatio(b)
+              .compareTo(PhotoTriage.plateWidthRatio(a)));
+        final existing = _plates.map((p) => p.canonical).toSet();
+        final additions = <PlateCandidate>[];
+        for (final box in sorted) {
+          final key = TurkishValidators.canonicalPlate(box.plate);
+          if (existing.add(key)) {
+            additions.add(
+              PlateCandidate(
+                plate: box.plate,
+                sourcePhotoPath: added.path,
+                isVerified: false,
+              ),
+            );
+          }
+        }
+        if (additions.isNotEmpty) {
+          _plates = [..._plates, ...additions];
+        }
+      }
+    });
   }
 
   Future<void> _removePhoto(QuickPhoto photo) async {
