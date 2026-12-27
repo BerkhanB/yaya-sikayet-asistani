@@ -1977,3 +1977,141 @@ test("cimer_guided accepts masked phone value on Vatandas.CepTelefonu", async ()
   assert.equal(phoneEl.value, "(532) 123 45 67");
   assert.equal(parsed.fields.find((f) => f.key === "phone").status, "filled");
 });
+
+test("bridge360 clears reCAPTCHA guide and highlights Gönder button after user solves reCAPTCHA", async () => {
+  const insertedPills = [];
+  let submitScrolled = 0;
+  let submitClicked = false;
+  const makePillNode = () => {
+    const node = {
+      className: "",
+      textContent: "",
+      style: {},
+      classList: { contains: (c) => node.className.split(/\s+/).includes(c) },
+      removed: false,
+      remove() {
+        node.removed = true;
+        if (node.__owner && node.__owner.previousElementSibling === node) {
+          node.__owner.previousElementSibling = null;
+        }
+      },
+    };
+    return node;
+  };
+  const makeEl = (extra = {}) => {
+    const el = {
+      style: {},
+      attrs: {},
+      previousElementSibling: null,
+      parentNode: {
+        insertBefore(pill, ref) {
+          pill.__owner = ref;
+          ref.previousElementSibling = pill;
+          insertedPills.push({ pill, ref });
+        },
+      },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      scrollIntoView() {},
+      ...extra,
+    };
+    return el;
+  };
+
+  const captchaBox = makeEl({ offsetParent: {} });
+  const recaptchaTextarea = { value: "" };
+  const submitBtn = makeEl({
+    id: "split-button",
+    textContent: "Gönder",
+    offsetParent: {},
+    click() { submitClicked = true; },
+    scrollIntoView() { submitScrolled++; },
+  });
+
+  globalThis.document = {
+    getElementById(id) { return id === "split-button" ? submitBtn : null; },
+    querySelector(sel) {
+      if (sel.includes("vc-recaptcha")) return captchaBox;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes("g-recaptcha-response")) return [recaptchaTextarea];
+      return [];
+    },
+    createElement() { return makePillNode(); },
+  };
+
+  besiktas.highlightCaptchaBox(false);
+  assert.equal(captchaBox.attrs["data-sikayet-highlighted"], "success");
+  assert.equal(submitBtn.attrs["data-sikayet-highlighted"], undefined);
+  assert.ok(insertedPills.some((p) => p.ref === captchaBox));
+
+  // User solves reCAPTCHA manually (read-only token appears in textarea).
+  recaptchaTextarea.value = "03AFcWeA-user-token";
+  await new Promise((r) => setTimeout(r, 500));
+
+  try {
+    assert.equal(captchaBox.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(captchaBox.previousElementSibling, null);
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "success");
+    assert.ok(submitScrolled >= 1);
+    assert.equal(submitClicked, false);
+  } finally {
+    besiktas.stopCaptchaWatcher();
+  }
+});
+
+test("bridge360 immediately highlights Gönder if reCAPTCHA is already solved", () => {
+  let submitScrolled = 0;
+  let submitClicked = false;
+  const makeEl = (extra = {}) => ({
+    style: {},
+    attrs: {},
+    previousElementSibling: null,
+    parentNode: { insertBefore(pill, ref) { ref.previousElementSibling = pill; } },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    scrollIntoView() {},
+    ...extra,
+  });
+  const captchaBox = makeEl({ offsetParent: {} });
+  const recaptchaTextarea = { value: "already-solved-token" };
+  const submitBtn = makeEl({
+    id: "split-button",
+    textContent: "Gönder",
+    offsetParent: {},
+    click() { submitClicked = true; },
+    scrollIntoView() { submitScrolled++; },
+  });
+
+  globalThis.document = {
+    getElementById(id) { return id === "split-button" ? submitBtn : null; },
+    querySelector(sel) {
+      if (sel.includes("vc-recaptcha")) return captchaBox;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes("g-recaptcha-response")) return [recaptchaTextarea];
+      return [];
+    },
+    createElement() {
+      return {
+        className: "",
+        textContent: "",
+        style: {},
+        classList: { contains: () => false },
+        remove() {},
+      };
+    },
+  };
+
+  try {
+    besiktas.highlightCaptchaBox(false);
+    assert.equal(captchaBox.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "success");
+    assert.ok(submitScrolled >= 1);
+    assert.equal(submitClicked, false);
+  } finally {
+    besiktas.stopCaptchaWatcher();
+  }
+});

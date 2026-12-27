@@ -113,15 +113,29 @@
     return new Promise((r) => setTimeout(r, ms));
   }
 
+  let captchaWatcherId = null;
+
+  function stopCaptchaWatcher() {
+    if (captchaWatcherId !== null) {
+      clearInterval(captchaWatcherId);
+      captchaWatcherId = null;
+    }
+  }
+
   function clearGuides() {
+    stopCaptchaWatcher();
     if (typeof document === "undefined") return;
     document.querySelectorAll(".sikayet-guide-pill").forEach((el) => el.remove());
     document.querySelectorAll("[data-sikayet-highlighted]").forEach((el) => {
-      el.style.outline = "";
-      el.style.outlineOffset = "";
-      el.style.boxShadow = "";
-      el.style.borderRadius = "";
-      el.removeAttribute("data-sikayet-highlighted");
+      if (el.style) {
+        el.style.outline = "";
+        el.style.outlineOffset = "";
+        el.style.boxShadow = "";
+        el.style.borderRadius = "";
+      }
+      if (typeof el.removeAttribute === "function") {
+        el.removeAttribute("data-sikayet-highlighted");
+      }
     });
   }
 
@@ -133,11 +147,15 @@
     ) {
       el.previousElementSibling.remove();
     }
-    el.style.outline = "";
-    el.style.outlineOffset = "";
-    el.style.boxShadow = "";
-    el.style.borderRadius = "";
-    el.removeAttribute("data-sikayet-highlighted");
+    if (el.style) {
+      el.style.outline = "";
+      el.style.outlineOffset = "";
+      el.style.boxShadow = "";
+      el.style.borderRadius = "";
+    }
+    if (typeof el.removeAttribute === "function") {
+      el.removeAttribute("data-sikayet-highlighted");
+    }
   }
 
   function highlightField(el, message, kind) {
@@ -166,7 +184,7 @@
     pill.className = "sikayet-guide-pill";
     pill.textContent = message;
     pill.style.cssText =
-      "display:block;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
+      "display:block;clear:both;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
       "background:" + palette.bg + ";color:#fff;font-size:13px;font-weight:600;" +
       "line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,0.20);z-index:9999;";
 
@@ -188,20 +206,105 @@
     return btn;
   }
 
+  function scrollToElement(el) {
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (typeof window !== "undefined" && typeof setTimeout === "function") {
+      setTimeout(() => {
+        if (typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 350);
+    }
+  }
+
+  function isCaptchaSolved() {
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const responses = document.querySelectorAll(
+        'textarea[name="h-captcha-response"], input[name="h-captcha-response"]'
+      );
+      for (const el of Array.from(responses)) {
+        if (String(el && el.value ? el.value : "").trim().length > 0) {
+          return true;
+        }
+      }
+      const iframes = document.querySelectorAll("iframe[data-hcaptcha-response]");
+      for (const iframe of Array.from(iframes)) {
+        const attr = String(iframe.getAttribute?.("data-hcaptcha-response") || "").trim();
+        if (attr.length > 0) return true;
+      }
+    }
+    if (globalScope.hcaptcha && typeof globalScope.hcaptcha.getResponse === "function") {
+      try {
+        if (String(globalScope.hcaptcha.getResponse() || "").trim().length > 0) {
+          return true;
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  function findSubmitButton() {
+    if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") {
+      return null;
+    }
+    const candidates = Array.from(
+      document.querySelectorAll('button[type="submit"], button.ant-btn-primary')
+    );
+    for (const el of candidates) {
+      const txt = normAscii(el.textContent || el.value || "");
+      if (!txt || /(GERI|IPTAL|DEVAM)/.test(txt)) continue;
+      if (txt.includes("IHBARI GONDER") || /\bGONDER\b/.test(txt)) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function transitionCaptchaToSubmit(captchaBox) {
+    if (!isCaptchaSolved()) return false;
+    stopCaptchaWatcher();
+    clearElementGuide(captchaBox);
+    const submitBtn = findSubmitButton();
+    if (submitBtn) {
+      highlightField(
+        submitBtn,
+        '✅ Doğrulama tamamlandı — "İhbarı Gönder" butonuna basın',
+        "success"
+      );
+      scrollToElement(submitBtn);
+    }
+    return true;
+  }
+
   function highlightCaptchaBox() {
+    stopCaptchaWatcher();
     if (typeof document === "undefined") return null;
     const box =
       document.getElementById("h-captcha") ||
       document.querySelector('iframe[src*="hcaptcha"]')?.parentElement ||
       document.querySelector(".h-captcha");
     if (!box) return null;
+    if (transitionCaptchaToSubmit(box)) {
+      return findSubmitButton() || box;
+    }
     highlightField(
       box,
       '🤖 hCaptcha doğrulamasını tamamlayıp "İhbarı Gönder"e basın',
       "success"
     );
-    if (typeof box.scrollIntoView === "function") {
-      setTimeout(() => box.scrollIntoView({ behavior: "smooth", block: "center" }), 250);
+    scrollToElement(box);
+    if (typeof setInterval === "function") {
+      let ticks = 0;
+      captchaWatcherId = setInterval(() => {
+        ticks++;
+        if (transitionCaptchaToSubmit(box) || ticks >= 750) {
+          stopCaptchaWatcher();
+        }
+      }, 400);
+      if (captchaWatcherId && typeof captchaWatcherId.unref === "function") {
+        captchaWatcherId.unref();
+      }
     }
     return box;
   }
@@ -1019,7 +1122,9 @@
       enhanceOtpInputs,
       runAutofill,
       getWatcherState,
+      stopCaptchaWatcher,
       stopStepWatcher: () => {
+        stopCaptchaWatcher();
         const state = globalScope.__sikayet112State;
         if (state && state.intervalId) {
           clearInterval(state.intervalId);

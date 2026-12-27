@@ -139,7 +139,17 @@
   }
 
   // --- Visual Guided Highlights & Tooltips ---
+  let captchaWatcherId = null;
+
+  function stopCaptchaWatcher() {
+    if (captchaWatcherId !== null) {
+      clearInterval(captchaWatcherId);
+      captchaWatcherId = null;
+    }
+  }
+
   function clearGuides() {
+    stopCaptchaWatcher();
     if (typeof document === "undefined") return;
     document.querySelectorAll(".sikayet-guide-pill").forEach((el) => el.remove());
     document.querySelectorAll("[data-sikayet-highlighted]").forEach((el) => {
@@ -203,7 +213,7 @@
     pill.className = "sikayet-guide-pill";
     pill.textContent = message;
     pill.style.cssText =
-      "display:block;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
+      "display:block;clear:both;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
       "background:" + palette.bg + ";color:#fff;font-size:13px;font-weight:600;" +
       "line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,0.20);z-index:9999;";
 
@@ -231,7 +241,79 @@
     }
   }
 
+  function isCaptchaSolved(box) {
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const responses = document.querySelectorAll(
+        'textarea[name="g-recaptcha-response"], #g-recaptcha-response'
+      );
+      for (const el of Array.from(responses)) {
+        if (String(el && el.value ? el.value : "").trim().length > 0) {
+          return true;
+        }
+      }
+    }
+    if (globalScope.grecaptcha && typeof globalScope.grecaptcha.getResponse === "function") {
+      try {
+        const res = String(globalScope.grecaptcha.getResponse() || "").trim();
+        if (res.length > 0) return true;
+      } catch (_) {}
+    }
+    if (globalScope.angular && typeof globalScope.angular.element === "function" && box) {
+      try {
+        const sc = globalScope.angular.element(box).scope?.();
+        const modelVal = String(
+          (sc && sc.form && sc.form.captchaValidationResponse) || (sc && sc.ngModel) || ""
+        ).trim();
+        if (modelVal.length > 0) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  function findSubmitButton() {
+    if (typeof document === "undefined") return null;
+    const byId = document.getElementById && document.getElementById("split-button");
+    if (byId && byId.offsetParent !== null) {
+      return byId;
+    }
+    if (typeof document.querySelectorAll !== "function") return byId || null;
+    const candidates = Array.from(
+      document.querySelectorAll('button, input[type="submit"], input[type="button"]')
+    );
+    const ngSend = candidates.find(
+      (el) =>
+        el.offsetParent !== null &&
+        String(el.getAttribute?.("ng-click") || "").includes("send(")
+    );
+    if (ngSend) return ngSend;
+    for (const el of candidates) {
+      if (el.offsetParent === null) continue;
+      const txt = normAscii(el.textContent || el.value || "");
+      if (!txt || /(GERI|IPTAL|ILERI|SMS|KOD|SORGULA)/.test(txt)) continue;
+      if (/\b(GONDER|BASVURU YAP|KAYDET|TAMAMLA)\b/.test(txt)) {
+        return el;
+      }
+    }
+    return byId || null;
+  }
+
+  function transitionCaptchaToSubmit(captchaBox, requiresSmsOtp) {
+    if (!isCaptchaSolved(captchaBox)) return false;
+    stopCaptchaWatcher();
+    clearElementGuide(captchaBox);
+    const submitBtn = findSubmitButton();
+    if (submitBtn) {
+      const submitMsg = requiresSmsOtp
+        ? '✅ "Ben robot değilim" tamamlandı — SMS kodunu girip "Gönder" butonuna basın'
+        : '✅ Doğrulama tamamlandı — "Gönder" butonuna basıp başvuruyu gönderin';
+      highlightField(submitBtn, submitMsg, "success");
+      scrollToElement(submitBtn);
+    }
+    return true;
+  }
+
   function highlightCaptchaBox(requiresSmsOtp) {
+    stopCaptchaWatcher();
     if (typeof document === "undefined") return null;
     const iframe = document.querySelector('iframe[src*="recaptcha"]');
     const box =
@@ -240,20 +322,30 @@
       iframe?.parentElement ||
       iframe;
     if (!box) return null;
+    if (transitionCaptchaToSubmit(box, requiresSmsOtp)) {
+      return findSubmitButton() || box;
+    }
     const msg = requiresSmsOtp
       ? '🤖 SMS kodunu ve "Ben robot değilim" doğrulamasını tamamlayıp Gönder\'e basın'
       : '🤖 "Ben robot değilim" doğrulamasını işaretleyip Gönder\'e basın';
     highlightField(box, msg, "success");
-    if (typeof box.scrollIntoView === "function") {
-      setTimeout(
-        () => box.scrollIntoView({ behavior: "smooth", block: "center" }),
-        250
-      );
+    scrollToElement(box);
+    if (typeof setInterval === "function") {
+      let ticks = 0;
+      captchaWatcherId = setInterval(() => {
+        ticks++;
+        if (transitionCaptchaToSubmit(box, requiresSmsOtp) || ticks >= 750) {
+          stopCaptchaWatcher();
+        }
+      }, 400);
+      if (captchaWatcherId && typeof captchaWatcherId.unref === "function") {
+        captchaWatcherId.unref();
+      }
     }
     return box;
   }
 
-  function highlightPhotoUploadButton(photoCount, alreadyUploaded) {
+  function highlightPhotoUploadButton(photoCount, alreadyUploaded, requiresSmsOtp) {
     if (!photoCount || photoCount <= 0 || typeof document === "undefined") return null;
     const fileInput = document.getElementById("webTicketImage") || document.querySelector('input[type="file"][accept*="image"]');
     if (!fileInput) return null;
@@ -286,7 +378,7 @@
         if (fileInput.files && fileInput.files.length > 0) {
           fileInput.dataset.sikayetUploaded = "1";
           clearElementGuide(target);
-          highlightCaptchaBox();
+          highlightCaptchaBox(requiresSmsOtp === true);
           if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
             globalScope.SikayetBridge.postMessage(
               JSON.stringify({
@@ -464,6 +556,20 @@
     box.addEventListener("change", (ev) => {
       if (box.checked && typeof clearElementGuide === "function") {
         clearElementGuide(meta.container || box);
+        if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+          const allKvkk = Array.from(
+            document.querySelectorAll(
+              'input#isKvkk, input[ng-model="kvkk.isKvkk"], input[ng-model*="kvkk" i][type="checkbox"], input[ng-change="kvkkChanged()"]'
+            )
+          );
+          const allChecked = allKvkk.length > 0 && allKvkk.every((b) => b.checked === true);
+          const hasPhotoPill = Array.from(
+            document.querySelectorAll(".sikayet-guide-pill")
+          ).some((p) => String(p.textContent || "").includes("fotoğraf"));
+          if (allChecked && !hasPhotoPill) {
+            highlightCaptchaBox(payload.requiresSmsOtp === true);
+          }
+        }
       }
       if (!ev || ev.isTrusted !== true || box.__sikayetScriptClick === true) {
         return;
@@ -1069,7 +1175,11 @@
 
       const photoEl = photosDone
         ? null
-        : highlightPhotoUploadButton(payload.photoCount || 0, false);
+        : highlightPhotoUploadButton(
+            payload.photoCount || 0,
+            false,
+            payload.requiresSmsOtp === true
+          );
 
       record(
         "photo",
@@ -1232,6 +1342,10 @@
       isRememberableKvkkLabel,
       enhanceOtpInputs,
       setAngularInput,
+      isCaptchaSolved,
+      findSubmitButton,
+      highlightCaptchaBox,
+      stopCaptchaWatcher,
       runAutofill,
     };
   }
