@@ -275,7 +275,7 @@ class ProfileCaptureHelper {
     const __allowedHosts = $allowedHostsJson;
     const __proto = String((window.location && window.location.protocol) || '').toLowerCase();
     const __host = String((window.location && window.location.hostname) || '').toLowerCase();
-    if (__proto !== 'https:' || !__allowedHosts.includes(__host) || __host.includes('turkiye.gov.tr')) {
+    if (__proto !== 'https:' || !__allowedHosts.includes(__host) || __host.includes('turkiye.gov.tr') || window.top !== window || !window.__sikayetBridge) {
       return;
     }
 
@@ -358,8 +358,8 @@ class ProfileCaptureHelper {
     function emit() {
       try {
         const fields = readFields();
-        if (Object.keys(fields).length > 0 && typeof SikayetBridge !== 'undefined' && SikayetBridge.postMessage) {
-          SikayetBridge.postMessage(JSON.stringify({ type: 'profileCapture', fields: fields }));
+        if (Object.keys(fields).length > 0 && window.__sikayetBridge) {
+          window.__sikayetBridge.postMessage(JSON.stringify({ type: 'profileCapture', fields: fields }));
         }
       } catch (_) {}
     }

@@ -605,22 +605,29 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Koordinat (GPS): 40.99000, 29.02800'), findsOneWidget);
+      final districtFinder =
+          find.byKey(const ValueKey('composer_district_text_field'));
+      await tester.ensureVisible(districtFinder);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(districtFinder).controller?.text, isEmpty);
       expect(find.textContaining('LEVENT'), findsNothing);
       expect(find.textContaining('EV SOKAĞI'), findsNothing);
-      final streetField = tester.widget<TextField>(
-        find.widgetWithText(TextField, 'Cadde / Sokak'),
-      );
+      final streetFinder = find.widgetWithText(TextField, 'Cadde / Sokak');
+      await tester.ensureVisible(streetFinder);
+      await tester.pumpAndSettle();
+      final streetField = tester.widget<TextField>(streetFinder);
       expect(streetField.controller?.text, isEmpty);
 
       // Now type manual street and tap GPS again -> must preserve manual street!
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Cadde / Sokak'),
-        'MODA CADDESİ',
-      );
+      await tester.enterText(streetFinder, 'MODA CADDESİ');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(gpsBtn);
       await tester.pumpAndSettle();
       await tester.tap(gpsBtn);
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(streetFinder);
+      await tester.pumpAndSettle();
       expect(streetField.controller?.text, 'MODA CADDESİ');
     });
 

@@ -54,6 +54,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   final List<String> _completedPortalIds = [];
   int _portalIndex = 0;
   int _navigationEpoch = 0;
+  String _bridgeToken = PortalSecurityGuard.newBridgeToken();
   bool _isLoading = true;
   bool _isOnAuthOrigin = false;
   bool _sawLoginOriginForCurrent = false;
@@ -127,7 +128,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         final action = (decoded['action'] ?? '').toString();
         final labelPreview = (decoded['labelPreview'] ?? '').toString();
         if (portalId != expectedPortal.id ||
-            formType.isEmpty ||
+            formType != _formTypeFor(expectedPortal) ||
             checkboxKey.isEmpty ||
             textHash.isEmpty) {
           return;
@@ -181,9 +182,12 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         onMessageReceived: (JavaScriptMessage msg) async {
           final expectedPortal = _currentPortal;
           final expectedEpoch = _navigationEpoch;
+          final token = _bridgeToken;
+          final message = PortalSecurityGuard.unwrapBridgeMessage(msg.message, token);
+          if (message == null) return;
           final currentUrl = await _webController?.currentUrl();
           if (!mounted ||
-              expectedEpoch != _navigationEpoch ||
+              expectedEpoch != _navigationEpoch || token != _bridgeToken ||
               _currentPortal.id != expectedPortal.id) {
             return;
           }
@@ -199,7 +203,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
             }
             return;
           }
-          await _handleBridgeMessage(msg.message, expectedPortal);
+          await _handleBridgeMessage(message, expectedPortal);
         },
       )
       ..setNavigationDelegate(
@@ -214,6 +218,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
             if (!allowed) {
               if (request.isMainFrame && mounted) {
                 _navigationEpoch++;
+            _bridgeToken = PortalSecurityGuard.newBridgeToken();
                 setState(() {
                   _securityError =
                       'Güvenlik engeli: İzin verilmeyen adrese yönlendirme durduruldu (${request.url}).';
@@ -226,6 +231,8 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
           onPageStarted: (url) {
             if (!mounted) return;
             _navigationEpoch++;
+            _bridgeToken = PortalSecurityGuard.newBridgeToken();
+            _photosAttachedForCurrentPortal = false;
             final uri = Uri.tryParse(url);
             final allowed =
                 PortalSecurityGuard.isAllowedOrigin(uri, _currentPortal);
@@ -301,18 +308,6 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
               await _webController
                   ?.loadRequest(Uri.parse(_currentPortal.entryUrl));
               return;
-            }
-            if (allowed &&
-                _loadError == null &&
-                _currentPortal.supportsAssistedJsFill &&
-                _webController != null) {
-              try {
-                await _webController!.runJavaScript(
-                  ProfileCaptureHelper.buildPassiveCaptureScript(
-                    _currentPortal,
-                  ),
-                );
-              } catch (_) {}
             }
             final shouldAutoFill = _currentPortal.id == 'cimer' ||
                 !_hasAutoFilledForCurrent;
@@ -393,13 +388,15 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         if (expectedPortal.id == 'ihbar_112' && candidatePaths.isNotEmpty) {
           final filtered = candidatePaths.where((p) {
             final lower = p.toLowerCase();
-            return !lower.endsWith('.heic') && !lower.endsWith('.heif');
+            try {
+              return (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png')) && File(p).lengthSync() <= 15 * 1024 * 1024;
+            } catch (_) { return false; }
           }).toList();
           if (filtered.length < candidatePaths.length && mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
                 content: Text(
-                  '112 İhbar HEIC/HEIF kabul etmez; JPG/PNG formatında dosya seçin.',
+                  '112 İhbar için JPG/JPEG/PNG ve en fazla 15 MB dosya seçin.',
                 ),
               ),
             );
@@ -585,8 +582,10 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
 
       // Single atomic JS invocation that re-verifies window.location protocol
       // & hostname inside the WebView tick before touching the DOM or payload.
+      if (!mounted || navEpoch != _navigationEpoch || _currentPortal.id != portal.id) return;
       final guardedInvocation = PortalSecurityGuard.buildGuardedAutofillScript(
-        adapterScript: script,
+        bridgeToken: _bridgeToken,
+        adapterScript: '${ProfileCaptureHelper.buildPassiveCaptureScript(portal)}\n$script',
         payload: payload,
         portal: portal,
       );
@@ -875,6 +874,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     }
     if (_portalIndex + 1 < widget.portals.length) {
       _navigationEpoch++;
+            _bridgeToken = PortalSecurityGuard.newBridgeToken();
       setState(() {
         _portalIndex++;
         _hasAutoFilledForCurrent = false;

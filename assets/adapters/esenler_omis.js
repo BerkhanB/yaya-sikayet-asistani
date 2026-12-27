@@ -31,6 +31,11 @@
     YOKUSU: "YOKUSU",
   };
 
+  function messageBridge() {
+    return globalScope.__sikayetBridge ||
+      (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
+  }
+
   function normAscii(str) {
     return String(str || "")
       .replace(/[ıİ]/g, "I")
@@ -420,8 +425,8 @@
           if (fileInput.dataset) fileInput.dataset.sikayetUploaded = "1";
           clearElementGuide(target);
           highlightCaptchaBox();
-          if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-            globalScope.SikayetBridge.postMessage(
+          if (messageBridge() && messageBridge().postMessage) {
+            messageBridge().postMessage(
               JSON.stringify({
                 ok: true,
                 fields: [

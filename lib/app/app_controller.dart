@@ -90,7 +90,7 @@ class AppController extends ChangeNotifier {
   /// True while [wipeAllLocalData] is running; blocks new autosaves until complete.
   bool get isWipingLocalData => _isWipingLocalData;
 
-  Future<void> _enqueueDraftOp(Future<void> Function() op) async {
+  Future<T> _enqueueDraftOp<T>(Future<T> Function() op) async {
     if (_draftQueueBusy) {
       final waiter = Completer<void>();
       _draftQueueWaiters.add(waiter);
@@ -98,7 +98,7 @@ class AppController extends ChangeNotifier {
     }
     _draftQueueBusy = true;
     try {
-      await op();
+      return await op();
     } finally {
       if (_draftQueueWaiters.isNotEmpty) {
         _draftQueueWaiters.removeAt(0).complete();
@@ -262,22 +262,30 @@ class AppController extends ChangeNotifier {
     return result;
   }
 
-  Future<void> recordConsentApproval(ConsentApprovalRecord record) async {
+  Future<T> _mutateLocalData<T>(Future<T> Function() action) {
+    if (_isWipingLocalData) return Future<T>.error(StateError('Local data wipe in progress'));
+    return _enqueueDraftOp(() async {
+      if (_isWipingLocalData) throw StateError('Local data wipe in progress');
+      return await action();
+    });
+  }
+
+  Future<void> recordConsentApproval(ConsentApprovalRecord record) => _mutateLocalData(() async {
     consentApprovals = await consentRepo.recordApproval(record);
     notifyListeners();
-  }
+  });
 
-  Future<void> revokeConsentApproval(String compositeKey) async {
+  Future<void> revokeConsentApproval(String compositeKey) => _mutateLocalData(() async {
     consentApprovals = await consentRepo.revokeApproval(compositeKey);
     notifyListeners();
-  }
+  });
 
-  Future<void> saveProfile(UserProfile updated) async {
+  Future<void> saveProfile(UserProfile updated) => _mutateLocalData(() async {
     await profileRepo.save(updated);
     profile = updated;
     _profileUpdateEpoch++;
     notifyListeners();
-  }
+  });
 
   Future<void> autosaveDraft(
     ComplaintDraft draft, {
@@ -335,7 +343,13 @@ class AppController extends ChangeNotifier {
   /// Wipes all encrypted local profile data, incident history, keys, drafts,
   /// saved/temporary photos, and WebView cookies/storage.
   /// Each step runs independently so one failure does not block the rest.
-  Future<WipeLocalDataResult> wipeAllLocalData() async {
+  Future<WipeLocalDataResult>? _wipeInFlight;
+
+  Future<WipeLocalDataResult> wipeAllLocalData() {
+    return _wipeInFlight ??= _performWipe().whenComplete(() { _wipeInFlight = null; });
+  }
+
+  Future<WipeLocalDataResult> _performWipe() async {
     _isWipingLocalData = true;
     _draftClearGeneration++;
     _draftSaveGeneration++;
@@ -618,7 +632,7 @@ class AppController extends ChangeNotifier {
     required String portalId,
     required String trackingNumber,
     ComplaintStatus status = ComplaintStatus.submitted,
-  }) async {
+  }) => _mutateLocalData(() async {
     final now = DateTime.now();
     final portalSubmittedText = draft.descriptionForPortal(portalId).trim();
     final submission = PortalSubmission(
@@ -677,29 +691,29 @@ class AppController extends ChangeNotifier {
     history = await historyRepo.loadAll();
     notifyListeners();
     return created;
-  }
+  });
 
-  Future<void> updateHistoryRecord(ComplaintRecord record) async {
+  Future<void> updateHistoryRecord(ComplaintRecord record) => _mutateLocalData(() async {
     await historyRepo.update(record);
     history = await historyRepo.loadAll();
     notifyListeners();
-  }
+  });
 
-  Future<void> deleteHistoryRecord(String id) async {
+  Future<void> deleteHistoryRecord(String id) => _mutateLocalData(() async {
     await historyRepo.delete(id);
     await photoStore.deleteIncidentPhotos(id);
     history = await historyRepo.loadAll();
     notifyListeners();
-  }
+  });
 
   Future<String> exportHistoryJson() => historyRepo.exportJson();
 
-  Future<int> importHistoryJson(String rawJson) async {
+  Future<int> importHistoryJson(String rawJson) => _mutateLocalData(() async {
     final count = await historyRepo.importJson(rawJson);
     history = await historyRepo.loadAll();
     notifyListeners();
     return count;
-  }
+  });
 
   @override
   void dispose() {

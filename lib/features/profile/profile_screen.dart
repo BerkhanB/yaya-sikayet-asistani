@@ -380,8 +380,7 @@ class ProfileScreenState extends State<ProfileScreen> {
                   onPressed: () async {
                     if (_obscureIdSerial &&
                         _requireBiometricForSensitive &&
-                        _idSerialCtrl.text.trim().isNotEmpty &&
-                        PlatformBiometricAuth().isSupported) {
+                        _idSerialCtrl.text.trim().isNotEmpty) {
                       final ok = await PlatformBiometricAuth().authenticate(
                         reason:
                             'Kimlik Seri No bilgisini görmek için kimliğinizi doğrulayın',
@@ -407,7 +406,13 @@ class ProfileScreenState extends State<ProfileScreen> {
                 'Açıkken Seri No görüntülemeden veya CİMER formuna doldurmadan önce parmak izi/yüz/PIN istenir.',
               ),
               value: _requireBiometricForSensitive,
-              onChanged: (v) {
+              onChanged: (v) async {
+                if (!v && _idSerialCtrl.text.trim().isNotEmpty) {
+                  final authorized = await PlatformBiometricAuth().authenticate(
+                    reason: 'Kimlik Seri No korumasini kapatmak icin kimliginizi dogrulayin',
+                  );
+                  if (!mounted || !authorized) return;
+                }
                 setState(() => _requireBiometricForSensitive = v);
                 _notifyDirty();
               },

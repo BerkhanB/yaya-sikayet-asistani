@@ -778,32 +778,20 @@ class _ComposerScreenState extends State<ComposerScreen>
       return false;
     }
 
-    final hasResolvedText =
-        addr.neighborhood.trim().isNotEmpty || addr.street.trim().isNotEmpty;
-    final clearProfileHomeAddress =
-        !hasResolvedText && _addressFromProfileDefault;
-    final nextCity =
-        hasResolvedText && addr.city.isNotEmpty ? addr.city : _draft.city;
-    final nextIsIstanbul =
-        TurkishValidators.foldToAsciiUpper(nextCity) == 'ISTANBUL';
-    final nextDistrict = hasResolvedText && addr.district.isNotEmpty
-        ? (nextIsIstanbul
-            ? (_resolveIstanbulDistrict(addr.district) ?? addr.district)
-            : addr.district)
-        : _draft.district;
+    final hasResolvedText = addr.neighborhood.trim().isNotEmpty || addr.street.trim().isNotEmpty;
+    // An offline coordinate has no administrative location. Never retain profile or previous GPS routing.
+    final nextCity = addr.city.trim();
+    final nextIsIstanbul = TurkishValidators.foldToAsciiUpper(nextCity) == 'ISTANBUL';
+    final nextDistrict = nextIsIstanbul
+        ? (_resolveIstanbulDistrict(addr.district) ?? addr.district.trim())
+        : addr.district.trim();
+    final clearProfileHomeAddress = !hasResolvedText && _addressFromProfileDefault;
     final tpl = _activeTemplate;
-    final nextPortals = (hasResolvedText &&
-            tpl != null &&
-            (TurkishValidators.foldToAsciiUpper(nextCity) !=
-                    TurkishValidators.foldToAsciiUpper(_draft.city) ||
-                TurkishValidators.foldToAsciiUpper(nextDistrict) !=
-                    TurkishValidators.foldToAsciiUpper(_draft.district)))
-        ? widget.controller.portalRegistry.resolveDefaultPortalIds(
-            template: tpl,
-            city: nextCity,
-            district: nextDistrict,
-          )
-        : _draft.selectedPortals;
+    final nextPortals = nextCity.isEmpty || nextDistrict.isEmpty
+        ? const <String>[]
+        : tpl == null ? _draft.selectedPortals : widget.controller.portalRegistry.resolveDefaultPortalIds(
+            template: tpl, city: nextCity, district: nextDistrict,
+          );
 
     setState(() {
       if (hasResolvedText || clearProfileHomeAddress) {
@@ -833,9 +821,9 @@ class _ComposerScreenState extends State<ComposerScreen>
             clearProfileHomeAddress ? '' : _draft.extraAddress,
         selectedPortals: nextPortals,
       );
+      _cityCtrl.text = _draft.city;
+      _districtCtrl.text = _draft.district;
       if (hasResolvedText || clearProfileHomeAddress) {
-        _cityCtrl.text = _draft.city;
-        _districtCtrl.text = _draft.district;
         _neighborhoodCtrl.text = _draft.neighborhood;
         _streetCtrl.text = _draft.street;
         _doorCtrl.text = _draft.doorNo;
@@ -1120,6 +1108,10 @@ class _ComposerScreenState extends State<ComposerScreen>
   Future<void> _openSubmission() async {
     final tpl = _activeTemplate;
     if (tpl == null) return;
+    if (_draft.city.trim().isEmpty || _draft.district.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Olay ilini ve ilcesini dogrulayin.')));
+      return;
+    }
 
     final portals = _draft.selectedPortals
         .map(widget.controller.portalRegistry.byId)
@@ -1649,7 +1641,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                 neighborhood: cityChanged ? '' : _draft.neighborhood,
                 street: cityChanged ? '' : _draft.street,
                 selectedPortals: nextPortals,
-                clearCoordinates: cityChanged,
+                clearCoordinates: cityChanged && _draft.city.isNotEmpty,
                 locationSource: LocationSource.manual,
               );
               if (!nextIsIstanbul) {
@@ -1686,7 +1678,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                 neighborhood: districtChanged ? '' : _draft.neighborhood,
                 street: districtChanged ? '' : _draft.street,
                 selectedPortals: nextPortals,
-                clearCoordinates: true,
+                clearCoordinates: districtChanged && _draft.district.isNotEmpty,
                 locationSource: LocationSource.manual,
               );
             });
@@ -1701,6 +1693,9 @@ class _ComposerScreenState extends State<ComposerScreen>
               _addressFromProfileDefault = false;
               _draft = _draft.copyWith(
                 district: val,
+                selectedPortals: tpl != null && val.trim().isNotEmpty && _draft.city.trim().isNotEmpty
+                    ? widget.controller.portalRegistry.resolveDefaultPortalIds(template: tpl, city: _draft.city, district: val)
+                    : const <String>[],
                 locationSource: LocationSource.manual,
               );
             });

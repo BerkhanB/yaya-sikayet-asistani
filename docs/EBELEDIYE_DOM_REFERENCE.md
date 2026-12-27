@@ -69,3 +69,7 @@
 - **Navigasyon & Gönderim:**
   - `a[data-wizard-action="prev"]` (`"Geri"`)
   - **`a[data-wizard-action="submit"]`** (`id="xxx"`, `"Kaydet"`, CAPTCHA yok — asla otomatik tıklanmaz!)
+
+## Eszamanli il listesi guvenligi
+
+Belediye seciminden sonra il seceneklerinin degistigi gorulmeden eski secenekler kullanilmaz. Guncel liste zamaninda gelmezse veya il tam eslesmezse belediye secimi sifirlanir ve kullaniciya manuel secim birakilir. Bu davranis canli AJAX ile cihazda tekrar denenmelidir.

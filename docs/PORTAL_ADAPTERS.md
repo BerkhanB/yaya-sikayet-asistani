@@ -150,3 +150,9 @@ Yeni portal eklemek için diğerlerinin K3 olması beklenmez; yeni portal kendi 
   2. Uygulama resmi portalı açar; kullanıcı e-Devlet girişini kendisi tamamlar.
   3. Form sayfasına gelindiğinde adaptör ya güvenli `guidedCopyPaste` çubuğu (başlık/metin/adres/ek dosya için 1-dokunuş kopyala butonları) sunar ya da sayfa izin veriyorsa yalnızca başvuru metni alanlarını doldurur.
   4. CAPTCHA/SMS ve son onay her zaman kullanıcıdadır.
+
+## Yayın sertleştirmesi (4b01ff2 sonrası)
+
+- JS ve dosya seçici yalnızca izinli HTTPS origin (host + port) için açılır. e-Belediye için tek JS origin `isteksikayet.belediye.gov.tr`; auth sayfaları JS dışıdır. Geçiş bazlı token (`_bridgeToken`) ve ana sayfa URL kontrolü iframe kaynaklı sahte mesaj riskini azaltır; native frame kimliği ayrı olarak sağlanmadığı için canlı cihaz testi gerekir.
+- Dosya seçicide taslak fotoğrafları alt menü çıkmadan ilk tıklamada tek tıkla doğrudan aktarılır; 2. tıklamada tekrar eklenmeden galeri açılır (`_draftPhotosSentForCurrentPortal`). 112 için JPG/JPEG/PNG ve 15 MB sınırı uygulanır.
+- KVKK, Açık Rıza ve Yasal Bilgilendirme onay hafızası tüm portallarda metin hash'i değişmediği sürece kullanılır; metin değiştiğinde yeniden kullanıcı onayı istenir. Doğruluk/sorumluluk beyanları, CAPTCHA, SMS ve son gönderim her zaman manuel kalır.

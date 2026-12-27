@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sikayet_uygulamasi/app/app_controller.dart';
@@ -54,5 +56,41 @@ void main() {
     await controller.wipeAllLocalData();
     expect(controller.consentApprovals, isEmpty);
     expect(await repo.loadAll(), isEmpty);
+  });
+  test('concurrent approvals are neither lost nor resurrected on revoke', () async {
+    SharedPreferences.setMockInitialValues({});
+    final repo = ConsentMemoryRepository(secureStore: InMemorySecureKvStore());
+    ConsentApprovalRecord record(String key) => ConsentApprovalRecord(
+      portalId: 'cimer', formType: 'cimer', checkboxKey: key,
+      textHash: 'full-$key', approvedAt: DateTime(2026, 12, 27),
+    );
+    final a = record('a');
+    final b = record('b');
+    await Future.wait([repo.recordApproval(a), repo.recordApproval(b)]);
+    expect((await repo.loadAll()).map((r) => r.checkboxKey), unorderedEquals(['a','b']));
+    await Future.wait([repo.recordApproval(a), repo.revokeApproval(a.compositeKey)]);
+    expect((await repo.loadAll()).map((r) => r.checkboxKey), ['b']);
+  });
+
+  test('profile and consent writes are rejected during a pending wipe', () async {
+    SharedPreferences.setMockInitialValues({});
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final controller = AppController(
+      secureStore: InMemorySecureKvStore(),
+      webViewDataCleaner: () async { started.complete(); await release.future; },
+    );
+    await controller.initialize();
+    final wipe = controller.wipeAllLocalData();
+    await started.future;
+    try {
+      await expectLater(controller.saveProfile(const UserProfile(firstName: 'Test')), throwsStateError);
+      await expectLater(controller.recordConsentApproval(ConsentApprovalRecord(
+        portalId: 'cimer', formType: 'cimer', checkboxKey: 'a', textHash: 'full',
+        approvedAt: DateTime(2026, 12, 27))), throwsStateError);
+    } finally { release.complete(); }
+    await wipe;
+    expect(controller.profile.firstName, isEmpty);
+    expect(controller.consentApprovals, isEmpty);
   });
 }

@@ -38,6 +38,11 @@
     YOKUSU: "YOKUSU",
   };
 
+  function messageBridge() {
+    return globalScope.__sikayetBridge ||
+      (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
+  }
+
   function normAscii(str) {
     return String(str || "")
       .replace(/[ıİ]/g, "I")
@@ -853,9 +858,9 @@
   }
 
   function postPhotoStatusToBridge(status, detail) {
-    if (!globalScope.SikayetBridge || !globalScope.SikayetBridge.postMessage) return;
+    if (!messageBridge() || !messageBridge().postMessage) return;
     const isOk = status === "filled";
-    globalScope.SikayetBridge.postMessage(
+    messageBridge().postMessage(
       JSON.stringify({
         ok: isOk,
         step: "step2",
@@ -1134,10 +1139,10 @@
             ev &&
             ev.isTrusted === true &&
             box.__sikayetScriptClick !== true &&
-            globalScope.SikayetBridge &&
-            globalScope.SikayetBridge.postMessage
+            messageBridge() &&
+            messageBridge().postMessage
           ) {
-            globalScope.SikayetBridge.postMessage(
+            messageBridge().postMessage(
               JSON.stringify({
                 type: "consentEvent",
                 action: box.checked ? "approve" : "revoke",
@@ -1370,8 +1375,8 @@
         state.filledSteps.add(current);
         await sleep(350);
         const res = await runAutofill(state.lastSavedPayload);
-        if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-          globalScope.SikayetBridge.postMessage(res);
+        if (messageBridge() && messageBridge().postMessage) {
+          messageBridge().postMessage(res);
         }
       }
     }, 500);

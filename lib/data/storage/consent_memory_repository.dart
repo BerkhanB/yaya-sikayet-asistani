@@ -116,9 +116,17 @@ class ConsentMemoryRepository {
     await prefs.setString(_encryptedKey, envelope);
   }
 
+  Future<void> _mutationTail = Future<void>.value();
+
+  Future<T> _mutate<T>(Future<T> Function() action) {
+    final next = _mutationTail.then((_) => action());
+    _mutationTail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return next;
+  }
+
   Future<List<ConsentApprovalRecord>> recordApproval(
     ConsentApprovalRecord record,
-  ) async {
+  ) => _mutate(() async {
     final all = List<ConsentApprovalRecord>.from(await loadAll());
     if (_hasUnreadableData) {
       throw StorageDecryptionException(
@@ -129,11 +137,11 @@ class ConsentMemoryRepository {
     all.insert(0, record);
     await _saveAll(all);
     return all;
-  }
+  });
 
   Future<List<ConsentApprovalRecord>> revokeApproval(
     String compositeKey,
-  ) async {
+  ) => _mutate(() async {
     final all = List<ConsentApprovalRecord>.from(await loadAll());
     if (_hasUnreadableData) {
       throw StorageDecryptionException(
@@ -143,12 +151,12 @@ class ConsentMemoryRepository {
     all.removeWhere((r) => r.compositeKey == compositeKey);
     await _saveAll(all);
     return all;
-  }
+  });
 
-  Future<void> clearAll() async {
+  Future<void> clearAll() => _mutate(() async {
     _hasUnreadableData = false;
     _lastError = null;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_encryptedKey);
-  }
+    if (!await prefs.remove(_encryptedKey)) throw StateError("Consent storage could not be cleared");
+  });
 }

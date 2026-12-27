@@ -1600,9 +1600,11 @@ test("cimer_guided hides photo prompt on hidden input, highlights İleri, picks 
     addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
     getBoundingClientRect() { return { width: 18, height: 18 }; },
   };
-  const expectedYasalHash = cimer.hashConsentText(yasalContainer.textContent);
+  const yasalModalBody = {textContent: "CIMER full notice: data processing and application terms."};
+  const expectedYasalHash = cimer.hashConsentText(yasalModalBody.textContent);
   globalThis.document = {
     querySelector(sel) {
+      if (sel === "#sozlesmeModal .modal-body") return yasalModalBody;
       if (sel.includes("BasvuruMetni")) return null;
       return null;
     },
@@ -3055,7 +3057,10 @@ test("edevlet_ebelediye handles real isteksikayet.belediye.gov.tr 4-screen wizar
     const ilSel = makeNode({
       id: "ddlIl",
       value: "",
-      options: [{ value: "", text: "Seçiniz" }, { value: "34", text: "İSTANBUL" }],
+      options: [{ value: "", text: "Seciniz" }],
+    });
+    belediyeSel.addEventListener("change", () => {
+      ilSel.options = [{ value: "", text: "Seciniz" }, { value: "34", text: "ISTANBUL" }];
     });
     const ilceSel = makeNode({
       id: "ddlIlce",
@@ -3347,4 +3352,27 @@ test("edevlet_ebelediye probes duplicate municipalities against #ddlIl, selects 
   } finally {
     edevletEbel.stopStepWatcher();
   }
+});
+
+test("release hardening: duplicate municipality waits for fresh province options", async () => {
+  const candidates = [
+    { text: "GOLBASI BELEDIYE BASKANLIGI", value: "wrong" },
+    { text: "GOLBASI BELEDIYE BASKANLIGI", value: "correct" },
+  ];
+  const province = {options: [{text: "ANKARA", value: "06"}]};
+  const timers = [];
+  const municipality = {
+    value: "", options: candidates,
+    dispatchEvent() {
+      const city = this.value === "wrong" ? "ADIYAMAN" : "ANKARA";
+      timers.push(setTimeout(() => {
+        province.options = [{text: city, value: city === "ANKARA" ? "06" : "02"}];
+      }, 800));
+    },
+  };
+  try {
+    const result = await edevletEbel.resolveAmbiguousMunicipalityByCity(municipality, province, candidates, "ANKARA");
+    assert.equal(result.status, "filled");
+    assert.equal(municipality.value, "correct", "must not accept previous province for a new municipality");
+  } finally { timers.forEach(clearTimeout); }
 });

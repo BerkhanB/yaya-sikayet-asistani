@@ -4,6 +4,11 @@
   // S-31 cross-runtime note: Turkish ASCII folding & suffix stripping mirrors
   // Dart `GeoUtils` (`lib/core/geo/geo_utils.dart`) and `assets/adapters/bridge360.js`.
   // Verified in parallel by `test/core/geo_utils_test.dart` and `test/adapters/js_adapters_test.mjs`.
+  function messageBridge() {
+    return globalScope.__sikayetBridge ||
+      (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
+  }
+
   function normAscii(str) {
     return String(str || "")
       .replace(/[ıİ]/g, "I")
@@ -184,8 +189,8 @@
           fileInput.dataset.sikayetUploaded = "1";
           clearElementGuide(target);
           highlightCaptchaBox(requiresSmsOtp);
-          if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-            globalScope.SikayetBridge.postMessage(
+          if (messageBridge() && messageBridge().postMessage) {
+            messageBridge().postMessage(
               JSON.stringify({
                 ok: true,
                 fields: [
@@ -412,8 +417,8 @@
       if (box.dataset) box.dataset.sikayetConsentBound = "1";
       box.addEventListener("change", (ev) => {
         if (!ev || ev.isTrusted !== true || box.__sikayetScriptClick === true) return;
-        if (!globalScope.SikayetBridge || !globalScope.SikayetBridge.postMessage) return;
-        globalScope.SikayetBridge.postMessage(
+        if (!messageBridge() || !messageBridge().postMessage) return;
+        messageBridge().postMessage(
           JSON.stringify({
             type: "consentEvent",
             action: box.checked ? "approve" : "revoke",

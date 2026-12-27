@@ -1,6 +1,11 @@
 (function (globalScope) {
   "use strict";
 
+  function messageBridge() {
+    return globalScope.__sikayetBridge ||
+      (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
+  }
+
   function normAscii(str) {
     return String(str || "")
       .replace(/[ıİ]/g, "I")
@@ -28,15 +33,11 @@
     return digits;
   }
 
+  // The encrypted local record stores an exact, versioned full-text fingerprint.
+  // Never accept the previous coarse, ASCII-folded hash as proof of current text.
   function hashConsentText(str) {
-    const clean = normAscii(String(str || ""));
-    if (!clean) return "";
-    let h = 2166136261;
-    for (let i = 0; i < clean.length; i++) {
-      h ^= clean.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return "fnv1a-" + (h >>> 0).toString(16) + "-" + clean.length;
+    const clean = String(str || "").replace(/\s+/g, " ").trim();
+    return clean ? "full-v2:" + clean : "";
   }
 
   function sleep(ms) {
@@ -420,10 +421,10 @@
 
     let lastSentAction = "";
     function emitYasalConsent(action) {
-      if (!action || action === lastSentAction) return;
+      if (!textHash || !action || action === lastSentAction) return;
       lastSentAction = action;
-      if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-        globalScope.SikayetBridge.postMessage(
+      if (messageBridge() && messageBridge().postMessage) {
+        messageBridge().postMessage(
           JSON.stringify({
             type: "consentEvent",
             action,
@@ -703,8 +704,8 @@
   }
 
   function postConsentEvent(action, payload, textHash) {
-    if (!globalScope.SikayetBridge || !globalScope.SikayetBridge.postMessage) return;
-    globalScope.SikayetBridge.postMessage(
+    if (!textHash || !messageBridge() || !messageBridge().postMessage) return;
+    messageBridge().postMessage(
       JSON.stringify({
         type: "consentEvent",
         action,
@@ -738,7 +739,7 @@
     if (approveBtn && (!approveBtn.dataset || approveBtn.dataset.sikayetConsentBound !== "1") && typeof approveBtn.addEventListener === "function") {
       if (approveBtn.dataset) approveBtn.dataset.sikayetConsentBound = "1";
       approveBtn.addEventListener("click", (ev) => {
-        if (ev && ev.isTrusted === false) return;
+        if (!ev || ev.isTrusted !== true) return;
         postConsentEvent("approve", payload, textHash);
       });
     }
@@ -746,7 +747,7 @@
     if (cancelBtn && (!cancelBtn.dataset || cancelBtn.dataset.sikayetConsentBound !== "1") && typeof cancelBtn.addEventListener === "function") {
       if (cancelBtn.dataset) cancelBtn.dataset.sikayetConsentBound = "1";
       cancelBtn.addEventListener("click", (ev) => {
-        if (ev && ev.isTrusted === false) return;
+        if (!ev || ev.isTrusted !== true) return;
         postConsentEvent("revoke", payload, textHash);
       });
     }
@@ -1119,8 +1120,8 @@
         clearAllGuides();
         await sleep(250);
         const res = await runAutofill(state.lastSavedPayload);
-        if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-          globalScope.SikayetBridge.postMessage(res);
+        if (messageBridge() && messageBridge().postMessage) {
+          messageBridge().postMessage(res);
         }
       }
     }, 600);
@@ -1164,8 +1165,8 @@
           if (input.files && input.files.length > 0) {
             if (input.dataset) input.dataset.sikayetUploaded = "1";
             clearElementGuide(target);
-            if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-              globalScope.SikayetBridge.postMessage(
+            if (messageBridge() && messageBridge().postMessage) {
+              messageBridge().postMessage(
                 JSON.stringify({
                   ok: true,
                   fields: [
@@ -1177,7 +1178,7 @@
                       detail: "Fotoğraf eklendi",
                     },
                   ],
-                  filled: ["photo"],
+                  filled: [],
                   skipped: [],
                   warnings: [],
                 })

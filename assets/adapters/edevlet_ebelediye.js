@@ -3,6 +3,11 @@
 
   const MAX_DESCRIPTION_LENGTH = 500;
 
+  function messageBridge() {
+    return globalScope.__sikayetBridge ||
+      (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
+  }
+
   function normAscii(str) {
     return String(str || "")
       .replace(/[ıİ]/g, "I")
@@ -242,6 +247,20 @@
     });
   }
 
+  function optionSignature(sel) {
+    return getValidSelectOptions(sel).map(o => String(o.value) + ":" + normAscii(o.text || o.textContent)).join("|");
+  }
+  async function waitForFreshOptions(sel, previous, timeoutMs) {
+    if (!sel) return [];
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      const opts = getValidSelectOptions(sel);
+      if (opts.length && optionSignature(sel) !== previous) return opts;
+      await sleep(120);
+    }
+    return [];
+  }
+
   async function waitForSelectOptions(sel, minCount, timeoutMs) {
     if (!sel) return [];
     const need = minCount || 1;
@@ -387,21 +406,21 @@
       const start = Date.now();
       let ilOpts = getValidSelectOptions(ilSel);
       while (Date.now() - start < 1600) {
-        const elapsed = Date.now() - start;
-        if (
-          ilOpts.length > 0 &&
-          (i === 0 || ilSig(ilOpts) !== prevSig || elapsed >= 500)
-        ) {
+        if (ilOpts.length > 0 && ilSig(ilOpts) !== prevSig) {
           break;
         }
         await sleep(120);
         ilOpts = getValidSelectOptions(ilSel);
       }
 
-      const cityMatched = ilOpts.some((o) => {
-        const n = normAscii(o.text || o.textContent);
-        return n === qCity || n.includes(qCity);
-      });
+      // A timeout is not evidence that the AJAX response belongs to this candidate.
+      // Do not start another probe while the previous response may still be pending.
+      if (!ilOpts.length || ilSig(ilOpts) === prevSig ||
+          String(belediyeSel.value) !== String(opt.value)) {
+        setSelectAndRefresh(belediyeSel, "");
+        return { status: "ambiguous", detail: "Province list could not be verified; select municipality manually" };
+      }
+      const cityMatched = ilOpts.some((o) => normAscii(o.text || o.textContent) === qCity);
       if (cityMatched) {
         return {
           status: "filled",
@@ -603,8 +622,8 @@
         state.lastKnownStep = cur;
         clearAllGuides();
         const res = await runAutofill(state.lastSavedPayload);
-        if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-          globalScope.SikayetBridge.postMessage(res);
+        if (messageBridge() && messageBridge().postMessage) {
+          messageBridge().postMessage(res);
         }
       }
     }, 500);
@@ -712,6 +731,7 @@
             typeof document.getElementById === "function"
               ? document.getElementById("ddlIl")
               : null;
+          const previousProvince = optionSignature(ilSel);
           let mRes = selectMunicipalitySafely(belediyeSel, candidates);
 
           if (
@@ -733,14 +753,13 @@
             if (ilSel && data.city) {
               const ilOpts = Array.isArray(mRes.ilOpts)
                 ? mRes.ilOpts
-                : await waitForSelectOptions(ilSel, 1, 1800);
+                : await waitForFreshOptions(ilSel, previousProvince, 1800);
               const qCity = normAscii(data.city);
               const cityMatches = ilOpts.some(
                 (o) =>
-                  normAscii(o.text || o.textContent) === qCity ||
-                  normAscii(o.text || o.textContent).includes(qCity)
+                  normAscii(o.text || o.textContent) === qCity
               );
-              if (ilOpts.length > 0 && !cityMatches) {
+              if (!cityMatches) {
                 setSelectAndRefresh(belediyeSel, "");
                 record(
                   "municipality",
@@ -910,8 +929,8 @@
             addBtn.addEventListener("click", () => {
               clearElementGuide(addBtn);
               if (fileInput && fileInput.dataset) fileInput.dataset.sikayetUploaded = "1";
-              if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-                globalScope.SikayetBridge.postMessage(
+              if (messageBridge() && messageBridge().postMessage) {
+                messageBridge().postMessage(
                   JSON.stringify({
                     ok: true,
                     fields: [

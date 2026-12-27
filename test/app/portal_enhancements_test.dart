@@ -232,12 +232,12 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  test('PortalSecurityGuard supports wildcard e-Belediye subdomains and rejects spoofs',
+  test('PortalSecurityGuard accepts only verified e-Belediye service origin and rejects spoofs',
       () {
     const edevlet = EdevletEbelediyeAdapter();
     expect(
       PortalSecurityGuard.isAllowedOrigin(
-        Uri.parse('https://www.belediye.gov.tr/'),
+        Uri.parse('https://isteksikayet.belediye.gov.tr/EDevletTalep'),
         edevlet,
       ),
       isTrue,
@@ -247,14 +247,14 @@ void main() {
         Uri.parse('https://vatandas.ebelediye.gov.tr/talep'),
         edevlet,
       ),
-      isTrue,
+      isFalse,
     );
     expect(
       PortalSecurityGuard.isAllowedOrigin(
         Uri.parse('https://uygulama.icisleri.gov.tr/'),
         edevlet,
       ),
-      isTrue,
+      isFalse,
     );
     expect(
       PortalSecurityGuard.isAllowedOrigin(

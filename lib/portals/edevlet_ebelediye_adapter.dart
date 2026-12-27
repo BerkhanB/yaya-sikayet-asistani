@@ -7,7 +7,7 @@ import 'portal_adapter.dart';
 
 /// İçişleri Bakanlığı e-Belediye Bilgi Sistemi (İstek Şikayet Talebi).
 /// Strictly zero-JS on `turkiye.gov.tr` (`authHostnames`, navigation-only).
-/// Once the user clicks "Uygulamaya Git" and lands on `*.belediye.gov.tr` /
+/// Once the user clicks "Uygulamaya Git" and lands on `isteksikayet.belediye.gov.tr` /
 /// `*.ebelediye.gov.tr` / `*.icisleri.gov.tr`, `edevlet_ebelediye.js` guides
 /// the user to "Yeni Kayıt" and autofills Talep Tipi, location, and message.
 class EdevletEbelediyeAdapter extends PortalAdapter {
@@ -33,9 +33,7 @@ class EdevletEbelediyeAdapter extends PortalAdapter {
   /// Only the actual e-Belediye application domains may receive JS autofill.
   @override
   Set<String> get allowedHostnames => const {
-        '*.belediye.gov.tr',
-        '*.ebelediye.gov.tr',
-        '*.icisleri.gov.tr',
+        'isteksikayet.belediye.gov.tr',
       };
 
   /// All `turkiye.gov.tr` origins are strictly navigation-only (zero JS).

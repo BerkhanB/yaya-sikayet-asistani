@@ -115,6 +115,14 @@ void main() {
     });
   });
 
+  test('rejects unexpected HTTPS ports and unsigned bridge messages', () {
+    expect(PortalSecurityGuard.isAllowedUrlString('https://bridge360.besiktas.bel.tr:8443/', besiktas), isFalse);
+    expect(PortalSecurityGuard.isAllowedUrlString('https://bridge360.besiktas.bel.tr:443/', besiktas), isTrue);
+    final token = PortalSecurityGuard.newBridgeToken();
+    expect(PortalSecurityGuard.unwrapBridgeMessage('{"message":"x"}', token), isNull);
+    expect(PortalSecurityGuard.unwrapBridgeMessage('{"token":"$token","message":"x"}', token), 'x');
+  });
+
   group('PortalSecurityGuard.isAllowedNavigation', () {
     test('allows official host on main frame and CAPTCHA hosts only on subframes',
         () {

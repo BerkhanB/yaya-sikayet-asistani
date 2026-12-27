@@ -39,6 +39,11 @@
    * Unicode NFD-safe Turkish -> ASCII uppercase normalization.
    * Prevents JavaScript's 'İ'.toLowerCase() -> 'i\u0307' combining-dot mismatch.
    */
+  function messageBridge() {
+    return globalScope.__sikayetBridge ||
+      (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
+  }
+
   function normAscii(str) {
     return String(str || "")
       .replace(/[ıİ]/g, "I")
@@ -489,8 +494,8 @@
           fileInput.dataset.sikayetUploaded = "1";
           clearElementGuide(target);
           highlightCaptchaBox(requiresSmsOtp === true);
-          if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-            globalScope.SikayetBridge.postMessage(
+          if (messageBridge() && messageBridge().postMessage) {
+            messageBridge().postMessage(
               JSON.stringify({
                 ok: true,
                 fields: [
@@ -684,10 +689,10 @@
       if (!ev || ev.isTrusted !== true || box.__sikayetScriptClick === true) {
         return;
       }
-      if (!globalScope.SikayetBridge || !globalScope.SikayetBridge.postMessage) {
+      if (!messageBridge() || !messageBridge().postMessage) {
         return;
       }
-      globalScope.SikayetBridge.postMessage(
+      messageBridge().postMessage(
         JSON.stringify({
           type: "consentEvent",
           action: box.checked ? "approve" : "revoke",
@@ -977,8 +982,8 @@
           skipNeighborhood: true,
         });
         const res = await runAutofill(resumedPayload);
-        if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-          globalScope.SikayetBridge.postMessage(res);
+        if (messageBridge() && messageBridge().postMessage) {
+          messageBridge().postMessage(res);
         }
       }
     });
