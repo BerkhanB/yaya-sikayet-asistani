@@ -243,7 +243,9 @@ Future<_App> _startAtCheck(WidgetTester tester, {DateTime? takenAt}) async {
     takenAt: takenAt,
   );
   await app.sharePhoto(tester);
-  await tester.tap(find.text('Evet, kaldırımda'));
+  await tester.tap(find.text('Evet, park ihlali'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Kaldırıma'));
   await tester.pumpAndSettle();
   return app;
 }
@@ -264,10 +266,13 @@ void main() {
     );
     await app.sharePhoto(tester);
 
-    expect(find.text('Bu araç hatalı park mı?'), findsOneWidget);
+    expect(find.text('Bu araç park ihlali mi yapıyor?'), findsOneWidget);
     expect(find.text('34 ABC 123'), findsOneWidget);
 
-    await tester.tap(find.text('Evet, kaldırımda'));
+    await tester.tap(find.text('Evet, park ihlali'));
+    await tester.pumpAndSettle();
+    expect(find.text('Neye engel oluyor?'), findsWidgets);
+    await tester.tap(find.text('Kaldırıma'));
     await tester.pumpAndSettle();
 
     expect(find.text('ÖRNEK SOKAK'), findsOneWidget);
@@ -306,8 +311,18 @@ void main() {
     await app.sharePhoto(tester);
 
     expect(find.text('34 FAR 01'), findsWidgets);
-    expect(find.text('Bu araç hatalı park mı?'), findsOneWidget);
-    expect(find.text('Evet, kaldırımda'), findsOneWidget);
+    expect(find.text('Bu araç park ihlali mi yapıyor?'), findsOneWidget);
+    expect(find.text('Evet, park ihlali'), findsOneWidget);
+    expect(
+      find.widgetWithText(OutlinedButton, 'Hayır, başka bir konu'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Hayır, başka bir konu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fotoğrafta ne var?'), findsOneWidget);
+    await tester.tap(find.text('Su Birikintisi / Zemin'));
+    await tester.pumpAndSettle();
+    expect(find.text('34 FAR 01'), findsNothing);
   });
 
   testWidgets('parking topic chosen without a plate says that the plate is missing',
@@ -336,8 +351,10 @@ void main() {
       ],
     );
     await app.sharePhoto(tester);
-    final ramp = tester.getTopLeft(find.text('Evet, rampa önünde')).dy;
-    final sidewalk = tester.getTopLeft(find.text('Evet, kaldırımda')).dy;
+    await tester.tap(find.text('Evet, park ihlali'));
+    await tester.pumpAndSettle();
+    final ramp = tester.getTopLeft(find.text('Engelli rampasına')).dy;
+    final sidewalk = tester.getTopLeft(find.text('Kaldırıma')).dy;
     expect(ramp, lessThan(sidewalk));
     expect(find.text('En son bunu seçtiniz'), findsOneWidget);
   });
@@ -346,7 +363,9 @@ void main() {
       (tester) async {
     final app = await _start(tester, boxes: [_box('34 ABC 123', 900)]);
     await app.sharePhoto(tester);
-    await tester.tap(find.text('Evet, kaldırımda'));
+    await tester.tap(find.text('Evet, park ihlali'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kaldırıma'));
     await tester.pumpAndSettle();
 
     expect(_button(tester, _submitLabel).onPressed, isNull);
@@ -368,7 +387,9 @@ void main() {
       ),
     );
     await app.sharePhoto(tester);
-    await tester.tap(find.text('Evet, kaldırımda'));
+    await tester.tap(find.text('Evet, park ihlali'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kaldırıma'));
     await tester.pumpAndSettle();
 
     expect(app.geo.gpsCalls, 0);
@@ -402,7 +423,9 @@ void main() {
       profile: const UserProfile(),
     );
     await app.sharePhoto(tester);
-    await tester.tap(find.text('Evet, kaldırımda'));
+    await tester.tap(find.text('Evet, park ihlali'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kaldırıma'));
     await tester.pumpAndSettle();
 
     expect(app.controller.profile.allowExternalGeocoding, isFalse);
@@ -425,7 +448,9 @@ void main() {
       savedNote: 'İlk aracın notu',
     );
     await app.sharePhoto(tester);
-    await tester.tap(find.text('Evet, kaldırımda'));
+    await tester.tap(find.text('Evet, park ihlali'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kaldırıma'));
     await tester.pumpAndSettle();
     await _edit(tester, 'Adresi değiştir');
     await tester.enterText(_field('Cadde / Sokak'), 'BAŞKA SOKAK');
@@ -433,14 +458,16 @@ void main() {
     expect((await _prepared(tester, app)).draft.userNote, 'İlk aracın notu');
 
     // Only one can be kept, so leaving says that this one will be deleted.
-    await tester.binding.handlePopRoute();
+    await tester.binding.handlePopRoute(); // check -> parkingObstacle
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute(); // parkingObstacle -> parkingQuestion
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Bu şikayet silinsin mi?'), findsOneWidget);
     await tester.tap(find.text('Vazgeç'));
     await tester.pumpAndSettle();
-    expect(find.text('Bu araç hatalı park mı?'), findsOneWidget);
+    expect(find.text('Bu araç park ihlali mi yapıyor?'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sil'));
@@ -481,7 +508,9 @@ void main() {
     await _save(tester, 'Adresi kaydet');
 
     await app.sharePhoto(tester);
-    await tester.tap(find.text('Evet, rampa önünde'));
+    await tester.tap(find.text('Evet, park ihlali'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Engelli rampasına'));
     await tester.pumpAndSettle();
     final saved = (await _prepared(tester, app)).draft;
     expect(saved.templateId, 'sidewalk_parking_vehicle');
@@ -832,7 +861,9 @@ void main() {
     await tester.runAsync(() => File(second).writeAsBytes(_png));
     app.share.stream.add([app.photoPath, second]);
     await _settleRealWork(tester);
-    await tester.tap(find.text('Evet, kaldırımda'));
+    await tester.tap(find.text('Evet, park ihlali'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kaldırıma'));
     await tester.pumpAndSettle();
     final source = (await _prepared(tester, app))
         .draft
@@ -885,7 +916,9 @@ void main() {
       takenAt: _justNow,
     );
     await app.sharePhoto(tester);
-    await tester.tap(find.text('Evet, kaldırımda'));
+    await tester.tap(find.text('Evet, park ihlali'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kaldırıma'));
     await tester.pumpAndSettle();
     final saved = await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 60));
@@ -932,7 +965,9 @@ void main() {
     await _save(tester, 'Metni kaydet');
     final before = await _prepared(tester, app);
 
-    await tester.binding.handlePopRoute(); // back to the parking question
+    await tester.binding.handlePopRoute(); // back to obstacle question
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute(); // back to parking yes/no question
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -951,7 +986,9 @@ void main() {
 
   testWidgets('a complaint deleted on leaving is gone', (tester) async {
     final app = await _startAtCheck(tester, takenAt: _justNow);
-    await tester.binding.handlePopRoute();
+    await tester.binding.handlePopRoute(); // check -> parkingObstacle
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute(); // parkingObstacle -> parkingQuestion
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -1028,13 +1065,22 @@ void main() {
     // A layout overflow fails the test on its own.
     await app.sharePhoto(tester);
     await tester.scrollUntilVisible(
-      find.text('Evet, kaldırımda'),
+      find.text('Evet, park ihlali'),
       100,
       scrollable: find.byType(Scrollable).last,
     );
-    await tester.ensureVisible(find.text('Evet, kaldırımda'));
+    await tester.ensureVisible(find.text('Evet, park ihlali'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Evet, kaldırımda'));
+    await tester.tap(find.text('Evet, park ihlali'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Kaldırıma'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.ensureVisible(find.text('Kaldırıma'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kaldırıma'));
     await tester.pumpAndSettle();
     expect(find.text('Kontrol edin'), findsOneWidget);
     expect(find.textContaining('formunu aç ve doldur'), findsOneWidget);

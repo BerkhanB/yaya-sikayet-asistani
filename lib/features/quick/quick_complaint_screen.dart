@@ -27,7 +27,7 @@ import 'quick_draft_builder.dart';
 import 'quick_part_editors.dart';
 import 'quick_photo.dart';
 
-enum _Stage { analyzing, parkingQuestion, topics, check }
+enum _Stage { analyzing, parkingQuestion, parkingObstacle, topics, check }
 
 /// The one screen for every complaint: photo -> "is this bad parking?" or topic
 /// -> one check screen -> official portal. Without a photo it starts at the
@@ -814,13 +814,20 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     if (_stage == _Stage.check && !_startedAtCheck) {
       setState(() {
         _stage = _stageBeforeCheck;
-        if (_stage != _Stage.parkingQuestion) return;
+        if (_stage != _Stage.parkingQuestion &&
+            _stage != _Stage.parkingObstacle) {
+          return;
+        }
         if (_prominent.isEmpty) {
           _stage = _Stage.topics;
         } else if (_plates.isEmpty || _currentBox == null) {
           _selectBox(_currentBox ?? _prominent.first);
         }
       });
+      return;
+    }
+    if (_stage == _Stage.parkingObstacle && !_startedAtCheck) {
+      setState(() => _stage = _Stage.parkingQuestion);
       return;
     }
     if (_stage == _Stage.topics && _prominent.isNotEmpty && !_startedAtCheck) {
@@ -849,6 +856,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
             switch (_stage) {
               _Stage.analyzing => 'Fotoğraf inceleniyor',
               _Stage.parkingQuestion => 'Plakayı kontrol edin',
+              _Stage.parkingObstacle => 'Neye engel oluyor?',
               _Stage.topics => 'Konuyu seçin',
               _Stage.check => 'Kontrol edin',
             },
@@ -859,6 +867,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
           child: switch (_stage) {
             _Stage.analyzing => const Center(child: CircularProgressIndicator()),
             _Stage.parkingQuestion => _buildParkingQuestion(),
+            _Stage.parkingObstacle => _buildParkingObstacle(),
             _Stage.topics => _buildTopics(),
             _Stage.check => _buildCheck(),
           },
@@ -884,17 +893,12 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
   Widget _buildParkingQuestion() {
     final theme = Theme.of(context);
     final box = _currentBox!;
-    final lastUsedId = _lastParkingTemplateId();
-    final options = _controller.templates
-        .where((t) => t.isParkingTemplate)
-        .toList()
-      ..sort((a, b) => a.id == lastUsedId ? -1 : (b.id == lastUsedId ? 1 : 0));
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
       children: [
         SizedBox(
-          height: 220,
+          height: 260,
           child: PlatePhotoView(imageBytes: _boxes[box]!.bytes, box: box),
         ),
         const SizedBox(height: 16),
@@ -948,26 +952,84 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
         ],
         const SizedBox(height: 24),
         Text(
-          'Bu araç hatalı park mı?',
+          'Bu araç park ihlali mi yapıyor?',
           style: theme.textTheme.headlineSmall?.copyWith(
             fontWeight: FontWeight.w800,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
+        _ParkingAnswerButton(
+          label: 'Evet, park ihlali',
+          note: null,
+          isPrimary: true,
+          onPressed: () => setState(() => _stage = _Stage.parkingObstacle),
+        ),
+        const SizedBox(height: 10),
+        _ParkingAnswerButton(
+          label: 'Hayır, başka bir konu',
+          note: null,
+          isPrimary: false,
+          onPressed: () => setState(() {
+            _plates = [];
+            _stage = _Stage.topics;
+          }),
+        ),
+        const SizedBox(height: 4),
+        _buildAddToUnfinished(),
+      ],
+    );
+  }
+
+  Widget _buildParkingObstacle() {
+    final theme = Theme.of(context);
+    final lastUsedId = _lastParkingTemplateId();
+    final options = _controller.templates
+        .where((t) => t.isParkingTemplate)
+        .toList()
+      ..sort((a, b) => a.id == lastUsedId ? -1 : (b.id == lastUsedId ? 1 : 0));
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      children: [
+        if (_plates.isNotEmpty) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: theme.colorScheme.onSurface,
+                  width: 1.5,
+                ),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                _plates.first.plate,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.2,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        Text(
+          'Neye engel oluyor?',
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 14),
         for (final (index, template) in options.indexed) ...[
           _ParkingAnswerButton(
-            label: 'Evet, ${_parkingPlaceLabel(template)}',
+            label: _parkingObstacleLabel(template),
             note: template.id == lastUsedId ? 'En son bunu seçtiniz' : null,
             isPrimary: index == 0,
             onPressed: () => _chooseTemplate(template),
           ),
           const SizedBox(height: 10),
         ],
-        TextButton(
-          onPressed: () => setState(() => _stage = _Stage.topics),
-          child: const Text('Hayır, başka bir konu'),
-        ),
-        _buildAddToUnfinished(),
       ],
     );
   }
@@ -984,11 +1046,11 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     return past.isEmpty ? null : past.first.templateId;
   }
 
-  static String _parkingPlaceLabel(ComplaintTemplate template) =>
+  static String _parkingObstacleLabel(ComplaintTemplate template) =>
       switch (template.id) {
-        'sidewalk_parking_vehicle' => 'kaldırımda',
-        'sidewalk_parking_ramp' => 'rampa önünde',
-        'sidewalk_parking_crosswalk' => 'yaya geçidi veya durakta',
+        'sidewalk_parking_vehicle' => 'Kaldırıma',
+        'sidewalk_parking_ramp' => 'Engelli rampasına',
+        'sidewalk_parking_crosswalk' => 'Yaya geçidine veya durağa',
         _ => template.shortTitle,
       };
 
