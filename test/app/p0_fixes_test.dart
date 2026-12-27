@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +14,7 @@ import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_record.dart';
 import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
 import 'package:sikayet_uygulamasi/domain/services/service_interfaces.dart';
-import 'package:sikayet_uygulamasi/features/composer/composer_screen.dart';
+import 'package:sikayet_uygulamasi/features/quick/quick_address_editor.dart';
 import 'package:sikayet_uygulamasi/features/profile/profile_screen.dart';
 import 'package:sikayet_uygulamasi/features/submission/portal_submission_result.dart';
 import 'package:sikayet_uygulamasi/features/submission/portal_webview_mobile.dart'
@@ -549,7 +548,7 @@ void main() {
     });
   });
 
-  group('S-01, S-04, S-06: ComposerScreen P0 fixes', () {
+  group('S-01: address editor P0 fixes', () {
     void setPhoneViewport(WidgetTester tester) {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -558,7 +557,7 @@ void main() {
     }
 
     testWidgets(
-        'S-01: coordinates-only GPS clears profile home address but preserves manual street',
+        'S-01: coordinates-only GPS never brings in the home address and preserves manual street',
         (tester) async {
       setPhoneViewport(tester);
       SharedPreferences.setMockInitialValues({});
@@ -587,13 +586,10 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: ComposerScreen(
-              controller: controller,
-              incomingPhotoPaths: const [],
-              onIncomingConsumed: () {},
-              onReuseConsumed: () {},
-            ),
+          home: QuickAddressEditor(
+            controller: controller,
+            initial: null,
+            coordinatesAreUncertain: false,
           ),
         ),
       );
@@ -605,11 +601,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Koordinat (GPS): 40.99000, 29.02800'), findsOneWidget);
-      final districtFinder =
-          find.byKey(const ValueKey('composer_district_text_field'));
-      await tester.ensureVisible(districtFinder);
-      await tester.pumpAndSettle();
-      expect(tester.widget<TextField>(districtFinder).controller?.text, isEmpty);
+      expect(find.text('BEŞİKTAŞ'), findsNothing);
       expect(find.textContaining('LEVENT'), findsNothing);
       expect(find.textContaining('EV SOKAĞI'), findsNothing);
       final streetFinder = find.widgetWithText(TextField, 'Cadde / Sokak');
@@ -631,203 +623,6 @@ void main() {
       expect(streetField.controller?.text, 'MODA CADDESİ');
     });
 
-    testWidgets(
-        'S-04: editing Kapı No does not overwrite manually edited 112 text',
-        (tester) async {
-      setPhoneViewport(tester);
-      SharedPreferences.setMockInitialValues({});
-      final controller = AppController(
-        secureStore: InMemorySecureKvStore(),
-        geocodingService: _StubGeocodingService(),
-      );
-      await tester.runAsync(() => controller.initialize());
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ComposerScreen(
-              controller: controller,
-              incomingPhotoPaths: const [],
-              onIncomingConsumed: () {},
-              onReuseConsumed: () {},
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      const custom112 =
-          'Özel manuel 112 metni elli karakterden uzun olmak zorunda burada.';
-      final besiktasChip = find.widgetWithText(FilterChip, 'Beşiktaş Belediyesi');
-      await tester.scrollUntilVisible(
-        besiktasChip,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(besiktasChip);
-      await tester.pumpAndSettle();
-
-      final ihbarFieldFinder = find.byWidgetPredicate(
-        (w) =>
-            w is TextField &&
-            (w.decoration?.labelText?.startsWith('112 İhbar Web Metni') ?? false),
-      );
-      await tester.scrollUntilVisible(
-        ihbarFieldFinder,
-        -200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.enterText(ihbarFieldFinder, custom112);
-      await tester.pumpAndSettle();
-
-      final doorField = find.widgetWithText(TextField, 'Kapı No');
-      await tester.scrollUntilVisible(
-        doorField,
-        -200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.enterText(doorField, '42');
-      await tester.pumpAndSettle();
-
-      await tester.scrollUntilVisible(
-        ihbarFieldFinder,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      final ihbarField = tester.widget<TextField>(ihbarFieldFinder);
-      expect(ihbarField.controller?.text, custom112);
-
-      final muniFieldFinder = find.byWidgetPredicate(
-        (w) =>
-            w is TextField &&
-            (w.decoration?.labelText?.startsWith('Belediye Açıklaması') ?? false),
-      );
-      await tester.scrollUntilVisible(
-        muniFieldFinder,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      final muniField = tester.widget<TextField>(muniFieldFinder);
-      expect(muniField.controller?.text, contains('42'));
-    });
-
-    testWidgets(
-        'S-06: photo-add time, first EXIF wins over second photo, and edit button opens picker',
-        (tester) async {
-      setPhoneViewport(tester);
-      SharedPreferences.setMockInitialValues({});
-      final tempDir = Directory.systemTemp.createTempSync('p0_s06_');
-      addTearDown(() {
-        try {
-          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
-        } catch (_) {}
-      });
-      // Valid 1x1 transparent PNG bytes so Image.memory decodes cleanly.
-      const pngBytes = <int>[
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
-        0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
-        0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
-        0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
-        0x42, 0x60, 0x82,
-      ];
-      final p1 = File('${tempDir.path}${Platform.pathSeparator}p1.png')
-        ..writeAsBytesSync(pngBytes);
-      final p2 = File('${tempDir.path}${Platform.pathSeparator}p2.png')
-        ..writeAsBytesSync(pngBytes);
-
-      final geo = _StubGeocodingService()
-        ..exifQueue.addAll([
-          const ExifPhotoInfo(), // 1st photo (Case A): no EXIF
-          ExifPhotoInfo(takenAt: DateTime(2026, 12, 26, 14, 15)), // Case C 1st photo: first EXIF
-          ExifPhotoInfo(takenAt: DateTime(2025, 1, 10, 8, 30)), // Case C 2nd photo: must NOT overwrite
-        ]);
-      final controller = AppController(
-        secureStore: InMemorySecureKvStore(),
-        geocodingService: geo,
-      );
-      await tester.runAsync(() => controller.initialize());
-
-      Future<void> flushFileIo() async {
-        for (var i = 0; i < 6; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 50)),
-          );
-          await tester.pump(const Duration(milliseconds: 50));
-        }
-      }
-
-      // Case A: select non-plate template first, then attach photo with no EXIF.
-      List<String> incomingA = const [];
-      late void Function(List<String>) setIncomingA;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: StatefulBuilder(
-              builder: (ctx, setState) {
-                setIncomingA = (paths) => setState(() => incomingA = paths);
-                return ComposerScreen(
-                  controller: controller,
-                  incomingPhotoPaths: incomingA,
-                  onIncomingConsumed: () {},
-                  onReuseConsumed: () {},
-                );
-              },
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('İşletme İşgali'));
-      await tester.pumpAndSettle();
-      setIncomingA([p1.path]);
-      await tester.pump();
-      await flushFileIo();
-      expect(find.textContaining('Fotoğraf ekleme anı'), findsOneWidget);
-
-      // Case B: edit button exists and opens DatePicker.
-      final editBtn = find.byKey(const ValueKey('edit_observed_at_btn'));
-      await tester.ensureVisible(editBtn);
-      await tester.tap(editBtn);
-      await tester.pumpAndSettle();
-      expect(find.byType(DatePickerDialog), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 1));
-
-      // Case C: fresh composer, non-plate template, 1st EXIF photo sets time, 2nd does NOT overwrite it.
-      List<String> incomingC = const [];
-      late void Function(List<String>) setIncomingC;
-      await tester.pumpWidget(
-        MaterialApp(
-          key: const ValueKey('fresh_case_c'),
-          home: Scaffold(
-            body: StatefulBuilder(
-              builder: (ctx, setState) {
-                setIncomingC = (paths) => setState(() => incomingC = paths);
-                return ComposerScreen(
-                  controller: controller,
-                  incomingPhotoPaths: incomingC,
-                  onIncomingConsumed: () {},
-                  onReuseConsumed: () {},
-                );
-              },
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('İşletme İşgali'));
-      await tester.pumpAndSettle();
-      setIncomingC([p1.path, p2.path]);
-      await tester.pump();
-      await flushFileIo();
-      expect(find.textContaining('26.12.2026 14:15 (EXIF)'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 1));
-    });
   });
 }
 

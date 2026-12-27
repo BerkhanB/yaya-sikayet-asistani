@@ -1,4 +1,4 @@
-/// Result returned by `PortalSubmissionScreen` so `ComposerScreen` can
+/// Result returned by `PortalSubmissionScreen` so the complaint screen can
 /// preserve the draft and incident ID when some selected portals remain unsaved.
 class PortalSubmissionResult {
   final String incidentId;

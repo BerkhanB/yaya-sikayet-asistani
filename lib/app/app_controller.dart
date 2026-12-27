@@ -74,18 +74,13 @@ class AppController extends ChangeNotifier {
   int _draftSaveGeneration = 0;
   int _draftClearGeneration = 0;
   int _dataWipeEpoch = 0;
-  int _profileUpdateEpoch = 0;
   bool _isWipingLocalData = false;
   bool _draftQueueBusy = false;
   final List<Completer<void>> _draftQueueWaiters = <Completer<void>>[];
 
   /// Monotonically increments on every [wipeAllLocalData] so mounted screens
-  /// (e.g. ComposerScreen inside IndexedStack) immediately reset in-memory UI state.
+  /// (e.g. an open complaint) immediately drop their in-memory state.
   int get dataWipeEpoch => _dataWipeEpoch;
-
-  /// Monotonically increments on every successful [saveProfile] so untouched
-  /// drafts can pick up updated defaults (S-12).
-  int get profileUpdateEpoch => _profileUpdateEpoch;
 
   /// True while [wipeAllLocalData] is running; blocks new autosaves until complete.
   bool get isWipingLocalData => _isWipingLocalData;
@@ -283,7 +278,6 @@ class AppController extends ChangeNotifier {
   Future<void> saveProfile(UserProfile updated) => _mutateLocalData(() async {
     await profileRepo.save(updated);
     profile = updated;
-    _profileUpdateEpoch++;
     notifyListeners();
   });
 
@@ -333,6 +327,34 @@ class AppController extends ChangeNotifier {
       if (saveGen != _draftSaveGeneration) return;
       await draftRepo.clearSaved();
     });
+  }
+
+  /// There is one protected draft slot. A complaint may write to it only while
+  /// it owns the slot, so it never overwrites an unfinished complaint the user
+  /// has not decided about (S-20) or another open one.
+  Object? _draftSlotOwner;
+
+  bool claimDraftSlot(Object owner) {
+    if (identical(_draftSlotOwner, owner)) return true;
+    if (_draftSlotOwner != null || pendingRecoveredDraft != null) return false;
+    _draftSlotOwner = owner;
+    return true;
+  }
+
+  void releaseDraftSlot(Object owner) {
+    if (identical(_draftSlotOwner, owner)) _draftSlotOwner = null;
+  }
+
+  /// Saves an unfinished complaint and offers it on the start screen.
+  Future<void> keepDraftForLater(SavedDraftEntry entry) {
+    final saved = autosaveDraft(
+      entry.draft,
+      manualDescriptionEdited: entry.manualDescriptionEdited,
+      manual112Edited: entry.manual112Edited,
+    );
+    pendingRecoveredDraft = entry;
+    notifyListeners();
+    return saved;
   }
 
   void dismissRecoveredDraftBanner() {
@@ -603,6 +625,19 @@ class AppController extends ChangeNotifier {
       );
     }
     return PhotoExifAnalysis(takenAt: exif.takenAt, address: addr);
+  }
+
+  /// Looks up the address of an already known point, e.g. right after the user
+  /// allowed address lookup.
+  Future<ResolvedAddress?> resolveAddressOf(ResolvedAddress point) {
+    return geocodingService.reverseGeocode(
+      point.latitude,
+      point.longitude,
+      besiktasNeighborhoods,
+      source: point.source,
+      takenAt: point.takenAt,
+      allowExternalService: profile.allowExternalGeocoding,
+    );
   }
 
   Future<ResolvedAddress?> detectCurrentGpsLocation() {

@@ -72,7 +72,7 @@ class ProfileScreenState extends State<ProfileScreen> {
     _birthDay = p.birthDay;
     _birthMonth = p.birthMonth;
     _birthYear = p.birthYear;
-    _district = _resolveIstanbulDistrict(p.defaultDistrict) ?? 'BEŞİKTAŞ';
+    _district = resolveIstanbulDistrict(p.defaultDistrict) ?? 'BEŞİKTAŞ';
     _autoCheckConsents = p.autoCheckConsents;
     _allowExternalGeocoding = p.allowExternalGeocoding;
     _shareFullAddressWith112 = p.shareFullAddressWith112;
@@ -91,15 +91,6 @@ class ProfileScreenState extends State<ProfileScreen> {
     ]) {
       c.addListener(_notifyDirty);
     }
-  }
-
-  String? _resolveIstanbulDistrict(String raw) {
-    final folded = TurkishValidators.foldToAsciiUpper(raw);
-    if (folded.isEmpty) return null;
-    for (final d in kIstanbulDistricts) {
-      if (TurkishValidators.foldToAsciiUpper(d) == folded) return d;
-    }
-    return null;
   }
 
   Future<void> _reloadStreetsFor(String district, String neighborhood) async {
@@ -255,7 +246,7 @@ class ProfileScreenState extends State<ProfileScreen> {
       _birthDay = p.birthDay;
       _birthMonth = p.birthMonth;
       _birthYear = p.birthYear;
-      _district = _resolveIstanbulDistrict(p.defaultDistrict) ?? 'BEŞİKTAŞ';
+      _district = resolveIstanbulDistrict(p.defaultDistrict) ?? 'BEŞİKTAŞ';
       _autoCheckConsents = p.autoCheckConsents;
       _allowExternalGeocoding = p.allowExternalGeocoding;
       _shareFullAddressWith112 = p.shareFullAddressWith112;
@@ -428,6 +419,7 @@ class ProfileScreenState extends State<ProfileScreen> {
                 Expanded(
                   child: DropdownButtonFormField<String>(
                     key: ValueKey('d_$_birthDay'),
+                    isExpanded: true,
                     initialValue: _days.contains(_birthDay) ? _birthDay : null,
                     decoration: const InputDecoration(
                       labelText: 'Gün',
@@ -444,6 +436,7 @@ class ProfileScreenState extends State<ProfileScreen> {
                   flex: 2,
                   child: DropdownButtonFormField<String>(
                     key: ValueKey('m_$_birthMonth'),
+                    isExpanded: true,
                     initialValue:
                         TurkishValidators.turkishMonths.contains(_birthMonth)
                             ? _birthMonth
@@ -463,6 +456,7 @@ class ProfileScreenState extends State<ProfileScreen> {
                   flex: 2,
                   child: DropdownButtonFormField<String>(
                     key: ValueKey('y_$_birthYear'),
+                    isExpanded: true,
                     initialValue:
                         _years.contains(_birthYear) ? _birthYear : null,
                     decoration: const InputDecoration(
@@ -512,7 +506,7 @@ class ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
             key: ValueKey('dist_$_district'),
-            initialValue: _resolveIstanbulDistrict(_district),
+            initialValue: resolveIstanbulDistrict(_district),
             isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'Varsayılan İlçe (İstanbul)',

@@ -1,23 +1,32 @@
-import 'dart:typed_data';
-
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/geo/geo_utils.dart';
 import '../../core/geo/turkish_cities.dart';
-import '../../core/platform/platform_capabilities.dart';
-import '../../data/history/history_matcher.dart';
+import '../../core/validators/turkish_validators.dart';
 import '../../data/storage/local_draft_repository.dart';
 import '../../domain/models/complaint_draft.dart';
-import '../../domain/models/complaint_template.dart';
 import '../../portals/istanbul_portals.dart';
-import '../../portals/portal_adapter.dart';
 import '../shared/searchable_option_field.dart';
 
-/// Photo thumbnail payload shared between ComposerScreen and section widgets.
-class ComposerPhotoItem {
-  final String path;
-  final Uint8List? bytes;
-
-  const ComposerPhotoItem({required this.path, this.bytes});
+/// Tells which official street name the typed one will be matched to.
+String? streetMatchHint(String typed, List<String> officialStreets) {
+  if (typed.trim().isEmpty) return null;
+  final typedFold = TurkishValidators.foldToAsciiUpper(typed);
+  if (officialStreets.isNotEmpty) {
+    final match = GeoUtils.matchOfficialStreet(typed, officialStreets);
+    final matched = match.matched;
+    if (matched != null &&
+        TurkishValidators.foldToAsciiUpper(matched) != typedFold) {
+      return 'Resmi eşleşme: $matched';
+    }
+    if (match.isAmbiguous) {
+      return 'Birden fazla sokak eşleşti: ${match.candidates.take(2).join(', ')}';
+    }
+  }
+  final expanded = GeoUtils.expandTurkishStreetAbbreviations(typed);
+  return typedFold != TurkishValidators.foldToAsciiUpper(expanded)
+      ? 'Form eşleştirmesi: $expanded'
+      : null;
 }
 
 /// Reusable section card frame for ComposerScreen (S-31).
@@ -133,14 +142,14 @@ class ComposerStatusBanners extends StatelessWidget {
                         ),
                   ),
                   const SizedBox(height: 8),
-                  Row(
+                  Wrap(
+                    spacing: 8,
                     children: [
                       FilledButton.icon(
                         onPressed: onRestoreRecovered,
                         icon: const Icon(Icons.restore, size: 18),
                         label: const Text('Devam Et'),
                       ),
-                      const SizedBox(width: 8),
                       OutlinedButton(
                         onPressed: onClearRecovered,
                         child: const Text('Temizle'),
@@ -158,214 +167,11 @@ class ComposerStatusBanners extends StatelessWidget {
               leading: Icon(Icons.person_outline),
               title: Text('Profil bilgileri eksik'),
               subtitle: Text(
-                'Otomatik form doldurma için "Profil" sekmesinden bilgilerinizi bir kez kaydedin (şifreli olarak yalnızca cihazınızda saklanır).',
+                'Otomatik form doldurma için sağ üstteki "Profil" düğmesinden bilgilerinizi bir kez kaydedin (şifreli olarak yalnızca cihazınızda saklanır).',
               ),
             ),
           ),
       ],
-    );
-  }
-}
-
-/// Category hierarchy, quick shortcuts, sub-options, and free-text note (S-31).
-class ComposerCategorySection extends StatelessWidget {
-  final List<ComplaintTemplate> quickTemplates;
-  final List<ComplaintTemplate> allTemplates;
-  final ComplaintTemplate? activeTemplate;
-  final String selectedGroupId;
-  final String activeTemplateId;
-  final String selectedSubOptionId;
-  final TextEditingController noteController;
-  final TemplateMatch? suggestedTemplate;
-  final VoidCallback onClearDraft;
-  final ValueChanged<ComplaintTemplate> onSelectTemplate;
-  final ValueChanged<String> onSelectGroup;
-  final ValueChanged<String> onSelectSubOption;
-  final ValueChanged<String> onNoteChanged;
-
-  const ComposerCategorySection({
-    super.key,
-    required this.quickTemplates,
-    required this.allTemplates,
-    required this.activeTemplate,
-    required this.selectedGroupId,
-    required this.activeTemplateId,
-    required this.selectedSubOptionId,
-    required this.noteController,
-    required this.suggestedTemplate,
-    required this.onClearDraft,
-    required this.onSelectTemplate,
-    required this.onSelectGroup,
-    required this.onSelectSubOption,
-    required this.onNoteChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final tpl = activeTemplate;
-    final filtered = allTemplates
-        .where(
-          (t) => t.groupIds.isEmpty || t.groupIds.contains(selectedGroupId),
-        )
-        .toList();
-    final currentSubId = filtered.any((t) => t.id == activeTemplateId)
-        ? activeTemplateId
-        : (filtered.isNotEmpty ? filtered.first.id : null);
-
-    return ComposerSectionCard(
-      title: '1. Kategori & Şikayet Konusu',
-      trailing: TextButton(
-        onPressed: onClearDraft,
-        child: const Text('Temizle'),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Hızlı Seçim (Sık Kullanılanlar)',
-            style: Theme.of(context).textTheme.labelSmall,
-          ),
-          const SizedBox(height: 6),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: quickTemplates.map((t) {
-                final selected = t.id == activeTemplateId;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ActionChip(
-                    avatar: Icon(
-                      selected ? Icons.check_circle : Icons.star_outline,
-                      size: 16,
-                    ),
-                    backgroundColor: selected
-                        ? Theme.of(context).colorScheme.primaryContainer
-                        : null,
-                    label: Text(t.shortTitle),
-                    onPressed: () => onSelectTemplate(t),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-          const SizedBox(height: 14),
-          DropdownButtonFormField<String>(
-            key: ValueKey('grp_$selectedGroupId'),
-            initialValue: kTemplateGroups.any((g) => g.id == selectedGroupId)
-                ? selectedGroupId
-                : kTemplateGroups.first.id,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Ana Kategori',
-              prefixIcon: Icon(Icons.category_outlined),
-              border: OutlineInputBorder(),
-            ),
-            items: kTemplateGroups
-                .map(
-                  (g) => DropdownMenuItem(
-                    value: g.id,
-                    child: Text(g.title, overflow: TextOverflow.ellipsis),
-                  ),
-                )
-                .toList(),
-            onChanged: (groupId) {
-              if (groupId != null) onSelectGroup(groupId);
-            },
-          ),
-          const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.only(left: 12),
-            child: DropdownButtonFormField<String>(
-              key: ValueKey('tpl_${selectedGroupId}_$currentSubId'),
-              initialValue: currentSubId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Alt Kategori (Şikayet Konusu)',
-                prefixIcon: Icon(Icons.subdirectory_arrow_right),
-                border: OutlineInputBorder(),
-              ),
-              items: filtered
-                  .map(
-                    (t) => DropdownMenuItem(
-                      value: t.id,
-                      child: Text(t.title, overflow: TextOverflow.ellipsis),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (tplId) {
-                if (tplId == null) return;
-                for (final t in allTemplates) {
-                  if (t.id == tplId) {
-                    onSelectTemplate(t);
-                    return;
-                  }
-                }
-              },
-            ),
-          ),
-          if (tpl != null && tpl.subOptions.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Theme.of(context)
-                    .colorScheme
-                    .surfaceContainerHighest
-                    .withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Durum Detayı (metni otomatik uyarlar):',
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: tpl.subOptions.map((opt) {
-                      final activeOpt =
-                          tpl.resolveSubOption(selectedSubOptionId)?.id ==
-                              opt.id;
-                      return ChoiceChip(
-                        label: Text(opt.label),
-                        selected: activeOpt,
-                        onSelected: (_) {
-                          if (!activeOpt) onSelectSubOption(opt.id);
-                        },
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          TextField(
-            controller: noteController,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'Kısa notunuz (opsiyonel — otomatik konu önerir)',
-              hintText: 'Örn: Kaldırıma araç park etmiş, yaya geçişi kapanmış',
-              border: OutlineInputBorder(),
-            ),
-            onChanged: onNoteChanged,
-          ),
-          if (suggestedTemplate != null) ...[
-            const SizedBox(height: 8),
-            ActionChip(
-              avatar: const Icon(Icons.lightbulb_outline, size: 18),
-              label: Text(
-                'Önerilen konu: ${suggestedTemplate!.template.shortTitle} (Uygula)',
-              ),
-              onPressed: () => onSelectTemplate(suggestedTemplate!.template),
-            ),
-          ],
-        ],
-      ),
     );
   }
 }
@@ -574,21 +380,23 @@ class ComposerLocationSection extends StatelessWidget {
           ),
           if (latitude != null && longitude != null) ...[
             const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Koordinat (${locationSource.name.toUpperCase()}): '
+                '${latitude!.toStringAsFixed(5)}, ${longitude!.toStringAsFixed(5)}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
             Row(
               children: [
-                Expanded(
-                  child: Text(
-                    'Koordinat (${locationSource.name.toUpperCase()}): '
-                    '${latitude!.toStringAsFixed(5)}, ${longitude!.toStringAsFixed(5)}',
-                    style: Theme.of(context).textTheme.bodySmall,
+                Flexible(
+                  child: FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: const Text('Metne GPS ekle'),
+                    selected: includeCoordinatesInText,
+                    onSelected: onToggleIncludeCoordinates,
                   ),
-                ),
-                const SizedBox(width: 4),
-                FilterChip(
-                  visualDensity: VisualDensity.compact,
-                  label: const Text('Metne GPS ekle'),
-                  selected: includeCoordinatesInText,
-                  onSelected: onToggleIncludeCoordinates,
                 ),
                 IconButton(
                   key: const ValueKey('clear_coords_btn'),
@@ -616,439 +424,3 @@ class ComposerLocationSection extends StatelessWidget {
   }
 }
 
-/// Photo strip, plate verification chips, vehicle info, and observed-at row (S-31).
-class ComposerPhotoSection extends StatelessWidget {
-  final ComplaintTemplate? template;
-  final List<ComposerPhotoItem> photos;
-  final List<PlateCandidate> unverifiedPlates;
-  final List<PlateCandidate> verifiedPlates;
-  final TextEditingController vehicleController;
-  final String observedAtLabel;
-  final bool isBusyPlate;
-  final VoidCallback onPickCamera;
-  final VoidCallback onPickGallery;
-  final ValueChanged<ComposerPhotoItem> onTapPhoto;
-  final ValueChanged<int> onRemovePhoto;
-  final ValueChanged<String> onVerifyPlate;
-  final ValueChanged<String> onRemovePlate;
-  final VoidCallback onAddManualPlate;
-  final ValueChanged<String> onVehicleChanged;
-  final VoidCallback onEditObservedAt;
-
-  const ComposerPhotoSection({
-    super.key,
-    required this.template,
-    required this.photos,
-    required this.unverifiedPlates,
-    required this.verifiedPlates,
-    required this.vehicleController,
-    required this.observedAtLabel,
-    required this.isBusyPlate,
-    required this.onPickCamera,
-    required this.onPickGallery,
-    required this.onTapPhoto,
-    required this.onRemovePhoto,
-    required this.onVerifyPlate,
-    required this.onRemovePlate,
-    required this.onAddManualPlate,
-    required this.onVehicleChanged,
-    required this.onEditObservedAt,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ComposerSectionCard(
-      title: '2. Fotoğraf & Plaka',
-      trailing: isBusyPlate
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (template?.requiresPlate == true && photos.isEmpty)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: Theme.of(context)
-                    .colorScheme
-                    .secondaryContainer
-                    .withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.info_outline, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Hatalı park şikayetlerinde fotoğraf eklemeniz işlem yapılması için çok daha faydalıdır.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: onPickCamera,
-                  icon: const Icon(Icons.camera_alt_outlined),
-                  label: const Text('Fotoğraf Çek'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: onPickGallery,
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('Galeriden Seç'),
-                ),
-              ),
-            ],
-          ),
-          if (photos.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 76,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: photos.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, idx) {
-                  final p = photos[idx];
-                  return Stack(
-                    children: [
-                      InkWell(
-                        onTap: p.bytes == null ? null : () => onTapPhoto(p),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: p.bytes != null
-                              ? Image.memory(
-                                  p.bytes!,
-                                  width: 76,
-                                  height: 76,
-                                  cacheWidth: 180,
-                                  fit: BoxFit.cover,
-                                )
-                              : Container(
-                                  width: 76,
-                                  height: 76,
-                                  color: Colors.black12,
-                                  child: const Icon(Icons.image),
-                                ),
-                        ),
-                      ),
-                      Positioned(
-                        top: 2,
-                        right: 2,
-                        child: InkWell(
-                          onTap: () => onRemovePhoto(idx),
-                          child: const CircleAvatar(
-                            radius: 10,
-                            backgroundColor: Colors.black54,
-                            child: Icon(
-                              Icons.close,
-                              size: 12,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Fotoğrafa dokunarak plaka yakınlaştırma ekranını tekrar açabilirsiniz.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              ...unverifiedPlates.map(
-                (cand) => InputChip(
-                  avatar: const Icon(Icons.help_outline, size: 16),
-                  backgroundColor: Colors.amber.withValues(alpha: 0.25),
-                  label: Text('Onayla: ${cand.plate}'),
-                  onPressed: () => onVerifyPlate(cand.canonical),
-                  onDeleted: () => onRemovePlate(cand.canonical),
-                ),
-              ),
-              ...verifiedPlates.map(
-                (cand) => InputChip(
-                  avatar: const Icon(Icons.verified_outlined, size: 16),
-                  label: Text(cand.plate),
-                  onDeleted: () => onRemovePlate(cand.canonical),
-                ),
-              ),
-              ActionChip(
-                avatar: const Icon(Icons.add, size: 16),
-                label: const Text('Plaka Ekle'),
-                onPressed: onAddManualPlate,
-              ),
-            ],
-          ),
-          if (template?.requiresPlate == true) ...[
-            const SizedBox(height: 10),
-            TextField(
-              controller: vehicleController,
-              decoration: const InputDecoration(
-                labelText: 'Araç marka / renk (opsiyonel — 112 ihbarı için)',
-                hintText: 'Örn: Beyaz Renault Megane',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-              onChanged: onVehicleChanged,
-            ),
-          ],
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    observedAtLabel,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                TextButton.icon(
-                  key: const ValueKey('edit_observed_at_btn'),
-                  onPressed: onEditObservedAt,
-                  icon: const Icon(Icons.edit_calendar_outlined, size: 16),
-                  label: const Text('Değiştir'),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Related open prior complaints checklist for citation (S-31).
-class ComposerHistoryCitationSection extends StatelessWidget {
-  final List<PriorComplaintMatch> relatedHistory;
-  final List<String> referencedRecordIds;
-  final void Function(String recordId, bool checked) onToggleRecord;
-
-  const ComposerHistoryCitationSection({
-    super.key,
-    required this.relatedHistory,
-    required this.referencedRecordIds,
-    required this.onToggleRecord,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (relatedHistory.isEmpty) return const SizedBox.shrink();
-    return ComposerSectionCard(
-      title: '4. İlgili Açık Geçmiş Şikayetler (${relatedHistory.length})',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Seçtiğiniz açık kayıtlar kurum ve takip numarasıyla dilekçeye eklenir:',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 6),
-          ...relatedHistory.map((m) {
-            final checked = referencedRecordIds.contains(m.record.id);
-            final track = m.record.trackingNumber.isNotEmpty
-                ? ' • Takip: ${m.record.trackingNumber}'
-                : '';
-            return CheckboxListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              value: checked,
-              title: Text('${m.record.formattedDate} — ${m.reasonLabel}$track'),
-              subtitle: Text(
-                '${m.record.templateTitle} (${m.record.shortLocation})',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              onChanged: (val) => onToggleRecord(m.record.id, val == true),
-            );
-          }),
-        ],
-      ),
-    );
-  }
-}
-
-/// Petition text editors, target portal chips, parking tip, and submit CTA (S-31).
-class ComposerSubmissionSection extends StatelessWidget {
-  final ComplaintTemplate? template;
-  final List<PortalAdapter> availablePortals;
-  final List<String> selectedPortalIds;
-  final TextEditingController descriptionController;
-  final TextEditingController ihbar112Controller;
-  final bool show112Editor;
-  final bool showMunicipalEditor;
-  final bool showParkingMunicipalityHint;
-  final bool onlyWhatsAppSelected;
-  final VoidCallback onRefreshText;
-  final ValueChanged<String> on112TextChanged;
-  final ValueChanged<String> onMunicipalTextChanged;
-  final void Function(String portalId, bool selected) onTogglePortal;
-  final VoidCallback onSubmit;
-
-  const ComposerSubmissionSection({
-    super.key,
-    required this.template,
-    required this.availablePortals,
-    required this.selectedPortalIds,
-    required this.descriptionController,
-    required this.ihbar112Controller,
-    required this.show112Editor,
-    required this.showMunicipalEditor,
-    required this.showParkingMunicipalityHint,
-    required this.onlyWhatsAppSelected,
-    required this.onRefreshText,
-    required this.on112TextChanged,
-    required this.onMunicipalTextChanged,
-    required this.onTogglePortal,
-    required this.onSubmit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ComposerSectionCard(
-      title: '5. Dilekçe Metni & Hedef Kurumlar',
-      trailing: TextButton.icon(
-        onPressed: onRefreshText,
-        icon: const Icon(Icons.refresh, size: 18),
-        label: const Text('Yenile'),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (show112Editor) ...[
-            TextField(
-              controller: ihbar112Controller,
-              maxLines: 3,
-              decoration: InputDecoration(
-                border: const OutlineInputBorder(),
-                labelText:
-                    '112 İhbar Web Metni (${ihbar112Controller.text.trim().length}/3000 karakter)',
-                helperText: ihbar112Controller.text.trim().length < 50
-                    ? '112 için en az 50 karakter gerekir'
-                    : (ihbar112Controller.text.trim().length > 3000
-                        ? '112 için en fazla 3000 karakter olabilir'
-                        : null),
-              ),
-              onChanged: on112TextChanged,
-            ),
-            if (showMunicipalEditor) const SizedBox(height: 12),
-          ],
-          if (showMunicipalEditor)
-            TextField(
-              controller: descriptionController,
-              maxLines: 7,
-              decoration: InputDecoration(
-                border: const OutlineInputBorder(),
-                labelText:
-                    'Belediye Açıklaması (${descriptionController.text.trim().length}/2000 karakter)',
-                helperText: descriptionController.text.trim().length < 10
-                    ? 'En az 10 karakter gerekir'
-                    : (descriptionController.text.trim().length > 2000
-                        ? 'En fazla 2000 karakter olabilir'
-                        : null),
-              ),
-              onChanged: onMunicipalTextChanged,
-            ),
-          const SizedBox(height: 12),
-          Text(
-            'Hedef Kurumlar (${template?.municipalContentType ?? 'ŞİKAYET'}):',
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: availablePortals.map((portal) {
-              final selected = selectedPortalIds.contains(portal.id);
-              final hasSms = portal.verificationMode ==
-                      PortalVerificationMode.recaptchaAndSmsOtp ||
-                  portal.verificationMode ==
-                      PortalVerificationMode.imageCaptchaAndSmsOtp ||
-                  portal.verificationMode == PortalVerificationMode.smsOtp;
-              return FilterChip(
-                avatar: portal.isWhatsAppChannel
-                    ? const Icon(Icons.chat_outlined, size: 16)
-                    : (portal.authMode == PortalAuthMode.edevletManual
-                        ? const Icon(Icons.account_balance_outlined, size: 16)
-                        : (hasSms
-                            ? const Icon(Icons.sms_outlined, size: 16)
-                            : null)),
-                label: Text(portal.displayName),
-                selected: selected,
-                onSelected: (val) => onTogglePortal(portal.id, val),
-              );
-            }).toList(),
-          ),
-          if (showParkingMunicipalityHint) ...[
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: Colors.amber.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.info_outline, size: 17),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Not: Belediyeler hatalı park cezası kesmez, bu bildirimleri 112\'ye yönlendirir. Belediyeyi yalnızca duba/engelleyici veya zabıta denetimi de talep ediyorsanız ekleyin.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: onSubmit,
-              icon: Icon(
-                onlyWhatsAppSelected
-                    ? Icons.chat_outlined
-                    : (PlatformCapabilities.supportsWebViewAutofill
-                        ? Icons.send_to_mobile
-                        : Icons.open_in_new),
-              ),
-              label: Text(
-                onlyWhatsAppSelected
-                    ? 'WhatsApp ile Gönder'
-                    : (PlatformCapabilities.supportsWebViewAutofill
-                        ? 'Portalı Aç ve Otomatik Doldur'
-                        : 'Kopyala ve Portalı Aç (Web Modu)'),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

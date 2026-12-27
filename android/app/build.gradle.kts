@@ -64,3 +64,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Kamera ekranındaki "son fotoğraflar" alanı (Android 14+, izin gerektirmez).
+    implementation("androidx.photopicker:photopicker-embedded:1.0.0-beta01")
+}

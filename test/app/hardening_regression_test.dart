@@ -16,7 +16,8 @@ import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_record.dart';
 import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
 import 'package:sikayet_uygulamasi/domain/services/service_interfaces.dart';
-import 'package:sikayet_uygulamasi/features/composer/composer_screen.dart';
+import 'package:sikayet_uygulamasi/features/quick/quick_complaint_screen.dart';
+import 'package:sikayet_uygulamasi/features/quick/quick_photo.dart';
 import 'package:sikayet_uygulamasi/main.dart';
 
 /// Secure store wrapper that lets tests pause a write in-flight to reproduce
@@ -269,7 +270,7 @@ void main() {
   });
 
   testWidgets(
-      'P1: Stale async GPS callback after clearing draft does NOT mutate new draft',
+      'P1: A slow GPS answer does NOT replace the address typed meanwhile',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1080, 2400);
@@ -277,7 +278,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final geo = _ControllableGeocodingService();
+    final geo = _ControllableGeocodingService()
+      ..gpsCompleter = Completer<ResolvedAddress?>();
     final controller = AppController(
       secureStore: InMemorySecureKvStore(),
       geocodingService: geo,
@@ -287,22 +289,34 @@ void main() {
     await tester.pumpWidget(SikayetUygulamasiApp(controller: controller));
     await tester.pumpAndSettle();
 
-    // Start slow GPS lookup
-    geo.gpsCompleter = Completer<ResolvedAddress?>();
-    final gpsButton = find.text('GPS Bul');
-    await tester.ensureVisible(gpsButton);
+    await tester.tap(find.text('Fotoğrafsız bildir'));
     await tester.pumpAndSettle();
-    await tester.tap(gpsButton);
-    await tester.pump();
+    await tester.tap(find.text('Kaldırıma Park'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Adres bulunuyor…'), findsOneWidget);
 
-    // Before GPS returns, user taps "Temizle" to start a brand-new draft!
-    final clearBtn = find.text('Temizle');
-    await tester.ensureVisible(clearBtn);
+    // GPS is still searching, so the user types the address.
+    await tester.tap(find.text('Elle yaz'));
     await tester.pump();
-    await tester.tap(clearBtn);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('BEŞİKTAŞ').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Mahalle *'),
+      'BEBEK',
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Cadde / Sokak'),
+      'YAZILAN SOKAK',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Adresi kaydet'));
     await tester.pumpAndSettle();
 
-    // Now the stale GPS response arrives from the old draft
+    // Now the stale GPS response arrives
     geo.gpsCompleter!.complete(
       const ResolvedAddress(
         latitude: 41.045,
@@ -313,8 +327,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Stale street MUST NOT appear in the fresh draft!
     expect(find.text('STALE CADDESİ'), findsNothing);
+    expect(find.text('YAZILAN SOKAK'), findsOneWidget);
   });
 
   testWidgets(
@@ -389,7 +403,7 @@ void main() {
   });
 
   testWidgets(
-      'P0: wipeAllLocalData immediately resets in-memory draft on ComposerScreen',
+      'P0: wipeAllLocalData immediately closes an open complaint',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1080, 2400);
@@ -401,19 +415,22 @@ void main() {
     final controller = AppController(
       secureStore: InMemorySecureKvStore(),
       photoStore: photoStore,
+      geocodingService: _ControllableGeocodingService(),
     );
     await tester.runAsync(() => controller.initialize());
 
     await tester.pumpWidget(SikayetUygulamasiApp(controller: controller));
     await tester.pumpAndSettle();
 
-    // Type sensitive note into active composer draft and let autosave complete
-    final noteField = find.widgetWithText(
-      TextField,
-      'Kısa notunuz (opsiyonel — otomatik konu önerir)',
-    );
+    await tester.tap(find.text('Fotoğrafsız bildir'));
+    await tester.pumpAndSettle();
+
+    // Type a sensitive note, choose a topic, and let autosave complete.
+    final noteField =
+        find.widgetWithText(TextField, 'Kısaca yazın (isteğe bağlı)');
     await tester.enterText(noteField, 'Silinmesi gereken gizli not');
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kaldırıma Park'));
     await tester.pumpAndSettle();
     expect(find.text('Silinmesi gereken gizli not'), findsOneWidget);
 
@@ -423,7 +440,7 @@ void main() {
     await wipeFuture;
     await tester.pumpAndSettle();
 
-    // In-memory ComposerScreen fields MUST be cleared immediately!
+    // The open complaint must be gone, on screen and in storage.
     expect(photoStore.clearAllCalls, 1);
     expect(find.text('Silinmesi gereken gizli not'), findsNothing);
     expect(await controller.draftRepo.loadIfFresh(), isNull);
@@ -433,6 +450,10 @@ void main() {
       'P1: Photo older than 6h without EXIF GPS does NOT overwrite location with live GPS',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final tmpDir = Directory.systemTemp.createTempSync('sikayet_old_photo_');
     final tmpFile = File('${tmpDir.path}${Platform.pathSeparator}old.png');
     // Valid 1x1 transparent PNG so Image.memory & decodeImageFromList succeed
@@ -465,16 +486,11 @@ void main() {
     final preRead = await tester.runAsync(() => readLocalFileBytes(tmpFile.path));
     expect(preRead, isNotNull);
 
-    var consumed = false;
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: ComposerScreen(
-            controller: controller,
-            incomingPhotoPaths: [tmpFile.path],
-            onIncomingConsumed: () => consumed = true,
-            onReuseConsumed: () {},
-          ),
+        home: QuickComplaintScreen(
+          controller: controller,
+          photos: [QuickPhoto(path: tmpFile.path, bytes: preRead!)],
         ),
       ),
     );
@@ -486,11 +502,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
 
-    expect(consumed, isTrue);
+    await tester.tap(find.text('Kaldırıma Park'));
+    await tester.pumpAndSettle();
     expect(geo.readPhotoExifCalls, 1);
     expect(geo.resolveCurrentLocationCalls, 0);
     expect(
-      find.textContaining('Fotoğraf 6 saatten eski ve EXIF konumu yok'),
+      find.textContaining('Fotoğraf 6 saatten eski ve içinde konum yok'),
       findsAtLeastNWidgets(1),
     );
     // Drain autosave timer cleanly before test teardown.

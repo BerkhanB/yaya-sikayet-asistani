@@ -3,13 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sikayet_uygulamasi/app/app_controller.dart';
 import 'package:sikayet_uygulamasi/core/validators/turkish_validators.dart';
+import 'package:sikayet_uygulamasi/data/storage/local_draft_repository.dart';
 import 'package:sikayet_uygulamasi/data/storage/secure_kv_store.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_record.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_template.dart';
 import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
 import 'package:sikayet_uygulamasi/domain/services/service_interfaces.dart';
-import 'package:sikayet_uygulamasi/features/composer/composer_screen.dart';
+import 'package:sikayet_uygulamasi/features/quick/quick_complaint_screen.dart';
 import 'package:sikayet_uygulamasi/features/submission/profile_capture_helper.dart';
 import 'package:sikayet_uygulamasi/portals/cimer_adapter.dart';
 import 'package:sikayet_uygulamasi/portals/edevlet_ebelediye_adapter.dart';
@@ -184,7 +185,7 @@ void main() {
     expect(applied.birthMonth, 'Mart');
   });
 
-  testWidgets('ComposerScreen offers "Yine de Portalı Aç" when only profile fields are missing',
+  testWidgets('complaint screen offers "Yine de Portalı Aç" when only profile fields are missing',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final controller = AppController(
@@ -197,26 +198,23 @@ void main() {
     await tester.runAsync(() => controller.initialize());
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: ComposerScreen(
-            controller: controller,
-            incomingPhotoPaths: const [],
-            onIncomingConsumed: () {},
-            onReuseConsumed: () {},
+        home: QuickComplaintScreen(
+          controller: controller,
+          resume: SavedDraftEntry(
+            draft: ComplaintDraft(
+              templateId: 'sidewalk_parking_vehicle',
+              selectedPortals: const ['ihbar_112'],
+              neighborhood: 'ABBASAĞA',
+            ),
+            savedAt: DateTime.now(),
+            manualDescriptionEdited: false,
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    final submitBtn = find.text('Portalı Aç ve Otomatik Doldur');
-    await tester.scrollUntilVisible(
-      submitBtn,
-      400,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(submitBtn);
-    await tester.pumpAndSettle();
+    final submitBtn = find.text('112 İhbar formunu aç ve doldur');
     await tester.tap(submitBtn);
     await tester.pumpAndSettle();
 

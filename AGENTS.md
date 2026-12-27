@@ -29,7 +29,7 @@ Bu kurallar **hiçbir koşulda esnetilemez**:
 Tüm özellikler aşağıdaki modüler arayüzler üzerinden geliştirilir; UI widget'ları doğrudan platform/portal detayına bağlanmaz:
 
 1. **Platform Soyutlaması (Android + iOS + Web):**
-   - Native-only eklentiler (`dart:io`, `webview_flutter`, `google_mlkit_text_recognition`, `receive_sharing_intent`, `geocoding`) yalnızca `*_mobile.dart` dosyalarında import edilir; Web karşılığı `*_stub.dart` / `*_web.dart`, seçim `*_factory.dart` koşullu export'u ile yapılır.
+   - Native-only eklentiler (`dart:io`, `webview_flutter`, `google_mlkit_text_recognition`, `receive_sharing_intent`, `camera`, `geocoding`) yalnızca `*_mobile.dart` dosyalarında import edilir; Web karşılığı `*_stub.dart` / `*_web.dart`, seçim `*_factory.dart` koşullu export'u ile yapılır.
    - Her yetenek `lib/domain/services/service_interfaces.dart` içindeki bir arayüzün arkasında durur (`PlateRecognitionService`, `GeocodingService`, `ProfileRepository`, `HistoryRepository`, `ShareIntakeService`). Portal gönderimi ekran düzeyinde ayrılır (`PortalSubmissionScreen`, mobil/web).
    - **Web (hafif mod) kuralı:** Uygulama Web'de derlendiğinde derleme hatası veya runtime crash vermemelidir. Web'de desteklenmeyen yetenekler (ör. cross-origin WebView JS enjeksiyonu, ML Kit) temiz fallback'e düşer (ör. *"Metni Kopyala & Portalı Aç"*, manuel plaka girişi).
 2. **Portal Adaptör Sistemi:**

@@ -2,11 +2,17 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_controller.dart';
+import '../../core/platform/file_bytes_factory.dart';
 import '../../core/platform/platform_capabilities.dart';
+import '../../data/storage/local_draft_repository.dart';
 import '../../domain/models/complaint_record.dart';
-import '../composer/composer_screen.dart';
+import '../composer/composer_section_widgets.dart';
 import '../history/history_screen.dart';
 import '../profile/profile_screen.dart';
+import '../quick/quick_capture_factory.dart';
+import '../quick/quick_complaint_screen.dart';
+import '../quick/quick_photo.dart';
+import 'start_view.dart';
 
 class HomeShell extends StatefulWidget {
   final AppController controller;
@@ -18,17 +24,21 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
+  static const _start = 0;
+  static const _history = 1;
+  static const _profile = 2;
+
   final _profileKey = GlobalKey<ProfileScreenState>();
-  int _tabIndex = 0;
-  List<String> _incomingPhotos = const [];
-  ComplaintRecord? _reuseRecord;
+  int _tabIndex = _start;
+
+  /// Page the profile was opened from; its back button returns there.
+  int _profileOrigin = _start;
+  bool _isOpeningDraft = false;
   DateTime? _lastBackPressedAt;
-  int _lastSeenWipeEpoch = 0;
 
   @override
   void initState() {
     super.initState();
-    _lastSeenWipeEpoch = widget.controller.dataWipeEpoch;
     widget.controller.addListener(_onControllerChanged);
     _checkPendingSharedPhotos();
   }
@@ -40,28 +50,101 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _onControllerChanged() {
-    if (widget.controller.dataWipeEpoch != _lastSeenWipeEpoch) {
-      _lastSeenWipeEpoch = widget.controller.dataWipeEpoch;
-      _incomingPhotos = const [];
-      _reuseRecord = null;
-    }
     _checkPendingSharedPhotos();
     if (mounted) setState(() {});
   }
 
+  /// Every share starts its own complaint, so a second car never lands in the
+  /// first car's report. The user can still add it to an unfinished one.
   void _checkPendingSharedPhotos() {
-    if (widget.controller.pendingSharedPhotos.isNotEmpty) {
-      final photos = widget.controller.consumePendingSharedPhotos();
-      setState(() {
-        _incomingPhotos = photos;
-        _tabIndex = 0;
-      });
+    if (!widget.controller.isInitialized ||
+        widget.controller.pendingSharedPhotos.isEmpty) {
+      return;
+    }
+    final paths = widget.controller.consumePendingSharedPhotos();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openShared(paths));
+  }
+
+  Future<void> _openShared(List<String> paths) async {
+    final photos = await _readPhotos(paths);
+    if (!mounted) return;
+    if (photos.length < paths.length) {
+      _showMessage(
+        '${paths.length - photos.length} fotoğraf okunamadı. Lütfen yeniden paylaşın.',
+      );
+    }
+    if (photos.isNotEmpty) await _startComplaint(photos: photos);
+  }
+
+  Future<List<QuickPhoto>> _readPhotos(List<String> paths) async {
+    final photos = <QuickPhoto>[];
+    for (final path in paths) {
+      final bytes = await readLocalFileBytes(path);
+      if (bytes != null) photos.add(QuickPhoto(path: path, bytes: bytes));
+    }
+    return photos;
+  }
+
+  void _showMessage(String text) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _takePhoto() async {
+    try {
+      final photo = await captureQuickPhoto(context);
+      if (photo != null && mounted) {
+        await _startComplaint(photos: [photo]);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage('Fotoğraf alınamadı. Lütfen tekrar deneyin.');
+    }
+  }
+
+  Future<void> _startComplaint({
+    List<QuickPhoto> photos = const [],
+    SavedDraftEntry? resume,
+    ComplaintRecord? reuse,
+  }) {
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => QuickComplaintScreen(
+          controller: widget.controller,
+          photos: photos,
+          resume: resume,
+          reuse: reuse,
+          onAddToUnfinished: photos.isEmpty || resume != null
+              ? null
+              : () => _continueUnfinished(adding: photos),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _continueUnfinished({
+    List<QuickPhoto> adding = const [],
+  }) async {
+    final entry = widget.controller.pendingRecoveredDraft;
+    if (entry == null || _isOpeningDraft) return;
+    _isOpeningDraft = true;
+    try {
+      final paths = entry.draft.photoPaths;
+      final saved = await _readPhotos(paths);
+      if (!mounted) return;
+      if (saved.length < paths.length) {
+        _showMessage(
+          '${paths.length - saved.length} fotoğraf artık telefonda bulunamıyor.',
+        );
+      }
+      widget.controller.dismissRecoveredDraftBanner();
+      _startComplaint(photos: [...saved, ...adding], resume: entry);
+    } finally {
+      _isOpeningDraft = false;
     }
   }
 
   Future<void> _handleBackButton() async {
-    // On Profile tab: warn if there are unsaved changes, then return to Yeni Şikayet tab!
-    if (_tabIndex == 2) {
+    // On Profile tab: warn if there are unsaved changes, then return to where it was opened.
+    if (_tabIndex == _profile) {
       final profileState = _profileKey.currentState;
       if (profileState != null && profileState.hasUnsavedChanges) {
         final action = await showDialog<String>(
@@ -69,7 +152,7 @@ class _HomeShellState extends State<HomeShell> {
           builder: (ctx) => AlertDialog(
             title: const Text('Kaydedilmemiş Profil Değişiklikleri'),
             content: const Text(
-              'Profilde yaptığınız değişiklikleri kaydetmeden ana ekrana dönmek istiyor musunuz?',
+              'Profilde yaptığınız değişiklikleri kaydetmeden geri dönmek istiyor musunuz?',
             ),
             actions: [
               TextButton(
@@ -90,23 +173,23 @@ class _HomeShellState extends State<HomeShell> {
         if (!mounted) return;
         if (action == 'save') {
           final ok = await profileState.saveProfileFromExternal();
-          if (ok && mounted) setState(() => _tabIndex = 0);
+          if (ok && mounted) setState(() => _tabIndex = _profileOrigin);
         } else if (action == 'discard') {
-          setState(() => _tabIndex = 0);
+          setState(() => _tabIndex = _profileOrigin);
         }
         return;
       }
-      setState(() => _tabIndex = 0);
+      setState(() => _tabIndex = _profileOrigin);
       return;
     }
 
-    // On History tab: return to Yeni Şikayet tab instead of closing the app!
-    if (_tabIndex != 0) {
-      setState(() => _tabIndex = 0);
+    // History returns to the start screen instead of closing the app.
+    if (_tabIndex != _start) {
+      setState(() => _tabIndex = _start);
       return;
     }
 
-    // On Yeni Şikayet tab: require double-back within 2.5 seconds to exit.
+    // On the start screen: require double-back within 2.5 seconds to exit.
     final now = DateTime.now();
     if (_lastBackPressedAt == null ||
         now.difference(_lastBackPressedAt!) > const Duration(milliseconds: 2500)) {
@@ -115,7 +198,7 @@ class _HomeShellState extends State<HomeShell> {
         const SnackBar(
           duration: Duration(seconds: 2),
           content: Text(
-            'Uygulamadan çıkmak için tekrar geri basın (taslağınız otomatik kaydedilir).',
+            'Uygulamadan çıkmak için tekrar geri basın.',
           ),
         ),
       );
@@ -163,6 +246,7 @@ class _HomeShellState extends State<HomeShell> {
       'Şikayet Geçmişi',
       'Kişisel Profil',
     ];
+    final showsBottomBar = _tabIndex != _profile;
 
     return PopScope(
       canPop: false,
@@ -175,40 +259,43 @@ class _HomeShellState extends State<HomeShell> {
         appBar: AppBar(
           title: Text(titles[_tabIndex]),
           centerTitle: false,
-          leading: _tabIndex != 0
+          leading: _tabIndex != _start
               ? IconButton(
-                  tooltip: 'Yeni Şikayete Dön',
+                  tooltip: 'Geri',
                   icon: const Icon(Icons.arrow_back),
                   onPressed: _handleBackButton,
                 )
               : null,
+          actions: [
+            if (_tabIndex != _profile)
+              TextButton.icon(
+                onPressed: () => setState(() {
+                  _profileOrigin = _tabIndex;
+                  _tabIndex = _profile;
+                }),
+                icon: const Icon(Icons.person_outline),
+                label: const Text('Profil'),
+              ),
+          ],
         ),
         body: IndexedStack(
           index: _tabIndex,
           children: [
-            ComposerScreen(
-              controller: widget.controller,
-              incomingPhotoPaths: _incomingPhotos,
-              onIncomingConsumed: () {
-                if (_incomingPhotos.isNotEmpty) {
-                  setState(() => _incomingPhotos = const []);
-                }
-              },
-              reuseRecord: _reuseRecord,
-              onReuseConsumed: () {
-                if (_reuseRecord != null) {
-                  setState(() => _reuseRecord = null);
-                }
-              },
+            StartView(
+              banners: ComposerStatusBanners(
+                storageWarning: widget.controller.storageWarning,
+                recoveredDraft: widget.controller.pendingRecoveredDraft,
+                showMissingProfileBanner:
+                    !widget.controller.profile.hasValidTc &&
+                        PlatformCapabilities.supportsWebViewAutofill,
+                onRestoreRecovered: _continueUnfinished,
+                onClearRecovered: widget.controller.clearSavedDraft,
+              ),
+              onStartWithoutPhoto: _startComplaint,
             ),
             HistoryScreen(
               controller: widget.controller,
-              onReuseRecord: (rec) {
-                setState(() {
-                  _reuseRecord = rec;
-                  _tabIndex = 0;
-                });
-              },
+              onReuseRecord: (record) => _startComplaint(reuse: record),
             ),
             ProfileScreen(
               key: _profileKey,
@@ -216,28 +303,52 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ],
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _tabIndex,
-          onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-          destinations: [
-            const NavigationDestination(
-              icon: Icon(Icons.edit_document),
-              label: 'Yeni Şikayet',
-            ),
-            NavigationDestination(
-              icon: Badge.count(
-                count: widget.controller.history.length,
-                isLabelVisible: widget.controller.history.isNotEmpty,
-                child: const Icon(Icons.history),
+        floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+        floatingActionButton: !showsBottomBar ||
+                MediaQuery.viewInsetsOf(context).bottom > 0
+            ? null
+            : SizedBox.square(
+                dimension: 76,
+                child: FloatingActionButton(
+                  tooltip: 'Fotoğraf çekerek bildir',
+                  shape: const CircleBorder(),
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                  onPressed: _takePhoto,
+                  child: const Icon(Icons.photo_camera_outlined, size: 34),
+                ),
               ),
-              label: 'Geçmiş',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.person_outline),
-              label: 'Profil',
-            ),
-          ],
-        ),
+        // Profil is a side page with its own back button.
+        bottomNavigationBar: !showsBottomBar
+            ? null
+            : NavigationBar(
+                selectedIndex: _tabIndex == _start ? 0 : 2,
+                onDestinationSelected: (idx) {
+                  if (idx == 1) {
+                    _takePhoto();
+                  } else {
+                    setState(
+                      () => _tabIndex = idx == 0 ? _start : _history,
+                    );
+                  }
+                },
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.home_outlined),
+                    selectedIcon: Icon(Icons.home),
+                    label: 'Ana Sayfa',
+                  ),
+                  NavigationDestination(
+                    // The round button above covers this spot.
+                    icon: SizedBox(height: 24),
+                    label: 'Fotoğrafla bildir',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.history),
+                    label: 'Geçmiş',
+                  ),
+                ],
+              ),
       ),
     );
   }

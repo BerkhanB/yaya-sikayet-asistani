@@ -5,7 +5,8 @@ import 'package:sikayet_uygulamasi/app/app_controller.dart';
 import 'package:sikayet_uygulamasi/data/geo/istanbul_address_directory.dart';
 import 'package:sikayet_uygulamasi/data/storage/secure_kv_store.dart';
 import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
-import 'package:sikayet_uygulamasi/features/composer/composer_screen.dart';
+import 'package:sikayet_uygulamasi/features/quick/quick_address.dart';
+import 'package:sikayet_uygulamasi/features/quick/quick_address_editor.dart';
 import 'package:sikayet_uygulamasi/features/profile/profile_screen.dart';
 import 'package:sikayet_uygulamasi/portals/istanbul_portals.dart';
 
@@ -86,7 +87,7 @@ void main() {
     });
   });
 
-  group('SearchableOptionField integration in ComposerScreen & ProfileScreen',
+  group('SearchableOptionField integration in QuickAddressEditor & ProfileScreen',
       () {
     void setPhoneViewport(WidgetTester tester) {
       tester.view.physicalSize = const Size(1080, 2400);
@@ -96,7 +97,7 @@ void main() {
     }
 
     testWidgets(
-        'ComposerScreen supports Kadıköy neighborhood & street searchable dropdowns and custom fallback',
+        'QuickAddressEditor supports Kadıköy neighborhood & street searchable dropdowns and custom fallback',
         (tester) async {
       setPhoneViewport(tester);
       SharedPreferences.setMockInitialValues({});
@@ -114,13 +115,10 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: ComposerScreen(
-              controller: controller,
-              incomingPhotoPaths: const [],
-              onIncomingConsumed: () {},
-              onReuseConsumed: () {},
-            ),
+          home: QuickAddressEditor(
+            controller: controller,
+            initial: const QuickAddress(city: 'İSTANBUL', district: 'KADIKÖY'),
+            coordinatesAreUncertain: false,
           ),
         ),
       );

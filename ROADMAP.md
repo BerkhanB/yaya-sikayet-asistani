@@ -48,6 +48,8 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 - [x] **Sağlam JS adaptörleri & sokak kısaltma motoru:** `normAscii` tutarlılığı (`ŞİKAYET`/`EMNİYET`), `büyükdere cd` → `BÜYÜKDERE CADDESİ` token/kısaltma eşleştiricisi + belirsiz çoklu eşleşme uyarısı, DOM hazır bekleme, alan bazlı durum özeti paneli
 - [x] **Olay (Incident) + Çoklu Kurum Başvurusu veri modeli:** Tek olay altında 112 + Beşiktaş ayrı takip no/durum/metin takibi, kalıcı yerel fotoğraf depolama, çözülmüş/taslak kayıtların atıf ve mükerrer kontrolünden hariç tutulması, kurum adlı atıf metni
 - [x] **Otomatik güvenlik, sertleştirme & JS DOM testleri:** `safe_path_validator_test`, `portal_security_guard_test`, `encrypted_storage_test`, `draft_plates_and_incident_test`, `hardening_regression_test`, `geo_utils_test`, `test/adapters/js_adapters_test.mjs`
+- [x] **Fotoğrafla hızlı şikayet:** kamera düğmesi, plaka/konu sorusu, tek kontrol ekranı; paylaşılan fotoğraf yeni şikayet açar
+- [ ] Hızlı akışın gerçek cihaz denemesi (kamera, Android 14+ galeri şeridi, plaka eşiği ayarı)
 - [ ] `docs/ACIK_SORUNLAR.md` P0 ve P1 maddelerinin testleriyle kapatılması
 - [x] Gerçek Android cihazda Beşiktaş Belediyesi denemesi (kullanıcı)
 - [ ] Gerçek Android cihazda 112 İhbar Web canlı form doldurma, dosya seçici ve CAPTCHA doğrulaması (sahte başvuru göndermeden)

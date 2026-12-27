@@ -8,7 +8,7 @@ import 'package:sikayet_uygulamasi/data/storage/secure_kv_store.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_record.dart';
 import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
 import 'package:sikayet_uygulamasi/domain/services/service_interfaces.dart';
-import 'package:sikayet_uygulamasi/features/composer/composer_screen.dart';
+import 'package:sikayet_uygulamasi/features/quick/quick_address_editor.dart';
 import 'package:sikayet_uygulamasi/features/profile/profile_screen.dart';
 import 'package:sikayet_uygulamasi/main.dart';
 
@@ -137,7 +137,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('S-30: ComposerScreen shows OSM attribution when external geocoding is enabled',
+  testWidgets('S-30: address editor shows OSM attribution when external geocoding is enabled',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final controller = AppController(
@@ -150,13 +150,10 @@ void main() {
     await tester.runAsync(() => controller.initialize());
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: ComposerScreen(
-            controller: controller,
-            incomingPhotoPaths: const [],
-            onIncomingConsumed: () {},
-            onReuseConsumed: () {},
-          ),
+        home: QuickAddressEditor(
+          controller: controller,
+          initial: null,
+          coordinatesAreUncertain: false,
         ),
       ),
     );

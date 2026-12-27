@@ -60,7 +60,7 @@ sikayet_uygulamasi/
     │   └── platform/                 # Platform yetenek algılama & conditional exports
     ├── domain/
     │   ├── models/                   # UserProfile, ComplaintDraft, ComplaintRecord, ComplaintTemplate
-    │   └── services/                 # Arayüzler: PlateRecognitionService, GeocodingService, ShareIntakeService,
+    │   └── services/                 # PhotoTriage kuralları; arayüzler: PlateRecognitionService, GeocodingService, ShareIntakeService,
     │                                 # ProfileRepository, HistoryRepository, TemplateMatcherService, TextEnhancerService
     ├── data/
     │   ├── storage/                  # AES-GCM şifreleme; profil, geçmiş, taslak ve fotoğraf depoları
@@ -80,8 +80,9 @@ sikayet_uygulamasi/
     │   ├── whatsapp_adapter.dart     # WhatsApp yönlendirme adaptörü
     │   └── ihbar112_adapter.dart     # 112 İhbar Web adaptörü
     └── features/
-        ├── home/                     # Hızlı şikayet oluşturma & fotoğraf paylaşım girişi
-        ├── composer/                 # Şablon seçimi, konum/plaka, geçmiş atıf seçimi, önizleme
+        ├── home/                     # Ana sayfa (`StartView`), alt çubuk & fotoğraf paylaşım girişi
+        ├── quick/                    # Tüm şikayetler: kamera, plaka/konu sorusu, her parçası ayrı değişen kontrol ekranı
+        ├── composer/                 # Ortak parçalar: adres alanları, plaka doğrulama, tarih seçimi, uyarılar
         ├── submission/               # Gömülü WebView doldurma ekranı (ve Web Kopyala/Aç ekranı)
         ├── history/                  # Geçmiş şikayetler, takip numarası girişi, Talep Sorgula
         └── profile/                  # Kişisel bilgiler, varsayılan adresler, yedekleme

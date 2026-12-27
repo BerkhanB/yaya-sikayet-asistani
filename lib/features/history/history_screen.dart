@@ -150,13 +150,17 @@ class HistoryScreen extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-          child: Row(
+          // Wraps on narrow phones and with large text.
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                'Kayıtlı Olaylar (${records.length})',
-                style: Theme.of(context).textTheme.titleMedium,
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Text(
+                  'Kayıtlı Olaylar (${records.length})',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
-              const Spacer(),
               TextButton.icon(
                 onPressed: () => _exportJson(context),
                 icon: const Icon(Icons.download_outlined, size: 18),

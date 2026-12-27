@@ -1,3 +1,4 @@
+import '../core/validators/turkish_validators.dart';
 import 'besiktas_adapter.dart';
 import 'bridge360_adapter.dart';
 import 'cimer_adapter.dart';
@@ -466,3 +467,13 @@ const List<PortalAdapter> kNationalPortalAdapters = [
   CimerPortalAdapter(),
   EdevletEbelediyeAdapter(),
 ];
+
+/// Official spelling of an İstanbul district, or null when it is not one.
+String? resolveIstanbulDistrict(String raw) {
+  final folded = TurkishValidators.foldToAsciiUpper(raw);
+  if (folded.isEmpty) return null;
+  for (final d in kIstanbulDistricts) {
+    if (TurkishValidators.foldToAsciiUpper(d) == folded) return d;
+  }
+  return null;
+}
