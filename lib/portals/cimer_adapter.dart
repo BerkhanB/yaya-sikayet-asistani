@@ -5,9 +5,12 @@ import '../domain/models/complaint_template.dart';
 import '../domain/models/user_profile.dart';
 import 'portal_adapter.dart';
 
-/// CİMER adapter with manual e-Devlet login (`authHostnames` navigation-only,
-/// zero password storage, zero JS on e-Devlet) + post-login assisted text fill
-/// and 1-tap guided copy-paste snippets.
+/// CİMER adapter supporting:
+/// 1) Assisted autofill on `cimer.gov.tr` (T.C., Ad, Soyad, Doğum Tarihi, Telefon;
+///    Kimlik Seri No, KVKK on ilk açılış ve SMS doğrulama kullanıcıda),
+/// 2) Manual e-Devlet authentication (`authHostnames` navigation-only, zero password
+///    storage, zero JS ever injected on `turkiye.gov.tr`),
+/// 3) Post-login/post-verification text fill and 1-tap guided copy-paste snippets.
 class CimerPortalAdapter extends PortalAdapter {
   const CimerPortalAdapter();
 
@@ -57,6 +60,9 @@ class CimerPortalAdapter extends PortalAdapter {
       PortalFillCapability.guidedCopyPaste;
 
   @override
+  bool get autoRunAutofillOnLoad => true;
+
+  @override
   String get autofillScriptAsset => 'assets/adapters/cimer_guided.js';
 
   @override
@@ -67,7 +73,7 @@ class CimerPortalAdapter extends PortalAdapter {
 
   @override
   String get humanStepNote =>
-      '1) CİMER\'de "e-Devlet ile Giriş" yapın (uygulama e-Devlet ekranına erişmez). 2) Başvuru ekranında üstteki 1-dokunuş kopyala çiplerini veya "Doldur" butonunu kullanıp başvuruyu onaylayın.';
+      'cimer.gov.tr formunda T.C., ad, soyad, doğum tarihi ve telefon otomatik doldurulur (Kimlik Seri No, KVKK ve SMS doğrulama sizde). e-Devlet girişi seçerseniz uygulama o ekrana dokunmaz; giriş sonrası başvuru ekranında metni doldurabilir veya kopyala çiplerini kullanabilirsiniz.';
 
   String _formatAddress(ComplaintDraft draft) {
     final street = GeoUtils.expandTurkishStreetAbbreviations(draft.street);
@@ -83,6 +89,25 @@ class CimerPortalAdapter extends PortalAdapter {
       if (draft.extraAddress.trim().isNotEmpty) draft.extraAddress.trim(),
     ];
     return parts.join(', ');
+  }
+
+  static String _formatBirthDateIso(UserProfile profile) {
+    final year = int.tryParse(profile.birthYear.trim());
+    final day = int.tryParse(profile.birthDay.trim());
+    final monthName = profile.birthMonth.trim();
+    final monthIdx = TurkishValidators.turkishMonths.indexOf(monthName);
+    if (year == null ||
+        year < 1900 ||
+        year > 2100 ||
+        day == null ||
+        day < 1 ||
+        day > 31 ||
+        monthIdx < 0) {
+      return '';
+    }
+    final mm = (monthIdx + 1).toString().padLeft(2, '0');
+    final dd = day.toString().padLeft(2, '0');
+    return '$year-$mm-$dd';
   }
 
   @override
@@ -127,6 +152,12 @@ class CimerPortalAdapter extends PortalAdapter {
   }) {
     return {
       'portalName': displayName,
+      'tc': profile.identityNumber.trim(),
+      'firstName': profile.firstName.trim(),
+      'lastName': profile.lastName.trim(),
+      'birthDateIso': _formatBirthDateIso(profile),
+      'phone': profile.normalizedPhone ?? '',
+      'autoCheckConsents': profile.autoCheckConsents,
       'contentType': template.municipalContentType,
       'description': draft.descriptionForPortal(id).trim(),
       'photoCount': draft.photoPaths.length,

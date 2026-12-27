@@ -23,11 +23,11 @@ class EdevletEbelediyeAdapter extends PortalAdapter {
 
   @override
   String get entryUrl =>
-      'https://www.turkiye.gov.tr/icisleri-bakanligi-e-belediye-bilgi-sistemi-istek-sikayet-talebi';
+      'https://www.turkiye.gov.tr/icisleri-e-devlet-istek-sikayet-talebinde-bulunma-4696';
 
   @override
   String? get trackingUrl =>
-      'https://www.turkiye.gov.tr/icisleri-bakanligi-e-belediye-bilgi-sistemi-istek-sikayet-talebi';
+      'https://www.turkiye.gov.tr/icisleri-e-devlet-istek-sikayet-talebinde-bulunma-4696';
 
   @override
   Set<String> get allowedHostnames => const {

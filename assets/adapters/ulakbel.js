@@ -738,6 +738,8 @@
         }
       }
 
+      enhanceOtpInputs();
+
       const mandatoryFailed = fields.some(
         (f) => f.mandatory && f.status !== "filled" && f.status !== "manual"
       );
@@ -761,6 +763,31 @@
     }
   }
 
+  function enhanceOtpInputs() {
+    if (typeof document === "undefined" || !document.querySelectorAll) return 0;
+    let count = 0;
+    for (const el of Array.from(document.querySelectorAll("input"))) {
+      const t = String(el.type || "text").toLowerCase();
+      if (t !== "text" && t !== "tel" && t !== "number" && t !== "") continue;
+      const sig = normAscii(
+        (el.name || "") + " " + (el.id || "") + " " + (el.placeholder || "") + " " + (el.className || "")
+      );
+      if (/(CAPTCHA|GUVENLIK|RESIM|\bTC\b|TCKIMLIK|TCKN|KIMLIK|TELEFON|GSM|\bCEP\b)/.test(sig)) continue;
+      if (/(OTP|SMS|ONAY.?KOD|DOGRULAMA.?KOD|VERIFY.?CODE|ONAYKODU)/.test(sig)) {
+        if (typeof el.setAttribute === "function") {
+          el.setAttribute("autocomplete", "one-time-code");
+          el.setAttribute("inputmode", "numeric");
+        }
+        count++;
+      }
+    }
+    if (typeof MutationObserver !== "undefined" && !globalScope.__sikayetOtpObserver && document.body) {
+      globalScope.__sikayetOtpObserver = new MutationObserver(() => enhanceOtpInputs());
+      globalScope.__sikayetOtpObserver.observe(document.body, { childList: true, subtree: true });
+    }
+    return count;
+  }
+
   globalScope.__sikayetAutofill = runAutofill;
   globalScope.__sikayetScrollToPhoto = function () {
     const fileInput =
@@ -781,6 +808,7 @@
       normAscii,
       normalizeNeighborhood,
       mapApplicationType,
+      enhanceOtpInputs,
       setBootstrapSelect,
       runAutofill,
     };

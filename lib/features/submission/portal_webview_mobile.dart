@@ -20,6 +20,7 @@ import '../../portals/portal_security_guard.dart';
 import '../../portals/ulakbel_adapter.dart';
 import '../../portals/whatsapp_adapter.dart';
 import 'portal_submission_result.dart';
+import 'profile_capture_helper.dart';
 
 /// Native Android/iOS embedded WebView screen with strict HTTPS origin guard
 /// and per-field autofill verification panel.
@@ -63,6 +64,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   String? _statusMessage;
   String? _securityError;
   AutofillExecutionReport? _lastReport;
+  CapturedProfileFields _capturedProfile = const CapturedProfileFields();
 
   PortalAdapter get _currentPortal => widget.portals[_portalIndex];
 
@@ -90,6 +92,16 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   ) async {
     try {
       final decoded = jsonDecode(rawMessage);
+      if (decoded is Map<String, dynamic> &&
+          decoded['type'] == 'profileCapture') {
+        final rawFields = decoded['fields'];
+        if (rawFields is Map<String, dynamic>) {
+          _capturedProfile = _capturedProfile.merge(
+            CapturedProfileFields.fromRawMap(rawFields),
+          );
+        }
+        return;
+      }
       if (decoded is Map<String, dynamic> &&
           decoded['type'] == 'consentEvent') {
         final portalId = (decoded['portalId'] ?? '').toString();
@@ -248,6 +260,18 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                     'Güvenlik engeli: Beklenen resmi alan adı (${_currentPortal.allowedHostnames.join(", ")}) doğrulanamadı. Otomatik doldurma engellendi.';
               }
             });
+            if (allowed &&
+                _loadError == null &&
+                _currentPortal.supportsAssistedJsFill &&
+                _webController != null) {
+              try {
+                await _webController!.runJavaScript(
+                  ProfileCaptureHelper.buildPassiveCaptureScript(
+                    _currentPortal,
+                  ),
+                );
+              } catch (_) {}
+            }
             if (allowed &&
                 _loadError == null &&
                 !_hasAutoFilledForCurrent &&
@@ -553,6 +577,8 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    await _syncAndOfferSaveCapturedProfile();
+    if (!mounted) return;
     Navigator.of(context).pop(
       PortalSubmissionResult(
         incidentId: _incidentId,
@@ -560,6 +586,74 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         remainingPortalIds: _remainingPortalIds,
       ),
     );
+  }
+
+  Future<void> _syncAndOfferSaveCapturedProfile() async {
+    final webController = _webController;
+    final portal = _currentPortal;
+    if (webController != null &&
+        _loadError == null &&
+        portal.supportsAssistedJsFill) {
+      try {
+        final currentUrl = await webController.currentUrl();
+        if (PortalSecurityGuard.isAllowedUrlString(currentUrl, portal)) {
+          final raw = await webController.runJavaScriptReturningResult(
+            'window.__sikayetReadProfileCapture ? JSON.stringify(window.__sikayetReadProfileCapture()) : ""',
+          );
+          var text = raw.toString().trim();
+          if (text.startsWith('"') && text.endsWith('"')) {
+            try {
+              final unquoted = jsonDecode(text);
+              if (unquoted is String) text = unquoted;
+            } catch (_) {}
+          }
+          if (text.isNotEmpty && text != 'null') {
+            final decoded = jsonDecode(text);
+            if (decoded is Map<String, dynamic>) {
+              _capturedProfile = _capturedProfile.merge(
+                CapturedProfileFields.fromRawMap(decoded),
+              );
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    final diff = _capturedProfile.diffMissingFrom(widget.controller.profile);
+    _capturedProfile = const CapturedProfileFields();
+    if (diff.isEmpty || !mounted) return;
+
+    final lines = diff.summaryLines().join('\n');
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Bilgilerinizi Cihazınıza Kaydetmek İster misiniz?'),
+        content: Text(
+          '$lines\n\nBu bilgiler yalnızca sizin cihazınızda şifreli (AES-256-GCM) olarak saklanır; biz kesinlikle toplamıyoruz ve hiçbir sunucuya gönderilmez. Sonraki başvurularda formları otomatik doldurmak için kullanılır.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Hayır, Kaydetme'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Evet, Cihazıma Kaydet'),
+          ),
+        ],
+      ),
+    );
+    if (save == true && mounted) {
+      await widget.controller.saveProfile(
+        diff.applyTo(widget.controller.profile),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Bilgileriniz şifreli olarak cihazınıza kaydedildi.'),
+        ),
+      );
+    }
   }
 
   Widget _buildSaveErrorBanner() {
@@ -662,6 +756,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       _completedPortalIds.add(_currentPortal.id);
     }
 
+    await _syncAndOfferSaveCapturedProfile();
     if (!mounted) return;
     final photoWarn = widget.controller.lastPhotoPersistWarning;
     if (photoWarn != null && photoWarn.isNotEmpty) {

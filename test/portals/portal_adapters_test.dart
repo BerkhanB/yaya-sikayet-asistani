@@ -206,7 +206,7 @@ void main() {
       ),
       ['kadikoy_bel'],
     );
-    // National e-Devlet portals (cimer, edevlet_ebelediye) are appended as nationwide options.
+    // e-Devlet e-Belediye is shown only when no direct web district portal exists.
     expect(
       registry
           .availablePortalsFor(
@@ -216,7 +216,7 @@ void main() {
           )
           .map((p) => p.id)
           .toList(),
-      ['kadikoy_bel', 'ibb_whatsapp', 'cimer', 'edevlet_ebelediye'],
+      ['kadikoy_bel', 'ibb_whatsapp', 'cimer'],
     );
 
     expect(
@@ -236,7 +236,7 @@ void main() {
           )
           .map((p) => p.id)
           .toList(),
-      ['ihbar_112', 'besiktas_bel', 'ibb_whatsapp', 'cimer', 'edevlet_ebelediye'],
+      ['ihbar_112', 'besiktas_bel', 'ibb_whatsapp', 'cimer'],
     );
 
     expect(
@@ -378,7 +378,7 @@ void main() {
       ),
       ['kagithane_bel'],
     );
-    // National e-Devlet portals (cimer, edevlet_ebelediye) are appended as nationwide options.
+    // e-Devlet e-Belediye is shown only when no direct web district portal exists.
     expect(
       registry
           .availablePortalsFor(
@@ -388,7 +388,7 @@ void main() {
           )
           .map((p) => p.id)
           .toList(),
-      ['kagithane_bel', 'ibb_whatsapp', 'cimer', 'edevlet_ebelediye'],
+      ['kagithane_bel', 'ibb_whatsapp', 'cimer'],
     );
 
     expect(
@@ -413,7 +413,6 @@ void main() {
         'esenyurt_whatsapp',
         'ibb_whatsapp',
         'cimer',
-        'edevlet_ebelediye',
       ],
     );
 
@@ -513,8 +512,9 @@ void main() {
 
   test('CimerPortalAdapter requires manual e-Devlet auth and builds copy snippets', () {
     const cimer = CimerPortalAdapter();
+    // CİMER now auto-runs on cimer.gov.tr direct form while staying zero-JS on turkiye.gov.tr.
     expect(cimer.authMode, PortalAuthMode.edevletManual);
-    expect(cimer.autoRunAutofillOnLoad, isFalse);
+    expect(cimer.autoRunAutofillOnLoad, isTrue);
     expect(cimer.supportsAssistedJsFill, isTrue);
 
     final snippets = cimer.buildCopySnippets(

@@ -1177,3 +1177,118 @@ test("cimer_guided refuses to touch login/identity screen and fills post-login t
   assert.equal(radioClicked, true);
   assert.equal(descEl.value, "Yaya geçidi ve kaldırım işgali hakkında resmi şikayet.");
 });
+
+test("cimer_guided fills direct identity form, keeps Kimlik Seri manual, refuses e-Devlet, tags OTP input", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeInput = (name, type = "text", cls = "") => {
+    const attrs = {};
+    return {
+      tagName: "INPUT",
+      type,
+      name,
+      id: name.replace(/\./g, "_"),
+      placeholder: "",
+      className: cls,
+      value: "",
+      checked: false,
+      style: {},
+      dataset: {},
+      attrs,
+      focus() {},
+      dispatchEvent() {},
+      setAttribute(k, v) { attrs[k] = v; },
+      addEventListener() {},
+      closest() { return null; },
+    };
+  };
+
+  const tc = makeInput("Vatandas.TcKimlikNo");
+  const ad = makeInput("Vatandas.Ad");
+  const soyad = makeInput("Vatandas.Soyad");
+  const dogum = makeInput("Vatandas.DogumTarihi", "date");
+  const cep = makeInput("Vatandas.CepTelefonu");
+  const seri = makeInput("Vatandas.SeriSiraNo");
+  const otp = makeInput("Vatandas.OnayKodu", "text", "onaykoduinput");
+  const kvkk = makeInput("Vatandas.KisiselVerilerinKorunmasiKanunu", "checkbox");
+  const all = [tc, ad, soyad, dogum, cep, seri, otp, kvkk];
+
+  // Refuses turkiye.gov.tr completely
+  globalThis.location = { hostname: "giris.turkiye.gov.tr", pathname: "/Giris/gir" };
+  globalThis.document = {
+    querySelector(sel) {
+      if (sel.includes("Vatandas.TcKimlikNo")) return tc;
+      return null;
+    },
+    querySelectorAll() { return all; },
+  };
+  const edevRes = JSON.parse(await cimer.runAutofill({ tc: "10000000146" }));
+  assert.equal(edevRes.fields[0].key, "auth");
+  assert.equal(tc.value, "");
+
+  // Fills cimer.gov.tr direct citizen identity form
+  globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/" };
+  globalThis.document = {
+    querySelector(sel) {
+      return all.find((el) => sel.includes(`name="${el.name}"`)) || null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "input") return all;
+      return [];
+    },
+  };
+  const res = JSON.parse(
+    await cimer.runAutofill({
+      tc: "10000000146",
+      firstName: "Deniz",
+      lastName: "Yılmaz",
+      birthDateIso: "1992-03-05",
+      phone: "5321234567",
+      autoCheckConsents: true,
+    })
+  );
+  assert.equal(res.ok, true);
+  assert.equal(tc.value, "10000000146");
+  assert.equal(ad.value, "Deniz");
+  assert.equal(soyad.value, "Yılmaz");
+  assert.equal(dogum.value, "1992-03-05");
+  assert.equal(cep.value, "5321234567");
+  assert.equal(seri.value, "");
+  assert.equal(kvkk.checked, false);
+  assert.equal(otp.attrs.autocomplete, "one-time-code");
+  assert.equal(otp.attrs.inputmode, "numeric");
+});
+
+test("enhanceOtpInputs tags SMS/OTP inputs in bridge360 and ulakbel without touching CAPTCHA", () => {
+  const mk = (name, placeholder) => {
+    const attrs = {};
+    return {
+      type: "text",
+      name,
+      id: name,
+      placeholder,
+      className: "",
+      attrs,
+      setAttribute(k, v) { attrs[k] = v; },
+    };
+  };
+  const smsInput = mk("smsCode", "SMS Onay Kodu");
+  const captchaInput = mk("captchaText", "Güvenlik Kodu");
+  const tcInput = mk("tcNo", "T.C. Kimlik No");
+  globalThis.document = {
+    querySelectorAll() { return [smsInput, captchaInput, tcInput]; },
+  };
+  assert.equal(besiktas.enhanceOtpInputs(), 1);
+  assert.equal(smsInput.attrs.autocomplete, "one-time-code");
+  assert.equal(smsInput.attrs.inputmode, "numeric");
+  assert.equal(captchaInput.attrs.autocomplete, undefined);
+  assert.equal(tcInput.attrs.autocomplete, undefined);
+
+  const ulakSms = mk("onay_kodu", "Doğrulama Kodu");
+  const ulakCap = mk("resim_kodu", "Resimdeki Güvenlik Kodu");
+  globalThis.document = {
+    querySelectorAll() { return [ulakSms, ulakCap]; },
+  };
+  assert.equal(ulakbel.enhanceOtpInputs(), 1);
+  assert.equal(ulakSms.attrs.autocomplete, "one-time-code");
+  assert.equal(ulakCap.attrs.autocomplete, undefined);
+});

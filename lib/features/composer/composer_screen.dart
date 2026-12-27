@@ -1206,7 +1206,9 @@ class _ComposerScreenState extends State<ComposerScreen>
       portalDescriptions: portalDescs,
     );
 
-    // S-16: Validate mandatory profile & location fields before launching portals.
+    // S-16 + opt-in profile capture: keep missing event neighborhood blocking,
+    // but allow opening the portal when only profile fields are missing so the
+    // user can fill them on the portal and optionally save them locally.
     final missingFields = widget.controller.profile.missingFieldsFor(
       portals: portals,
       draft: finalDraft,
@@ -1214,22 +1216,45 @@ class _ComposerScreenState extends State<ComposerScreen>
     );
     if (missingFields.isNotEmpty) {
       if (!mounted) return;
-      await showDialog<void>(
+      final hasNeighborhoodGap = missingFields.contains('Olay Mahallesi');
+      if (hasNeighborhoodGap) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Eksik Zorunlu Bilgiler'),
+            content: Text(
+              'Portal açılmadan önce aşağıdaki bilgileri tamamlayın:\n${missingFields.map((m) => '• $m').join('\n')}',
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Tamam'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+      final openAnyway = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Eksik Zorunlu Bilgiler'),
+          title: const Text('Profil Bilgileri Eksik'),
           content: Text(
-            'Portal açılmadan önce aşağıdaki bilgileri tamamlayın:\n${missingFields.map((m) => '• $m').join('\n')}',
+            'Aşağıdaki bilgiler profilinizde henüz kayıtlı değil:\n${missingFields.map((m) => '• $m').join('\n')}\n\nİsterseniz portalda kendiniz doldurup sonrasında cihazınıza şifreli kaydedebilirsiniz.',
           ),
           actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Geri Dön'),
+            ),
             FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Tamam'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Yine de Portalı Aç'),
             ),
           ],
         ),
       );
-      return;
+      if (openAnyway != true || !mounted) return;
     }
 
     // Enforce per-portal final min/max character limits before opening WebView.
