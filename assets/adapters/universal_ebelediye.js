@@ -620,6 +620,7 @@
       ).filter(
         (el) => el.id !== "uyrukCheckbox" && el.id !== "GizliSikayet"
       );
+      let uncheckedKvkkTarget = null;
       if (kvkkBoxes.length > 0) {
         const rememberedMap =
           payload.autoCheckConsents === true &&
@@ -712,6 +713,18 @@
               : "Daha önce onayladığınız için işaretlendi"
           );
         } else {
+          const firstUnchecked = kvkkBoxes.find((b) => !b.checked);
+          if (firstUnchecked) {
+            uncheckedKvkkTarget =
+              (firstUnchecked.closest && firstUnchecked.closest("label, .form-group, .checkbox, tr, .row")) ||
+              firstUnchecked.parentElement ||
+              firstUnchecked;
+            highlightField(
+              uncheckedKvkkTarget,
+              "⚠️ KVKK onay kutusunu işaretleyin (sonraki başvurularda otomatik hatırlanır)",
+              "warn"
+            );
+          }
           record(
             "kvkk",
             "KVKK Onayı",
@@ -776,6 +789,8 @@
         if (typeof firstProblem.element.scrollIntoView === "function") {
           firstProblem.element.scrollIntoView({ behavior: "smooth", block: "center" });
         }
+      } else if (uncheckedKvkkTarget && typeof uncheckedKvkkTarget.scrollIntoView === "function") {
+        uncheckedKvkkTarget.scrollIntoView({ behavior: "smooth", block: "center" });
       } else if (photoEl && typeof photoEl.scrollIntoView === "function") {
         photoEl.scrollIntoView({ behavior: "smooth", block: "center" });
       } else {

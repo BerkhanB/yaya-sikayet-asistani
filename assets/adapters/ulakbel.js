@@ -669,8 +669,20 @@
 
       // 9. KVKK onay kutusu (S-33: ilk açılışta kullanıcı işaretler; "Kişi Bilgilerimi Gizle"ye ASLA dokunma!)
       const kvkkBox = findKvkkCheckbox();
+      let uncheckedKvkkTarget = null;
       if (kvkkBox) {
         const res = handleKvkkCheckboxWithMemory(kvkkBox, payload);
+        if (res.status === "manual" || res.status === "missing") {
+          uncheckedKvkkTarget =
+            (kvkkBox.closest && kvkkBox.closest("label, .form-group, .checkbox, div")) ||
+            kvkkBox.parentElement ||
+            kvkkBox;
+          highlightField(
+            uncheckedKvkkTarget,
+            "⚠️ KVKK onay kutusunu işaretleyin (sonraki başvurularda otomatik hatırlanır)",
+            "warn"
+          );
+        }
         record("kvkk", "KVKK Onayı", res.status, true, res.detail);
       }
 
@@ -729,6 +741,8 @@
         if (typeof firstProblem.element.scrollIntoView === "function") {
           firstProblem.element.scrollIntoView({ behavior: "smooth", block: "center" });
         }
+      } else if (uncheckedKvkkTarget && typeof uncheckedKvkkTarget.scrollIntoView === "function") {
+        uncheckedKvkkTarget.scrollIntoView({ behavior: "smooth", block: "center" });
       } else if (photoEl && typeof photoEl.scrollIntoView === "function") {
         photoEl.scrollIntoView({ behavior: "smooth", block: "center" });
       } else {

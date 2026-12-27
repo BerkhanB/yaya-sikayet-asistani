@@ -1646,3 +1646,95 @@ test("cimer_guided hides photo prompt on hidden input, highlights İleri, picks 
   cimer.stopStepWatcher();
   delete globalThis.SikayetBridge;
 });
+
+test("bridge360 finds KVKK label across table row, highlights and scrolls on 1st visit, auto-checks on 2nd visit", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const sentEvents = [];
+  globalThis.SikayetBridge = { postMessage(msg) { sentEvents.push(JSON.parse(msg)); } };
+
+  const labelText = "KVKK metnini okudum ve kabul ediyorum";
+  const expectedHash = besiktas.hashConsentText(labelText);
+  let scrolledRow = false;
+  const row = {
+    tagName: "TR",
+    textContent: labelText,
+    style: {},
+    attrs: {},
+    parentNode: { insertBefore() {} },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    scrollIntoView() { scrolledRow = true; },
+    querySelectorAll() { return []; },
+  };
+  const emptyTd = { tagName: "TD", textContent: "", parentElement: row };
+  const listeners = {};
+  const kvkkBox = {
+    id: "isKvkk",
+    checked: false,
+    dataset: {},
+    parentElement: emptyTd,
+    click() {
+      this.checked = !this.checked;
+      if (listeners.change) listeners.change({ isTrusted: false });
+    },
+    addEventListener(type, fn) { listeners[type] = fn; },
+    closest(sel) { return sel.includes("tr") ? row : null; },
+  };
+  const descEl = {
+    tagName: "TEXTAREA",
+    value: "",
+    offsetParent: {},
+    focus() {},
+    dispatchEvent() {},
+    scrollIntoView() {},
+  };
+  globalThis.document = {
+    getElementById(id) { return id === "isKvkk" ? kvkkBox : null; },
+    querySelector(sel) {
+      if (sel.includes('textarea[ng-model="form.content"]')) return descEl;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes("isKvkk")) return [kvkkBox];
+      return [];
+    },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+
+  // 1st visit: no remembered hash -> highlights & scrolls to row, emits consentEvent on trusted toggle.
+  const firstRes = JSON.parse(
+    await besiktas.runAutofill({
+      portalId: "besiktas_bel",
+      formType: "bridge360_v1",
+      description: "Test şikayet",
+      autoCheckConsents: true,
+      rememberedConsents: {},
+    })
+  );
+  assert.equal(firstRes.fields.find((f) => f.key === "kvkk").status, "manual");
+  assert.equal(row.attrs["data-sikayet-highlighted"], "warn");
+  assert.equal(scrolledRow, true);
+
+  kvkkBox.checked = true;
+  listeners.change({ isTrusted: true });
+  assert.equal(sentEvents.length, 1);
+  assert.equal(sentEvents[0].action, "approve");
+  assert.equal(sentEvents[0].textHash, expectedHash);
+
+  // 2nd visit: matching remembered hash -> auto-checks and reports filled without warning!
+  kvkkBox.checked = false;
+  delete row.attrs["data-sikayet-highlighted"];
+  const secondRes = JSON.parse(
+    await besiktas.runAutofill({
+      portalId: "besiktas_bel",
+      formType: "bridge360_v1",
+      description: "Test şikayet",
+      autoCheckConsents: true,
+      rememberedConsents: { isKvkk: { textHash: expectedHash, approvedDate: "27.12.2026" } },
+    })
+  );
+  assert.equal(kvkkBox.checked, true);
+  assert.equal(secondRes.fields.find((f) => f.key === "kvkk").status, "filled");
+  assert.equal(row.attrs["data-sikayet-highlighted"], undefined);
+
+  delete globalThis.SikayetBridge;
+});
