@@ -2634,3 +2634,310 @@ test("cimer_guided guides inside open Yasal Bilgilendirme modal, clears orange g
     cimer.stopYasalWatcher();
   }
 });
+
+test("cimer_guided handles all 5 real CIMER screens (identity -> btnOnayKoduGonder, sms_otp -> btnGirisYap, Step 1 basvuru_type, Step 2 Basvuru_Metin + Dosya Seçiniz, Step 3 Kurum + sozlesmeModal -> btnBasvuruyuTamamla)", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeNode = (extra = {}) => {
+    const listeners = {};
+    const node = {
+      style: {},
+      attrs: {},
+      dataset: {},
+      previousElementSibling: null,
+      parentNode: {
+        insertBefore(pill, ref) {
+          ref.previousElementSibling = pill;
+          pill.__owner = ref;
+        },
+      },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+      dispatchEvent(ev) { (listeners[ev.type] || []).forEach((fn) => fn(ev)); },
+      focus() {},
+      scrollIntoView() {},
+      getBoundingClientRect() { return { width: 120, height: 36 }; },
+      ...extra,
+    };
+    return node;
+  };
+  const makePill = () => {
+    const p = {
+      className: "",
+      textContent: "",
+      style: {},
+      classList: { contains: (c) => p.className.split(/\s+/).includes(c) },
+      remove() {
+        if (p.__owner && p.__owner.previousElementSibling === p) {
+          p.__owner.previousElementSibling = null;
+        }
+      },
+    };
+    return p;
+  };
+
+  try {
+    // --- Screen 1: / identity form with remembered KVKK & filled idSerial -> highlights #btnOnayKoduGonder ---
+    const kvkkBody = { textContent: "1. Veri Sorumlusu 6698 sayılı Kanun uyarınca aydınlatma metni." };
+    const kvkkHash = cimer.hashConsentText(kvkkBody.textContent);
+    const kvkkBox = makeNode({
+      tagName: "INPUT",
+      type: "checkbox",
+      name: "Vatandas.KisiselVerilerinKorunmasiKanunu",
+      checked: false,
+      closest() { return makeNode({ textContent: "KVKK Metni" }); },
+    });
+    let otpBtnClicked = false;
+    const sendOtpBtn = makeNode({
+      id: "btnOnayKoduGonder",
+      textContent: "Onay kodu gönder",
+      click() { otpBtnClicked = true; },
+    });
+    const s1Fields = {
+      'input[name="Vatandas.TcKimlikNo"]': makeNode({ tagName: "INPUT", value: "" }),
+      'input[name="Vatandas.Ad"]': makeNode({ tagName: "INPUT", value: "" }),
+      'input[name="Vatandas.Soyad"]': makeNode({ tagName: "INPUT", value: "" }),
+      'input[name="Vatandas.DogumTarihi"]': makeNode({ tagName: "INPUT", type: "date", value: "" }),
+      'input[name="Vatandas.CepTelefonu"]': makeNode({ tagName: "INPUT", value: "" }),
+      'input[name="Vatandas.SeriSiraNo"]': makeNode({ tagName: "INPUT", value: "" }),
+      'input[name="Vatandas.KisiselVerilerinKorunmasiKanunu"]': kvkkBox,
+      "#kvkkModal .modal-body": kvkkBody,
+    };
+    globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/" };
+    globalThis.document = {
+      getElementById(id) { return id === "btnOnayKoduGonder" ? sendOtpBtn : null; },
+      querySelector(sel) { return s1Fields[sel] || null; },
+      querySelectorAll() { return []; },
+      createElement: makePill,
+    };
+
+    const s1Res = JSON.parse(
+      await cimer.runAutofill({
+        portalId: "cimer",
+        formType: "cimer",
+        tc: "10000000146",
+        firstName: "Deniz",
+        lastName: "Yılmaz",
+        birthDateIso: "1992-03-15",
+        phone: "5321234567",
+        idSerial: "A12B34567",
+        autoCheckConsents: true,
+        rememberedConsents: { kvkk: { textHash: kvkkHash, approvedDate: "27.12.2026" } },
+      })
+    );
+    assert.equal(s1Res.step, "identity");
+    assert.equal(kvkkBox.checked, true);
+    assert.equal(sendOtpBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(otpBtnClicked, false);
+
+    // --- Screen 2: / #OnayKoduArea SMS OTP -> 6 digits highlight #btnGirisYap ---
+    const otpArea = makeNode({ id: "OnayKoduArea" });
+    const otpInput = makeNode({ id: "Vatandas_OnayKodu", name: "Vatandas.OnayKodu", value: "" });
+    let loginBtnClicked = false;
+    const loginBtn = makeNode({
+      id: "btnGirisYap",
+      textContent: "Devam Et",
+      click() { loginBtnClicked = true; },
+    });
+    globalThis.document = {
+      getElementById(id) {
+        if (id === "OnayKoduArea") return otpArea;
+        if (id === "Vatandas_OnayKodu") return otpInput;
+        if (id === "btnGirisYap") return loginBtn;
+        return null;
+      },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      createElement: makePill,
+    };
+
+    const s2Res = JSON.parse(await cimer.runAutofill({}));
+    assert.equal(s2Res.step, "sms_otp");
+    assert.equal(otpInput.attrs.autocomplete, "one-time-code");
+    assert.equal(otpInput.attrs["data-sikayet-highlighted"], "guide");
+    otpInput.value = "123456";
+    otpInput.dispatchEvent({ type: "input" });
+    assert.equal(otpInput.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(loginBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(loginBtnClicked, false);
+
+    // --- Screen 3: /Basvuru/ Step 1 (1 Kimlik Bilgileri) ignores readonly #mernisAcikAdres, picks #rdBasvuruTipi5 ---
+    const mernisAddr = makeNode({
+      id: "mernisAcikAdres",
+      tagName: "TEXTAREA",
+      readOnly: true,
+      value: "GIZLI MERNIS ADRESI",
+    });
+    const rdTesekkur = makeNode({ id: "rdBasvuruTipi6", checked: true, click() { this.checked = true; } });
+    const rdSikayet = makeNode({
+      id: "rdBasvuruTipi5",
+      checked: false,
+      click() {
+        rdTesekkur.checked = false;
+        this.checked = true;
+      },
+    });
+    let ileri1Clicked = false;
+    const btnIleri = makeNode({
+      id: "btnIleri",
+      textContent: "İleri",
+      click() { ileri1Clicked = true; },
+    });
+    globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/Basvuru/" };
+    globalThis.document = {
+      getElementById(id) {
+        if (id === "mernisAcikAdres") return mernisAddr;
+        if (id === "rdBasvuruTipi5") return rdSikayet;
+        if (id === "rdBasvuruTipi6") return rdTesekkur;
+        if (id === "btnIleri") return btnIleri;
+        return null;
+      },
+      querySelector(sel) {
+        if (sel === "#basvuruNavWizard li.active") return { textContent: "1 Kimlik Bilgileri" };
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel === "textarea") return [mernisAddr];
+        return [];
+      },
+      createElement: makePill,
+    };
+
+    const s3Res = JSON.parse(
+      await cimer.runAutofill({ contentType: "ŞİKAYET", description: "Başvuru metni" })
+    );
+    assert.equal(s3Res.step, "basvuru_type");
+    assert.equal(rdSikayet.checked, true);
+    assert.equal(rdTesekkur.checked, false);
+    assert.equal(mernisAddr.value, "GIZLI MERNIS ADRESI");
+    assert.equal(btnIleri.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(ileri1Clicked, false);
+
+    // --- Screen 4: /Basvuru/ Step 2 (2 Başvuru Detayı) fills #Basvuru_Metin and highlights .bimer-upload-button ---
+    const metinEl = makeNode({ id: "Basvuru_Metin", name: "Basvuru.Metin", tagName: "TEXTAREA", value: "", readOnly: false });
+    const filesInput = makeNode({ id: "Files", name: "Files", type: "file", files: [] });
+    let uploadScrolled = 0;
+    const uploadBtn = makeNode({
+      className: "btn btn-default bimer-button bimer-upload-button",
+      textContent: "Dosya Seçiniz...",
+      scrollIntoView() { uploadScrolled++; },
+    });
+    const btnIleri2 = makeNode({ id: "btnIleri", textContent: "İleri" });
+    globalThis.document = {
+      getElementById(id) {
+        if (id === "Basvuru_Metin") return metinEl;
+        if (id === "Files") return filesInput;
+        if (id === "btnIleri") return btnIleri2;
+        return null;
+      },
+      querySelector(sel) {
+        if (sel === "#basvuruNavWizard li.active") return { textContent: "2 Başvuru Detayı" };
+        if (sel.includes(".bimer-upload-button")) return uploadBtn;
+        return null;
+      },
+      querySelectorAll() { return []; },
+      createElement: makePill,
+    };
+
+    const s4Res = JSON.parse(
+      await cimer.runAutofill({ description: "Kaldırım işgali hakkında detaylı başvuru.", photoCount: 1 })
+    );
+    assert.equal(s4Res.step, "application");
+    assert.equal(metinEl.value, "Kaldırım işgali hakkında detaylı başvuru.");
+    assert.equal(uploadBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.ok(uploadScrolled >= 1);
+
+    filesInput.files = [{ name: "kanit.jpg" }];
+    filesInput.dispatchEvent({ type: "change" });
+    assert.equal(uploadBtn.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(btnIleri2.attrs["data-sikayet-highlighted"], "guide");
+
+    // --- Screen 5: /Basvuru/ Step 3 (3 Başvuruyu Tamamla) picks Valilik/Belediye, watches #sozlesmeModal -> #btnBasvuruyuTamamla ---
+    const kurumSel = makeNode({
+      id: "BasvuruVatandas_VatandasDefaultSevkKurumId",
+      name: "BasvuruVatandas.VatandasDefaultSevkKurumId",
+      value: "-",
+      options: [
+        { value: "-", text: "Seçiniz" },
+        { value: "44463", text: "İÇİŞLERİ BAKANLIĞI" },
+        { value: "34000", text: "İSTANBUL VALİLİĞİ / İSTANBUL BÜYÜKŞEHİR BELEDİYESİ" },
+      ],
+    });
+    const sozlesmeContainer = makeNode({ textContent: "Yasal bilgilendirmeyi okudum, kabul ediyorum. *" });
+    const chkSozlesme = makeNode({
+      id: "chkKullaniciSozlesmesi",
+      type: "checkbox",
+      checked: false,
+      closest() { return sozlesmeContainer; },
+    });
+    const approveSozlesmeBtn = makeNode({
+      id: "btnYasalBilgilendirmeOnayla",
+      textContent: "Bilgilendirmeyi Onaylıyorum",
+    });
+    const sozlesmeModal = makeNode({
+      id: "sozlesmeModal",
+      textContent: "Yasal Bilgilendirme metni",
+    });
+    let finalClicked = false;
+    const btnTamamla = makeNode({
+      id: "btnBasvuruyuTamamla",
+      textContent: "BAŞVURUYU TAMAMLA",
+      disabled: true,
+      click() { finalClicked = true; },
+    });
+    let modalVisible = false;
+    globalThis.document = {
+      getElementById(id) {
+        if (id === "BasvuruVatandas_VatandasDefaultSevkKurumId") return kurumSel;
+        if (id === "chkKullaniciSozlesmesi") return chkSozlesme;
+        if (id === "btnBasvuruyuTamamla") return btnTamamla;
+        if (id === "sozlesmeModal") return modalVisible ? sozlesmeModal : null;
+        if (id === "btnYasalBilgilendirmeOnayla") return modalVisible ? approveSozlesmeBtn : null;
+        return null;
+      },
+      querySelector(sel) {
+        if (sel === "#basvuruNavWizard li.active") return { textContent: "3 Başvuruyu Tamamla" };
+        if (sel === "#sozlesmeModal .modal-body") return { textContent: "İşbu taahhütname CİMER yasal metni." };
+        return null;
+      },
+      querySelectorAll() { return []; },
+      createElement: makePill,
+    };
+
+    const s5Res = JSON.parse(
+      await cimer.runAutofill({
+        portalId: "cimer",
+        formType: "cimer",
+        targetInstitutions: [
+          "BEŞİKTAŞ BELEDİYESİ",
+          "İSTANBUL VALİLİĞİ / İSTANBUL BÜYÜKŞEHİR BELEDİYESİ",
+          "İÇİŞLERİ BAKANLIĞI",
+        ],
+        autoCheckConsents: true,
+        rememberedConsents: {},
+      })
+    );
+    assert.equal(s5Res.step, "institution");
+    assert.equal(kurumSel.value, "34000");
+    assert.equal(sozlesmeContainer.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(btnTamamla.attrs["data-sikayet-highlighted"], undefined);
+
+    // Open #sozlesmeModal -> highlights #btnYasalBilgilendirmeOnayla
+    modalVisible = true;
+    await new Promise((r) => setTimeout(r, 420));
+    assert.equal(approveSozlesmeBtn.attrs["data-sikayet-highlighted"], "guide");
+
+    // Approve modal -> CİMER checks #chkKullaniciSozlesmesi & enables #btnBasvuruyuTamamla
+    modalVisible = false;
+    chkSozlesme.checked = true;
+    btnTamamla.disabled = false;
+    await new Promise((r) => setTimeout(r, 420));
+    assert.equal(sozlesmeContainer.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(sozlesmeContainer.previousElementSibling, null);
+    assert.equal(btnTamamla.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(finalClicked, false);
+  } finally {
+    cimer.stopStepWatcher();
+    cimer.stopYasalWatcher();
+  }
+});

@@ -69,7 +69,7 @@ class CimerPortalAdapter extends PortalAdapter {
   int get minDescriptionLength => 20;
 
   @override
-  int get maxDescriptionLength => 4000;
+  int get maxDescriptionLength => 3000;
 
   @override
   String get humanStepNote =>
@@ -169,6 +169,8 @@ class CimerPortalAdapter extends PortalAdapter {
       if (cityUpper.isNotEmpty) ...[
         '$cityUpper BÜYÜKŞEHİR BELEDİYESİ',
         '$cityUpper BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI',
+        '$cityUpper VALİLİĞİ / $cityUpper BÜYÜKŞEHİR BELEDİYESİ',
+        '$cityUpper VALİLİĞİ / $cityUpper BELEDİYESİ',
         '$cityUpper VALİLİĞİ',
       ],
       'İÇİŞLERİ BAKANLIĞI',

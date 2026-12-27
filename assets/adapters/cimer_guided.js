@@ -98,6 +98,12 @@
 
   function findInstitutionControl() {
     if (typeof document === "undefined") return null;
+    if (typeof document.getElementById === "function") {
+      const exactSel = document.getElementById("BasvuruVatandas_VatandasDefaultSevkKurumId");
+      if (exactSel && isElementVisible(exactSel)) {
+        return { kind: "select", el: exactSel };
+      }
+    }
     const allSelects = Array.from(document.querySelectorAll("select")).filter(isElementVisible);
     const namedSel = allSelects.find((s) => /(KURUM|BIRIM|IDARE)/i.test((s.name || "") + " " + (s.id || "")));
     if (namedSel) return { kind: "select", el: namedSel };
@@ -153,6 +159,27 @@
     }
   }
 
+  function clearAllGuides() {
+    stopYasalWatcher();
+    if (typeof document === "undefined") return;
+    if (typeof document.querySelectorAll === "function") {
+      document.querySelectorAll(".sikayet-guide-pill").forEach((el) => {
+        if (typeof el.remove === "function") el.remove();
+      });
+      document.querySelectorAll("[data-sikayet-highlighted]").forEach((el) => {
+        if (el.style) {
+          el.style.outline = "";
+          el.style.outlineOffset = "";
+          el.style.boxShadow = "";
+          el.style.borderRadius = "";
+        }
+        if (typeof el.removeAttribute === "function") {
+          el.removeAttribute("data-sikayet-highlighted");
+        }
+      });
+    }
+  }
+
   let yasalWatcherId = null;
 
   function stopYasalWatcher() {
@@ -162,9 +189,21 @@
     }
   }
 
+  function isRealApplicationTextarea(el) {
+    if (!el || !isElementVisible(el)) return false;
+    if (String(el.id || "") === "mernisAcikAdres") return false;
+    if (el.readOnly === true) return false;
+    return true;
+  }
+
   function findVisibleDescriptionTextarea() {
     if (typeof document === "undefined") return null;
+    if (typeof document.getElementById === "function") {
+      const exact = document.getElementById("Basvuru_Metin");
+      if (isRealApplicationTextarea(exact)) return exact;
+    }
     const selectors = [
+      'textarea[name="Basvuru.Metin"]',
       'textarea[name*="BasvuruMetni" i]',
       'textarea[id*="BasvuruMetni" i]',
       'textarea[name*="Metin" i]',
@@ -174,14 +213,14 @@
     if (typeof document.querySelectorAll === "function") {
       for (const sel of selectors) {
         const list = Array.from(document.querySelectorAll(sel));
-        const visible = list.find(isElementVisible);
+        const visible = list.find(isRealApplicationTextarea);
         if (visible) return visible;
       }
     }
     if (typeof document.querySelector === "function") {
       for (const sel of selectors) {
         const el = document.querySelector(sel);
-        if (el && isElementVisible(el)) return el;
+        if (isRealApplicationTextarea(el)) return el;
       }
     }
     return null;
@@ -189,6 +228,21 @@
 
   function findVisibleFileUploadTarget() {
     if (typeof document === "undefined") return null;
+    // Exact CİMER Step 2 wrapper: #basvuruFiles .bimer-upload-button wrapping #Files
+    if (typeof document.querySelector === "function") {
+      const bimerBtn =
+        document.querySelector("#basvuruFiles .bimer-upload-button") ||
+        document.querySelector(".bimer-upload-button");
+      if (bimerBtn && isElementVisible(bimerBtn)) {
+        const exactFile =
+          (typeof document.getElementById === "function" &&
+            document.getElementById("Files")) ||
+          (typeof bimerBtn.querySelector === "function" &&
+            bimerBtn.querySelector('input[type="file"]')) ||
+          null;
+        return { input: exactFile, target: bimerBtn };
+      }
+    }
     let inputs = [];
     if (typeof document.querySelectorAll === "function") {
       inputs = Array.from(document.querySelectorAll('input[type="file"]'));
@@ -245,7 +299,12 @@
   }
 
   function findNextStepButton() {
-    if (typeof document === "undefined" || !document.querySelectorAll) return null;
+    if (typeof document === "undefined") return null;
+    if (typeof document.getElementById === "function") {
+      const exactNext = document.getElementById("btnIleri");
+      if (exactNext && isElementVisible(exactNext)) return exactNext;
+    }
+    if (!document.querySelectorAll) return null;
     const candidates = Array.from(
       document.querySelectorAll('button, a, input[type="submit"], input[type="button"]')
     );
@@ -261,7 +320,12 @@
   }
 
   function findFinalSubmitButton() {
-    if (typeof document === "undefined" || !document.querySelectorAll) return null;
+    if (typeof document === "undefined") return null;
+    if (typeof document.getElementById === "function") {
+      const exactSubmit = document.getElementById("btnBasvuruyuTamamla");
+      if (exactSubmit && isElementVisible(exactSubmit)) return exactSubmit;
+    }
+    if (!document.querySelectorAll) return null;
     const candidates = Array.from(
       document.querySelectorAll('button, a, input[type="submit"], input[type="button"]')
     );
@@ -277,7 +341,15 @@
   }
 
   function findOpenYasalModalApproveButton() {
-    if (typeof document === "undefined" || !document.querySelectorAll) return null;
+    if (typeof document === "undefined") return null;
+    if (typeof document.getElementById === "function") {
+      const exactModal = document.getElementById("sozlesmeModal");
+      const exactBtn = document.getElementById("btnYasalBilgilendirmeOnayla");
+      if (exactModal && isElementVisible(exactModal) && exactBtn && isElementVisible(exactBtn)) {
+        return { modal: exactModal, approveBtn: exactBtn };
+      }
+    }
+    if (!document.querySelectorAll) return null;
     const modals = Array.from(
       document.querySelectorAll(
         '.modal.show, .modal.in, .modal[style*="display: block"], [role="dialog"]'
@@ -305,30 +377,46 @@
 
   function handleYasalBilgilendirmeWithMemory(payload) {
     stopYasalWatcher();
-    if (typeof document === "undefined" || !document.querySelectorAll) return null;
-    const boxes = Array.from(document.querySelectorAll('input[type="checkbox"]')).filter((b) => {
-      if (String(b.name || "") === "Vatandas.KisiselVerilerinKorunmasiKanunu") return false;
-      if (!isElementVisible(b)) return false;
-      const c = (b.closest && b.closest("label, .form-group, .checkbox, .row")) || b.parentElement || b;
-      const t = normAscii(c?.textContent || "");
-      return /(YASAL|BILGILENDIRME|BASVURU SART|OKUDUM|ONAYLIYORUM)/.test(t);
-    });
-    if (boxes.length === 0) return null;
-    const box = boxes[0];
+    if (typeof document === "undefined") return null;
+    let box = null;
+    if (typeof document.getElementById === "function") {
+      const exactBox = document.getElementById("chkKullaniciSozlesmesi");
+      if (exactBox && isElementVisible(exactBox)) box = exactBox;
+    }
+    if (!box && typeof document.querySelectorAll === "function") {
+      const boxes = Array.from(document.querySelectorAll('input[type="checkbox"]')).filter((b) => {
+        if (String(b.name || "") === "Vatandas.KisiselVerilerinKorunmasiKanunu") return false;
+        if (!isElementVisible(b)) return false;
+        const c = (b.closest && b.closest("label, .form-group, .checkbox, .row")) || b.parentElement || b;
+        const t = normAscii(c?.textContent || "");
+        return /(YASAL|BILGILENDIRME|BASVURU SART|OKUDUM|ONAYLIYORUM)/.test(t);
+      });
+      if (boxes.length > 0) box = boxes[0];
+    }
+    if (!box) return null;
     const container =
-      (box.closest && box.closest("label, .form-group, .checkbox, .row")) ||
+      (box.closest && box.closest("div.checkbox, label, .form-group, .checkbox, .row")) ||
       box.parentElement ||
       box;
 
-    if (box.checked === true) {
-      clearElementGuide(container);
-      return { status: "filled", detail: "Onaylı" };
-    }
-
-    const sourceText = String(container?.textContent || "Yasal Bilgilendirme Metni")
+    const modalBody =
+      typeof document.querySelector === "function"
+        ? document.querySelector("#sozlesmeModal .modal-body")
+        : null;
+    const sourceText = String(
+      modalBody?.textContent || container?.textContent || "Yasal Bilgilendirme Metni"
+    )
       .replace(/\s+/g, " ")
       .trim();
     const textHash = hashConsentText(sourceText);
+
+    if (box.checked === true) {
+      const submitBtn = findFinalSubmitButton();
+      if (!submitBtn || submitBtn.disabled !== true) {
+        clearElementGuide(container);
+        return { status: "filled", detail: "Onaylı" };
+      }
+    }
 
     let lastSentAction = "";
     function emitYasalConsent(action) {
@@ -350,9 +438,12 @@
     }
 
     function onYasalChecked() {
+      const submitBtn = findFinalSubmitButton();
+      if (submitBtn && submitBtn.disabled === true) {
+        return false;
+      }
       stopYasalWatcher();
       clearElementGuide(container);
-      const submitBtn = findFinalSubmitButton();
       if (submitBtn) {
         highlightElement(
           submitBtn,
@@ -361,6 +452,7 @@
         );
         scrollToElement(submitBtn);
       }
+      return true;
     }
 
     if ((!box.dataset || box.dataset.sikayetYasalBound !== "1") && typeof box.addEventListener === "function") {
@@ -385,15 +477,15 @@
       try {
         box.checked = true;
         if (typeof globalScope.jQuery === "function") {
-          globalScope.jQuery(box).prop("checked", true);
-        }
-        if (typeof box.dispatchEvent === "function") {
+          globalScope.jQuery(box).prop("checked", true).trigger("change");
+        } else if (typeof box.dispatchEvent === "function") {
           box.dispatchEvent(new Event("change", { bubbles: true }));
         }
       } finally {
         box.__sikayetScriptClick = false;
       }
-      if (box.checked === true) {
+      const submitAfterCheck = findFinalSubmitButton();
+      if (box.checked === true && (!submitAfterCheck || submitAfterCheck.disabled !== true)) {
         clearElementGuide(container);
         return {
           status: "filled",
@@ -416,8 +508,7 @@
       let ticks = 0;
       yasalWatcherId = setInterval(() => {
         ticks++;
-        if (box.checked === true) {
-          onYasalChecked();
+        if (box.checked === true && onYasalChecked()) {
           return;
         }
         const modalInfo = findOpenYasalModalApproveButton();
@@ -456,10 +547,48 @@
 
   function detectCurrentStep() {
     if (isLoginOrIdentityScreen()) return "auth";
-    if (isDirectIdentityForm()) return "identity";
     if (typeof document === "undefined") return "unknown";
+
+    // Screen 2: SMS OTP area (#OnayKoduArea / #Vatandas_OnayKodu)
+    const otpArea =
+      typeof document.getElementById === "function"
+        ? document.getElementById("OnayKoduArea")
+        : null;
+    const otpInput =
+      (typeof document.getElementById === "function" &&
+        document.getElementById("Vatandas_OnayKodu")) ||
+      (typeof document.querySelector === "function" &&
+        document.querySelector('input[name="Vatandas.OnayKodu"]'));
+    if (
+      (otpArea && isElementVisible(otpArea)) ||
+      (otpInput && isElementVisible(otpInput) && !isDirectIdentityForm())
+    ) {
+      return "sms_otp";
+    }
+
+    // Screen 1: direct citizen identity form on /
+    if (isDirectIdentityForm()) return "identity";
+
+    // Screens 3-5: /Basvuru/ 3-step wizard indicator (#basvuruNavWizard li.active)
+    const activeWizardLi =
+      typeof document.querySelector === "function"
+        ? document.querySelector("#basvuruNavWizard li.active")
+        : null;
+    if (activeWizardLi) {
+      const wt = normAscii(activeWizardLi.textContent || "");
+      if (wt.includes("KIMLIK") || /^1\b/.test(wt)) return "basvuru_type";
+      if (wt.includes("DETAY") || /^2\b/.test(wt)) return "application";
+      if (wt.includes("TAMAMLA") || /^3\b/.test(wt)) return "institution";
+    }
+
+    // Fallbacks when wizard nav is absent (legacy mocks / variants)
     if (findVisibleDescriptionTextarea()) return "application";
     if (findInstitutionControl()) return "institution";
+    const tipiPanel =
+      typeof document.getElementById === "function"
+        ? document.getElementById("BasvuruTipiPanel")
+        : null;
+    if (tipiPanel && isElementVisible(tipiPanel)) return "basvuru_type";
     if (findVisibleFileUploadTarget()) return "attachments";
     return "unknown";
   }
@@ -840,11 +969,93 @@
     }
 
     const kvkkEl = document.querySelector('input[name="Vatandas.KisiselVerilerinKorunmasiKanunu"]');
+    const kvkkContainer = kvkkEl
+      ? (kvkkEl.closest && kvkkEl.closest("label, .form-group, .checkbox")) ||
+        kvkkEl.parentElement ||
+        kvkkEl
+      : null;
     if (kvkkEl) {
       const kRes = handleKvkkCheckboxWithMemory(kvkkEl, payload);
       fields.push({ key: "kvkk", label: "KVKK Onayı", status: kRes.status, mandatory: true, detail: kRes.detail });
       if (kRes.status === "filled") filled.push("kvkk");
       else skipped.push("kvkk");
+    }
+
+    const sendOtpBtn =
+      typeof document.getElementById === "function"
+        ? document.getElementById("btnOnayKoduGonder")
+        : null;
+
+    function updateIdentityNextAction() {
+      const serialReady =
+        !seriEl || String(seriEl.value || "").trim().length >= 9;
+      const kvkkReady = !kvkkEl || kvkkEl.checked === true;
+      if (!serialReady && seriEl) {
+        if (sendOtpBtn) clearElementGuide(sendOtpBtn);
+        highlightElement(
+          seriEl,
+          "Kimlik Seri No — Profil'den şifreli/biyometrik kaydedebilir veya elle girebilirsiniz",
+          "#E65100"
+        );
+        scrollToElement(seriEl);
+        return;
+      }
+      if (seriEl) clearElementGuide(seriEl);
+      if (!kvkkReady && kvkkContainer) {
+        if (sendOtpBtn) clearElementGuide(sendOtpBtn);
+        highlightElement(
+          kvkkContainer,
+          "⚠️ KVKK Metni kutusunu onaylayın (sonraki başvurularda otomatik hatırlanır)",
+          "#E65100"
+        );
+        scrollToElement(kvkkContainer);
+        return;
+      }
+      if (kvkkContainer) clearElementGuide(kvkkContainer);
+      if (sendOtpBtn && isElementVisible(sendOtpBtn)) {
+        highlightElement(
+          sendOtpBtn,
+          '✅ Bilgiler hazır — "Onay kodu gönder" butonuna basın',
+          "#2E7D32"
+        );
+        scrollToElement(sendOtpBtn);
+      }
+    }
+
+    updateIdentityNextAction();
+
+    if (
+      seriEl &&
+      typeof seriEl.addEventListener === "function" &&
+      !(seriEl.dataset && seriEl.dataset.sikayetSerialGuideBound === "1")
+    ) {
+      if (seriEl.dataset) seriEl.dataset.sikayetSerialGuideBound = "1";
+      seriEl.addEventListener("input", updateIdentityNextAction);
+      seriEl.addEventListener("change", updateIdentityNextAction);
+    }
+    if (
+      kvkkEl &&
+      typeof kvkkEl.addEventListener === "function" &&
+      !(kvkkEl.dataset && kvkkEl.dataset.sikayetKvkkGuideBound === "1")
+    ) {
+      if (kvkkEl.dataset) kvkkEl.dataset.sikayetKvkkGuideBound = "1";
+      kvkkEl.addEventListener("change", updateIdentityNextAction);
+    }
+    const kvkkModalApprove =
+      typeof document.getElementById === "function"
+        ? document.getElementById("kvkkMetniOnay")
+        : null;
+    if (
+      kvkkModalApprove &&
+      typeof kvkkModalApprove.addEventListener === "function" &&
+      !(kvkkModalApprove.dataset && kvkkModalApprove.dataset.sikayetKvkkModalGuideBound === "1")
+    ) {
+      if (kvkkModalApprove.dataset) kvkkModalApprove.dataset.sikayetKvkkModalGuideBound = "1";
+      kvkkModalApprove.addEventListener("click", () => {
+        if (typeof setTimeout === "function") {
+          setTimeout(updateIdentityNextAction, 150);
+        }
+      });
     }
 
     enhanceOtpInputs();
@@ -905,9 +1116,8 @@
         state.lastSavedPayload
       ) {
         state.lastKnownStep = current;
-        if (state.filledSteps.has(current)) return;
-        state.filledSteps.add(current);
-        await sleep(300);
+        clearAllGuides();
+        await sleep(250);
         const res = await runAutofill(state.lastSavedPayload);
         if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
           globalScope.SikayetBridge.postMessage(res);
@@ -1016,9 +1226,121 @@
 
       const step = detectCurrentStep();
 
-      // Step 1: cimer.gov.tr direct citizen identity form
+      // Screen 1: cimer.gov.tr direct citizen identity form
       if (step === "identity") {
         fillDirectIdentityForm(data, fields, filled, skipped);
+        ensureStepWatcher(data);
+        return JSON.stringify({ ok: true, step, fields, filled, skipped, warnings });
+      }
+
+      // Screen 2: SMS OTP verification screen (#OnayKoduArea)
+      if (step === "sms_otp") {
+        const otpEl =
+          (typeof document.getElementById === "function" &&
+            document.getElementById("Vatandas_OnayKodu")) ||
+          document.querySelector('input[name="Vatandas.OnayKodu"]');
+        const loginBtn =
+          typeof document.getElementById === "function"
+            ? document.getElementById("btnGirisYap")
+            : null;
+        if (otpEl && typeof otpEl.setAttribute === "function") {
+          otpEl.setAttribute("autocomplete", "one-time-code");
+          otpEl.setAttribute("inputmode", "numeric");
+        }
+        const updateOtpGuide = () => {
+          const ready = otpEl && String(otpEl.value || "").trim().length >= 6;
+          if (ready && loginBtn) {
+            if (otpEl) clearElementGuide(otpEl);
+            highlightElement(
+              loginBtn,
+              '✅ Onay kodu girildi — "Devam Et" butonuna basın',
+              "#2E7D32"
+            );
+            scrollToElement(loginBtn);
+          } else if (otpEl) {
+            if (loginBtn) clearElementGuide(loginBtn);
+            highlightElement(
+              otpEl,
+              "📱 SMS ile gelen 6 haneli onay kodunu girin",
+              "#0277BD"
+            );
+            scrollToElement(otpEl);
+          }
+        };
+        updateOtpGuide();
+        if (
+          otpEl &&
+          typeof otpEl.addEventListener === "function" &&
+          !(otpEl.dataset && otpEl.dataset.sikayetOtpGuideBound === "1")
+        ) {
+          if (otpEl.dataset) otpEl.dataset.sikayetOtpGuideBound = "1";
+          otpEl.addEventListener("input", updateOtpGuide);
+        }
+        fields.push({
+          key: "smsOtp",
+          label: "SMS Onay Kodu",
+          status: "manual",
+          mandatory: true,
+          detail: "SMS ile gelen 6 haneli kodu girip Devam Et'e basın",
+        });
+        skipped.push("smsOtp");
+        ensureStepWatcher(data);
+        return JSON.stringify({ ok: true, step, fields, filled, skipped, warnings });
+      }
+
+      // Screen 3: /Basvuru/ Wizard Step 1 (1 Kimlik Bilgileri — choose Başvuru Türü, click İleri)
+      if (step === "basvuru_type") {
+        const want = normAscii(data.contentType || "ŞİKAYET");
+        const isRequest = want === "TALEP" || want === "ISTEK";
+        const radioId = isRequest ? "rdBasvuruTipi1" : "rdBasvuruTipi5";
+        const chosenLabel = isRequest ? "İstek" : "Şikayet";
+        const exactRadio =
+          typeof document.getElementById === "function"
+            ? document.getElementById(radioId)
+            : null;
+        let selected = false;
+        if (exactRadio) {
+          if (!exactRadio.checked && typeof exactRadio.click === "function") {
+            exactRadio.click();
+          }
+          exactRadio.checked = true;
+          if (typeof globalScope.jQuery === "function") {
+            globalScope.jQuery(exactRadio).prop("checked", true).trigger("change");
+          } else if (typeof exactRadio.dispatchEvent === "function") {
+            exactRadio.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          selected = true;
+          fields.push({
+            key: "contentType",
+            label: "Başvuru Türü",
+            status: "filled",
+            mandatory: true,
+            detail: chosenLabel,
+          });
+          filled.push("contentType");
+        } else {
+          const fallbackRes = selectApplicationTypeRadio(data.contentType);
+          selected = fallbackRes.status === "filled";
+          fields.push({
+            key: "contentType",
+            label: "Başvuru Türü",
+            status: selected ? "filled" : "manual",
+            mandatory: true,
+            detail: selected ? fallbackRes.detail : chosenLabel,
+          });
+          if (selected) filled.push("contentType");
+          else skipped.push("contentType");
+        }
+
+        const nextBtn = findNextStepButton();
+        if (nextBtn) {
+          highlightElement(
+            nextBtn,
+            '✅ Başvuru türü seçildi (' + chosenLabel + ') — "İleri" butonuna basın',
+            "#2E7D32"
+          );
+          scrollToElement(nextBtn);
+        }
         ensureStepWatcher(data);
         return JSON.stringify({ ok: true, step, fields, filled, skipped, warnings });
       }
