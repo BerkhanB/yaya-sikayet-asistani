@@ -27,6 +27,10 @@
     return "fnv1a-" + (h >>> 0).toString(16) + "-" + clean.length;
   }
 
+  function sleep(ms) {
+    return new Promise((r) => setTimeout(r, ms));
+  }
+
   /**
    * Hard privacy guard: NEVER touch e-Devlet (`turkiye.gov.tr`), `/hesap/`,
    * `/giris`, or any page containing a password input.
@@ -50,6 +54,35 @@
   function isDirectIdentityForm() {
     if (typeof document === "undefined") return false;
     return Boolean(document.querySelector('input[name="Vatandas.TcKimlikNo"]'));
+  }
+
+  function findInstitutionControl() {
+    if (typeof document === "undefined") return null;
+    const nativeSel =
+      document.querySelector('select[name*="Kurum" i]') ||
+      document.querySelector('select[id*="Kurum" i]');
+    if (nativeSel) return { kind: "select", el: nativeSel };
+    const searchInput =
+      document.querySelector('input[name*="Kurum" i]') ||
+      document.querySelector('input[id*="Kurum" i]') ||
+      document.querySelector('input[placeholder*="Kurum" i]');
+    if (searchInput) return { kind: "input", el: searchInput };
+    return null;
+  }
+
+  function detectCurrentStep() {
+    if (isLoginOrIdentityScreen()) return "auth";
+    if (isDirectIdentityForm()) return "identity";
+    if (typeof document === "undefined") return "unknown";
+    const descEl =
+      document.querySelector('textarea[name*="BasvuruMetni" i]') ||
+      document.querySelector('textarea[id*="BasvuruMetni" i]') ||
+      document.querySelector('textarea[name*="Metin" i]') ||
+      document.querySelector('textarea[name*="Aciklama" i]') ||
+      document.querySelector("textarea");
+    if (descEl) return "application";
+    if (findInstitutionControl()) return "institution";
+    return "unknown";
   }
 
   function setInputValue(el, value) {
@@ -150,40 +183,62 @@
     return count;
   }
 
+  function postConsentEvent(action, payload, textHash) {
+    if (!globalScope.SikayetBridge || !globalScope.SikayetBridge.postMessage) return;
+    globalScope.SikayetBridge.postMessage(
+      JSON.stringify({
+        type: "consentEvent",
+        action,
+        portalId: (payload && payload.portalId) || "cimer",
+        formType: (payload && payload.formType) || "cimer",
+        checkboxKey: "kvkk",
+        textHash,
+        labelPreview: "CİMER KVKK Aydınlatma Metni",
+      })
+    );
+  }
+
   function handleKvkkCheckboxWithMemory(box, payload) {
     if (!box) return { status: "skipped", detail: "" };
+    // Hash from actual CİMER Bootstrap modal body text when present.
+    const modalBody = document.querySelector("#kvkkModal .modal-body");
+    const modalEl = document.getElementById ? document.getElementById("kvkkModal") : null;
     const container =
       (box.closest && box.closest("label, .form-group, .checkbox")) ||
       box.parentElement ||
       box;
-    const labelText = String(container?.textContent || "KVKK Aydınlatma Metni")
+    const sourceText = String(
+      modalBody?.textContent || modalEl?.textContent || container?.textContent || "CİMER KVKK Aydınlatma Metni"
+    )
       .replace(/\s+/g, " ")
       .trim();
-    const textHash = hashConsentText(labelText);
-    const key = "kvkk";
+    const textHash = hashConsentText(sourceText);
 
+    // Bind trusted click listeners to #kvkkMetniOnay / #kvkkMetinIptal inside Bootstrap modal.
+    const approveBtn = document.getElementById ? document.getElementById("kvkkMetniOnay") : null;
+    if (approveBtn && (!approveBtn.dataset || approveBtn.dataset.sikayetConsentBound !== "1") && typeof approveBtn.addEventListener === "function") {
+      if (approveBtn.dataset) approveBtn.dataset.sikayetConsentBound = "1";
+      approveBtn.addEventListener("click", (ev) => {
+        if (ev && ev.isTrusted === false) return;
+        postConsentEvent("approve", payload, textHash);
+      });
+    }
+    const cancelBtn = document.getElementById ? document.getElementById("kvkkMetinIptal") : null;
+    if (cancelBtn && (!cancelBtn.dataset || cancelBtn.dataset.sikayetConsentBound !== "1") && typeof cancelBtn.addEventListener === "function") {
+      if (cancelBtn.dataset) cancelBtn.dataset.sikayetConsentBound = "1";
+      cancelBtn.addEventListener("click", (ev) => {
+        if (ev && ev.isTrusted === false) return;
+        postConsentEvent("revoke", payload, textHash);
+      });
+    }
     if (
       (!box.dataset || box.dataset.sikayetConsentBound !== "1") &&
       typeof box.addEventListener === "function"
     ) {
       if (box.dataset) box.dataset.sikayetConsentBound = "1";
       box.addEventListener("change", (ev) => {
-        if (!ev || ev.isTrusted !== true || box.__sikayetScriptClick === true) {
-          return;
-        }
-        if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-          globalScope.SikayetBridge.postMessage(
-            JSON.stringify({
-              type: "consentEvent",
-              action: box.checked ? "approve" : "revoke",
-              portalId: payload.portalId || "cimer",
-              formType: payload.formType || "cimer",
-              checkboxKey: key,
-              textHash,
-              labelPreview: labelText.slice(0, 80),
-            })
-          );
-        }
+        if (!ev || ev.isTrusted !== true || box.__sikayetScriptClick === true) return;
+        postConsentEvent(box.checked ? "approve" : "revoke", payload, textHash);
       });
     }
 
@@ -193,15 +248,20 @@
       typeof payload.rememberedConsents === "object"
         ? payload.rememberedConsents
         : {};
-    const saved = rememberedMap[key];
+    const saved = rememberedMap.kvkk;
     if (saved && saved.textHash && textHash && saved.textHash === textHash) {
-      if (!box.checked) {
-        box.__sikayetScriptClick = true;
-        try {
-          box.click();
-        } finally {
-          box.__sikayetScriptClick = false;
+      // Set checked directly WITHOUT clicking so Bootstrap #kvkkModal does NOT open.
+      box.__sikayetScriptClick = true;
+      try {
+        box.checked = true;
+        if (typeof globalScope.jQuery === "function") {
+          globalScope.jQuery(box).prop("checked", true);
         }
+        if (typeof box.dispatchEvent === "function") {
+          box.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      } finally {
+        box.__sikayetScriptClick = false;
       }
       if (box.checked === true) {
         return {
@@ -212,7 +272,7 @@
         };
       }
     }
-    return { status: "manual", detail: "KVKK onay kutusunu kendiniz işaretleyin" };
+    return { status: "manual", detail: "KVKK metnini onaylayınca sonraki başvurularda hatırlanır" };
   }
 
   function selectApplicationTypeRadio(rawType) {
@@ -240,43 +300,96 @@
     return { status: "skipped", detail: "" };
   }
 
+  async function selectTargetInstitution(targetName, fallbackName) {
+    const wanted = [targetName, fallbackName]
+      .map((s) => String(s || "").trim())
+      .filter(Boolean);
+    if (wanted.length === 0) return { status: "skipped", detail: "" };
+
+    const ctrl = findInstitutionControl();
+    if (!ctrl) return { status: "skipped", detail: "" };
+
+    // 1. Native <select>
+    if (ctrl.kind === "select") {
+      const sel = ctrl.el;
+      const options = Array.from(sel.options || []).filter((o) => {
+        const t = normAscii(o.text || "");
+        return t && !/^SEC/.test(t);
+      });
+      for (const query of wanted) {
+        const qNorm = normAscii(query);
+        const exact = options.filter((o) => normAscii(o.text) === qNorm);
+        const chosenList =
+          exact.length > 0
+            ? exact
+            : options.filter((o) => normAscii(o.text).includes(qNorm));
+        if (chosenList.length === 1) {
+          const chosen = chosenList[0];
+          sel.value = chosen.value;
+          if (typeof globalScope.jQuery === "function") {
+            globalScope.jQuery(sel).val(chosen.value).trigger("change");
+          } else if (typeof sel.dispatchEvent === "function") {
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          if (String(sel.value) === String(chosen.value)) {
+            return { status: "filled", detail: chosen.text.trim() };
+          }
+        } else if (chosenList.length > 1) {
+          highlightElement(sel, "Birden fazla kurum eşleşti — lütfen seçin: " + query, "#E65100");
+          return { status: "ambiguous", detail: chosenList.length + " eşleşme" };
+        }
+      }
+      return { status: "missing", detail: "Hedef kurum listede bulunamadı" };
+    }
+
+    // 2. Searchable input / Select2 autocomplete
+    const input = ctrl.el;
+    const query = wanted[0];
+    const qNorm = normAscii(query);
+    setInputValue(input, query);
+
+    const deadline = Date.now() + 2500;
+    let items = [];
+    while (Date.now() < deadline) {
+      items = Array.from(
+        document.querySelectorAll(
+          ".select2-results__option, .ui-menu-item, .autocomplete-suggestion, [role='option']"
+        )
+      ).filter((el) => {
+        const t = normAscii(el.textContent || "");
+        return t && !/ARANIYOR|BULUNAMADI|YUKLENIYOR/.test(t);
+      });
+      if (items.length > 0) break;
+      await sleep(150);
+    }
+
+    const exact = items.filter((el) => normAscii(el.textContent) === qNorm);
+    const matching =
+      exact.length > 0
+        ? exact
+        : items.filter((el) => normAscii(el.textContent).includes(qNorm));
+
+    if (matching.length === 1) {
+      const chosen = matching[0];
+      const label = String(chosen.textContent || "").trim();
+      if (typeof chosen.click === "function") chosen.click();
+      return { status: "filled", detail: label };
+    }
+    if (matching.length > 1) {
+      highlightElement(input, "Birden fazla kurum eşleşti — lütfen listeden seçin", "#E65100");
+      return { status: "ambiguous", detail: matching.length + " eşleşme" };
+    }
+    highlightElement(input, "Kurum otomatik seçilemedi — listeden seçin: " + query, "#E65100");
+    return { status: "manual", detail: "Arama yazıldı: " + query };
+  }
+
   function fillDirectIdentityForm(payload, fields, filled, skipped) {
     const bindings = [
-      {
-        key: "tc",
-        label: "T.C. Kimlik No",
-        selector: 'input[name="Vatandas.TcKimlikNo"]',
-        value: payload.tc || "",
-        mandatory: true,
-      },
-      {
-        key: "firstName",
-        label: "Ad",
-        selector: 'input[name="Vatandas.Ad"]',
-        value: payload.firstName || "",
-        mandatory: true,
-      },
-      {
-        key: "lastName",
-        label: "Soyad",
-        selector: 'input[name="Vatandas.Soyad"]',
-        value: payload.lastName || "",
-        mandatory: true,
-      },
-      {
-        key: "birthDate",
-        label: "Doğum Tarihi",
-        selector: 'input[name="Vatandas.DogumTarihi"]',
-        value: payload.birthDateIso || "",
-        mandatory: true,
-      },
-      {
-        key: "phone",
-        label: "Cep Telefonu",
-        selector: 'input[name="Vatandas.CepTelefonu"]',
-        value: payload.phone || "",
-        mandatory: true,
-      },
+      { key: "tc", label: "T.C. Kimlik No", selector: 'input[name="Vatandas.TcKimlikNo"]', value: payload.tc || "", mandatory: true },
+      { key: "firstName", label: "Ad", selector: 'input[name="Vatandas.Ad"]', value: payload.firstName || "", mandatory: true },
+      { key: "lastName", label: "Soyad", selector: 'input[name="Vatandas.Soyad"]', value: payload.lastName || "", mandatory: true },
+      { key: "birthDate", label: "Doğum Tarihi", selector: 'input[name="Vatandas.DogumTarihi"]', value: payload.birthDateIso || "", mandatory: true },
+      { key: "phone", label: "Cep Telefonu", selector: 'input[name="Vatandas.CepTelefonu"]', value: payload.phone || "", mandatory: true },
     ];
 
     for (const b of bindings) {
@@ -300,22 +413,32 @@
       }
     }
 
-    // Never store or autofill Kimlik Seri/Sıra No — highlight for manual entry.
+    // Kimlik Seri No: fill only when unlocked via biometric/user preference.
     const seriEl =
       document.querySelector('input[name="Vatandas.SeriSiraNo"]') ||
       document.querySelector('input[name="Vatandas.SeriNo"]') ||
       document.querySelector('input[name="Vatandas.SiraNo"]');
-    if (seriEl) {
-      highlightElement(seriEl, "Kimlik Seri No güvenlik nedeniyle otomatik kaydedilmez — lütfen elle girin", "#E65100");
+    if (seriEl && payload.idSerial) {
+      if (setInputValue(seriEl, payload.idSerial)) {
+        fields.push({ key: "idSerial", label: "Kimlik Seri No", status: "filled", mandatory: true, detail: "" });
+        filled.push("idSerial");
+      } else {
+        fields.push({ key: "idSerial", label: "Kimlik Seri No", status: "missing", mandatory: true, detail: "Değer yazılamadı" });
+        skipped.push("idSerial");
+      }
+    } else {
+      if (seriEl) {
+        highlightElement(seriEl, "Kimlik Seri No — Profil'den şifreli/biyometrik kaydedebilir veya elle girebilirsiniz", "#E65100");
+      }
+      fields.push({
+        key: "idSerial",
+        label: "Kimlik Seri No",
+        status: "manual",
+        mandatory: true,
+        detail: "Elle girin (Profil'den şifreli/biyometrik kaydedilebilir)",
+      });
+      skipped.push("idSerial");
     }
-    fields.push({
-      key: "idSerial",
-      label: "Kimlik Seri No",
-      status: "manual",
-      mandatory: true,
-      detail: "Elle girin (güvenlik nedeniyle saklanmaz)",
-    });
-    skipped.push("idSerial");
 
     const kvkkEl = document.querySelector('input[name="Vatandas.KisiselVerilerinKorunmasiKanunu"]');
     if (kvkkEl) {
@@ -342,11 +465,64 @@
     }
   }
 
+  function getWatcherState() {
+    if (!globalScope.__sikayetCimerState) {
+      globalScope.__sikayetCimerState = {
+        intervalId: null,
+        lastKnownStep: null,
+        lastSavedPayload: null,
+        filledSteps: new Set(),
+      };
+    }
+    return globalScope.__sikayetCimerState;
+  }
+
+  function ensureStepWatcher(payload) {
+    const state = getWatcherState();
+    state.lastSavedPayload = payload;
+    const currentNow = detectCurrentStep();
+    state.lastKnownStep = currentNow;
+    if (currentNow !== "unknown" && currentNow !== "auth") {
+      state.filledSteps.add(currentNow);
+    }
+    if (state.intervalId) {
+      clearInterval(state.intervalId);
+      state.intervalId = null;
+    }
+    if (typeof setInterval === "undefined") return;
+    state.intervalId = setInterval(async () => {
+      const host = (globalScope.location?.hostname || "").toLowerCase();
+      if (host && !host.includes("cimer.gov.tr")) {
+        clearInterval(state.intervalId);
+        state.intervalId = null;
+        state.lastSavedPayload = null;
+        return;
+      }
+      const current = detectCurrentStep();
+      if (
+        current !== "unknown" &&
+        current !== "auth" &&
+        current !== state.lastKnownStep &&
+        state.lastSavedPayload
+      ) {
+        state.lastKnownStep = current;
+        if (state.filledSteps.has(current)) return;
+        state.filledSteps.add(current);
+        await sleep(300);
+        const res = await runAutofill(state.lastSavedPayload);
+        if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
+          globalScope.SikayetBridge.postMessage(res);
+        }
+      }
+    }, 600);
+  }
+
   async function runAutofill(payload) {
     const fields = [];
     const filled = [];
     const skipped = [];
     const warnings = [];
+    const data = payload || {};
 
     try {
       if (isLoginOrIdentityScreen()) {
@@ -369,22 +545,31 @@
 
       enhanceOtpInputs();
 
-      // Case 1: cimer.gov.tr direct citizen identity form (no password field, not e-Devlet)
-      if (isDirectIdentityForm()) {
-        fillDirectIdentityForm(payload || {}, fields, filled, skipped);
-        return JSON.stringify({ ok: true, fields, filled, skipped, warnings });
+      const step = detectCurrentStep();
+
+      // Step 1: cimer.gov.tr direct citizen identity form
+      if (step === "identity") {
+        fillDirectIdentityForm(data, fields, filled, skipped);
+        ensureStepWatcher(data);
+        return JSON.stringify({ ok: true, step, fields, filled, skipped, warnings });
       }
 
-      // Case 2: Post-login / post-verification application text screen
-      const typeRes = selectApplicationTypeRadio((payload || {}).contentType);
+      // Step 3: standalone institution selection screen
+      if (step === "institution") {
+        const instRes = await selectTargetInstitution(data.targetInstitution, data.fallbackInstitution);
+        fields.push({ key: "institution", label: "Hedef Kurum", status: instRes.status, mandatory: true, detail: instRes.detail });
+        if (instRes.status === "filled") filled.push("institution");
+        else skipped.push("institution");
+        fields.push({ key: "submit", label: "Başvuruyu Onayla", status: "manual", mandatory: true, detail: "Seçili kurumu kontrol edip başvuruyu tamamlayın" });
+        skipped.push("submit");
+        ensureStepWatcher(data);
+        return JSON.stringify({ ok: instRes.status !== "missing", step, fields, filled, skipped, warnings });
+      }
+
+      // Step 2: application text screen (also attempts institution if rendered on same page)
+      const typeRes = selectApplicationTypeRadio(data.contentType);
       if (typeRes.status === "filled") {
-        fields.push({
-          key: "contentType",
-          label: "Başvuru Türü",
-          status: "filled",
-          mandatory: false,
-          detail: typeRes.detail,
-        });
+        fields.push({ key: "contentType", label: "Başvuru Türü", status: "filled", mandatory: false, detail: typeRes.detail });
         filled.push("contentType");
       }
 
@@ -395,14 +580,8 @@
         document.querySelector('textarea[name*="Aciklama" i]') ||
         document.querySelector("textarea");
 
-      if (descEl && setInputValue(descEl, (payload || {}).description)) {
-        fields.push({
-          key: "description",
-          label: "Başvuru Metni",
-          status: "filled",
-          mandatory: true,
-          detail: "",
-        });
+      if (descEl && setInputValue(descEl, data.description)) {
+        fields.push({ key: "description", label: "Başvuru Metni", status: "filled", mandatory: true, detail: "" });
         filled.push("description");
         if (typeof descEl.scrollIntoView === "function") {
           descEl.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -419,24 +598,27 @@
         warnings.push("Başvuru metni alanı bulunamadı.");
       }
 
+      if (findInstitutionControl()) {
+        const instRes = await selectTargetInstitution(data.targetInstitution, data.fallbackInstitution);
+        if (instRes.status !== "skipped") {
+          fields.push({ key: "institution", label: "Hedef Kurum", status: instRes.status, mandatory: true, detail: instRes.detail });
+          if (instRes.status === "filled") filled.push("institution");
+          else skipped.push("institution");
+        }
+      }
+
       const fileInput = document.querySelector('input[type="file"]');
-      if (fileInput && ((payload || {}).photoCount || 0) > 0) {
+      if (fileInput && (data.photoCount || 0) > 0) {
         const target =
           (fileInput.closest && fileInput.closest("label, .form-group")) ||
           fileInput.parentElement ||
           fileInput;
         highlightElement(
           target,
-          "📷 " + payload.photoCount + " fotoğrafınız hazır — eklemek için buraya dokunun",
+          "📷 " + data.photoCount + " fotoğrafınız hazır — eklemek için buraya dokunun",
           "#0277BD"
         );
-        fields.push({
-          key: "photo",
-          label: "Ek Dosya",
-          status: "manual",
-          mandatory: false,
-          detail: payload.photoCount + " fotoğraf hazır",
-        });
+        fields.push({ key: "photo", label: "Ek Dosya", status: "manual", mandatory: false, detail: data.photoCount + " fotoğraf hazır" });
         skipped.push("photo");
       }
 
@@ -449,10 +631,9 @@
       });
       skipped.push("submit");
 
-      const ok = !fields.some(
-        (f) => f.mandatory && f.status !== "filled" && f.status !== "manual"
-      );
-      return JSON.stringify({ ok, fields, filled, skipped, warnings });
+      ensureStepWatcher(data);
+      const ok = !fields.some((f) => f.mandatory && f.status !== "filled" && f.status !== "manual");
+      return JSON.stringify({ ok, step, fields, filled, skipped, warnings });
     } catch (err) {
       return JSON.stringify({
         ok: false,
@@ -483,8 +664,20 @@
       hashConsentText,
       isLoginOrIdentityScreen,
       isDirectIdentityForm,
+      detectCurrentStep,
       enhanceOtpInputs,
+      selectTargetInstitution,
       runAutofill,
+      stopStepWatcher: () => {
+        const state = globalScope.__sikayetCimerState;
+        if (state && state.intervalId) {
+          clearInterval(state.intervalId);
+          state.intervalId = null;
+        }
+        if (state && state.filledSteps) {
+          state.filledSteps.clear();
+        }
+      },
     };
   }
 })(typeof window !== "undefined" ? window : globalThis);

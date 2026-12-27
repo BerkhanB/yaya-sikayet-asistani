@@ -10,6 +10,7 @@ class CapturedProfileFields {
   final String firstName;
   final String lastName;
   final String identityNumber;
+  final String idSerialNumber;
   final String phoneNumber;
   final String email;
   final String birthDay;
@@ -20,6 +21,7 @@ class CapturedProfileFields {
     this.firstName = '',
     this.lastName = '',
     this.identityNumber = '',
+    this.idSerialNumber = '',
     this.phoneNumber = '',
     this.email = '',
     this.birthDay = '',
@@ -31,6 +33,7 @@ class CapturedProfileFields {
       firstName.isEmpty &&
       lastName.isEmpty &&
       identityNumber.isEmpty &&
+      idSerialNumber.isEmpty &&
       phoneNumber.isEmpty &&
       email.isEmpty &&
       birthDay.isEmpty &&
@@ -117,6 +120,11 @@ class CapturedProfileFields {
     final rawTc = _clean(map['identityNumber'] ?? map['tc']);
     final validTc = TurkishValidators.isValidTcKimlik(rawTc) ? rawTc : '';
 
+    final rawSerial = _clean(map['idSerialNumber'] ?? map['idSerial']);
+    final validSerial = TurkishValidators.isValidTurkishIdSerial(rawSerial)
+        ? TurkishValidators.normalizeTurkishIdSerial(rawSerial)
+        : '';
+
     final rawPhone = _clean(map['phoneNumber'] ?? map['phone']);
     final validPhone = TurkishValidators.normalizeTurkishPhone(rawPhone) ?? '';
 
@@ -134,6 +142,7 @@ class CapturedProfileFields {
       firstName: first,
       lastName: last,
       identityNumber: validTc,
+      idSerialNumber: validSerial,
       phoneNumber: validPhone,
       email: validEmail,
       birthDay: birth.day,
@@ -150,6 +159,9 @@ class CapturedProfileFields {
       identityNumber: other.identityNumber.isNotEmpty
           ? other.identityNumber
           : identityNumber,
+      idSerialNumber: other.idSerialNumber.isNotEmpty
+          ? other.idSerialNumber
+          : idSerialNumber,
       phoneNumber: other.phoneNumber.isNotEmpty ? other.phoneNumber : phoneNumber,
       email: other.email.isNotEmpty ? other.email : email,
       birthDay: other.birthDay.isNotEmpty ? other.birthDay : birthDay,
@@ -167,6 +179,7 @@ class CapturedProfileFields {
       firstName: profile.firstName.trim().isEmpty ? firstName : '',
       lastName: profile.lastName.trim().isEmpty ? lastName : '',
       identityNumber: !profile.hasValidTc ? identityNumber : '',
+      idSerialNumber: !profile.hasValidIdSerial ? idSerialNumber : '',
       phoneNumber: profile.normalizedPhone == null ? phoneNumber : '',
       email: !profile.hasValidEmail ? email : '',
       birthDay: needBirth && profile.birthDay.trim().isEmpty ? birthDay : '',
@@ -188,6 +201,9 @@ class CapturedProfileFields {
               : null,
       identityNumber: !profile.hasValidTc && identityNumber.isNotEmpty
           ? identityNumber
+          : null,
+      idSerialNumber: !profile.hasValidIdSerial && idSerialNumber.isNotEmpty
+          ? idSerialNumber
           : null,
       phoneNumber: profile.normalizedPhone == null && phoneNumber.isNotEmpty
           ? phoneNumber
@@ -213,10 +229,20 @@ class CapturedProfileFields {
     return '${tc.substring(0, 3)}******${tc.substring(9)}';
   }
 
+  static String _maskSerial(String serial) {
+    if (serial.length != 9) return serial;
+    return '${serial.substring(0, 3)}****${serial.substring(7)}';
+  }
+
   List<String> summaryLines() {
     final lines = <String>[];
     if (identityNumber.isNotEmpty) {
       lines.add('• T.C. Kimlik No: ${_maskTc(identityNumber)}');
+    }
+    if (idSerialNumber.isNotEmpty) {
+      lines.add(
+        '• Kimlik Seri No (şifreli + biyometrik korumalı): ${_maskSerial(idSerialNumber)}',
+      );
     }
     if (firstName.isNotEmpty) lines.add('• Ad: $firstName');
     if (lastName.isNotEmpty) lines.add('• Soyad: $lastName');
@@ -271,7 +297,9 @@ class ProfileCaptureHelper {
       if (t === 'password' || t === 'hidden' || t === 'checkbox' || t === 'radio' || t === 'file' || t === 'submit' || t === 'button') {
         return true;
       }
-      const sig = norm((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || ''));
+      const name = String(el.name || '');
+      if (name === 'Vatandas.SeriSiraNo') return false;
+      const sig = norm(name + ' ' + (el.id || '') + ' ' + (el.placeholder || ''));
       return /(SIFRE|PAROLA|PASS|SERI|SIRA|OTP|KOD|CAPTCHA|GUVENLIK|DOGRULAMA|ONAY|TOKEN)/.test(sig);
     }
 
@@ -293,7 +321,9 @@ class ProfileCaptureHelper {
         }
         if (!val) continue;
         const sig = norm((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '') + ' ' + (el.getAttribute && el.getAttribute('ng-model') || ''));
-        if (!out.identityNumber && /(TCKIMLIK|TCKN|TC_NO|KIMLIKNO|TC KIMLIK)/.test(sig)) {
+        if (!out.idSerialNumber && String(el.name || '') === 'Vatandas.SeriSiraNo') {
+          out.idSerialNumber = val;
+        } else if (!out.identityNumber && /(TCKIMLIK|TCKN|TC_NO|KIMLIKNO|TC KIMLIK)/.test(sig)) {
           out.identityNumber = val;
         } else if (!out.birthDateIso && el.type === 'date' && /(DOGUM|BIRTH)/.test(sig)) {
           out.birthDateIso = val;

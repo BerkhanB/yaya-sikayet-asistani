@@ -9,6 +9,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../app/app_controller.dart';
+import '../../core/platform/biometric_auth_factory.dart';
 import '../../core/validators/safe_path_validator.dart';
 import '../../data/storage/consent_memory_repository.dart';
 import '../../domain/models/complaint_draft.dart';
@@ -55,9 +56,13 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   int _navigationEpoch = 0;
   bool _isLoading = true;
   bool _isOnAuthOrigin = false;
+  bool _sawAuthOriginForCurrent = false;
+  bool _returnedToEntryAfterAuth = false;
   bool _hasAutoFilledForCurrent = false;
   bool _photosAttachedForCurrentPortal = false;
   bool _showFieldDetails = false;
+  bool _sensitiveUnlockedForSession = false;
+  String? _lastLoadedUrlPath;
   String _pendingTrackingNumber = '';
   String? _saveError;
   String? _loadError;
@@ -219,9 +224,12 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
               _isLoading = true;
               _loadError = null;
               _isOnAuthOrigin = onAuth;
+              if (onAuth) _sawAuthOriginForCurrent = true;
               _securityError = (allowed || onAuth)
                   ? null
-                  : 'Güvenlik uyarısı: Sayfa beklenen resmi alan adı dışına yönlendi ($url). Otomatik doldurma durduruldu.';
+                  : (_currentPortal.supportsAssistedJsFill
+                      ? 'Güvenlik uyarısı: Sayfa beklenen resmi alan adı dışına yönlendi ($url). Otomatik doldurma durduruldu.'
+                      : 'Güvenlik engeli: Beklenen resmi alan adı doğrulanamadı ($url).');
             });
           },
           onWebResourceError: (WebResourceError error) {
@@ -255,11 +263,27 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
             setState(() {
               _isLoading = false;
               _isOnAuthOrigin = onAuth;
+              if (onAuth) _sawAuthOriginForCurrent = true;
               if (!allowed && !onAuth) {
-                _securityError =
-                    'Güvenlik engeli: Beklenen resmi alan adı (${_currentPortal.allowedHostnames.join(", ")}) doğrulanamadı. Otomatik doldurma engellendi.';
+                _securityError = _currentPortal.supportsAssistedJsFill
+                    ? 'Güvenlik engeli: Beklenen resmi alan adı (${_currentPortal.allowedHostnames.join(", ")}) doğrulanamadı. Otomatik doldurma engellendi.'
+                    : 'Güvenlik engeli: Beklenen resmi alan adı doğrulanamadı ($url).';
               }
             });
+            // If e-Devlet redirects to its root homepage right after login,
+            // navigate back to the -4696 e-Belediye service page automatically.
+            if (_currentPortal.id == 'edevlet_ebelediye' &&
+                _sawAuthOriginForCurrent &&
+                !_returnedToEntryAfterAuth &&
+                uri != null &&
+                (uri.host.toLowerCase() == 'www.turkiye.gov.tr' ||
+                    uri.host.toLowerCase() == 'turkiye.gov.tr') &&
+                (uri.path.isEmpty || uri.path == '/')) {
+              _returnedToEntryAfterAuth = true;
+              await _webController
+                  ?.loadRequest(Uri.parse(_currentPortal.entryUrl));
+              return;
+            }
             if (allowed &&
                 _loadError == null &&
                 _currentPortal.supportsAssistedJsFill &&
@@ -272,9 +296,14 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                 );
               } catch (_) {}
             }
+            final currentPath = uri?.path ?? '';
+            final pathChangedForCimer = _currentPortal.id == 'cimer' &&
+                _lastLoadedUrlPath != null &&
+                _lastLoadedUrlPath != currentPath;
+            _lastLoadedUrlPath = currentPath;
             if (allowed &&
                 _loadError == null &&
-                !_hasAutoFilledForCurrent &&
+                (!_hasAutoFilledForCurrent || pathChangedForCimer) &&
                 _currentPortal.autoRunAutofillOnLoad) {
               _hasAutoFilledForCurrent = true;
               await _runAutofill();
@@ -519,6 +548,25 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         formType: formType,
       );
       payload['photosAlreadyUploaded'] = _photosAttachedForCurrentPortal;
+
+      // Biometric / device-lock gate for sensitive Kimlik Seri No on CİMER.
+      if (portal.id == 'cimer' && widget.controller.profile.hasValidIdSerial) {
+        if (widget.controller.profile.requireBiometricForSensitive &&
+            !_sensitiveUnlockedForSession) {
+          final unlocked = await PlatformBiometricAuth().authenticate(
+            reason:
+                'Kimlik Seri No bilgisini CİMER formuna doldurmak için kimliğinizi doğrulayın',
+          );
+          if (unlocked) {
+            _sensitiveUnlockedForSession = true;
+          }
+        }
+        if (!widget.controller.profile.requireBiometricForSensitive ||
+            _sensitiveUnlockedForSession) {
+          payload['idSerial'] =
+              widget.controller.profile.idSerialNumber.trim().toUpperCase();
+        }
+      }
 
       // Single atomic JS invocation that re-verifies window.location protocol
       // & hostname inside the WebView tick before touching the DOM or payload.
@@ -771,6 +819,9 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         _portalIndex++;
         _hasAutoFilledForCurrent = false;
         _isOnAuthOrigin = false;
+        _sawAuthOriginForCurrent = false;
+        _returnedToEntryAfterAuth = false;
+        _lastLoadedUrlPath = null;
         _photosAttachedForCurrentPortal = false;
         _isLoading = !_currentPortal.isWhatsAppChannel;
         _statusMessage = null;

@@ -73,7 +73,7 @@ class CimerPortalAdapter extends PortalAdapter {
 
   @override
   String get humanStepNote =>
-      'cimer.gov.tr formunda T.C., ad, soyad, doğum tarihi ve telefon otomatik doldurulur (Kimlik Seri No, KVKK ve SMS doğrulama sizde). e-Devlet girişi seçerseniz uygulama o ekrana dokunmaz; giriş sonrası başvuru ekranında metni doldurabilir veya kopyala çiplerini kullanabilirsiniz.';
+      'cimer.gov.tr formunda T.C., ad, soyad, doğum tarihi, telefon ve (izin verirseniz) Kimlik Seri No otomatik doldurulur; 1. adımda KVKK onayı hatırlanır; 2. adımda metin, 3. adımda hedef belediye seçilir. e-Devlet girişi seçerseniz uygulama o ekrana dokunmaz.';
 
   String _formatAddress(ComplaintDraft draft) {
     final street = GeoUtils.expandTurkishStreetAbbreviations(draft.street);
@@ -150,6 +150,17 @@ class CimerPortalAdapter extends PortalAdapter {
     required ComplaintDraft draft,
     required ComplaintTemplate template,
   }) {
+    final cityUpper = TurkishValidators.toTurkishUpper(draft.city.trim());
+    final districtUpper =
+        TurkishValidators.toTurkishUpper(draft.district.trim());
+    final isIstanbul =
+        TurkishValidators.foldToAsciiUpper(draft.city) == 'ISTANBUL';
+    final targetInstitution = districtUpper.isNotEmpty
+        ? '$districtUpper BELEDİYE BAŞKANLIĞI'
+        : (isIstanbul ? 'İSTANBUL BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI' : '');
+    final fallbackInstitution =
+        isIstanbul ? 'İSTANBUL BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI' : '';
+
     return {
       'portalName': displayName,
       'tc': profile.identityNumber.trim(),
@@ -158,6 +169,10 @@ class CimerPortalAdapter extends PortalAdapter {
       'birthDateIso': _formatBirthDateIso(profile),
       'phone': profile.normalizedPhone ?? '',
       'autoCheckConsents': profile.autoCheckConsents,
+      'city': cityUpper,
+      'district': districtUpper,
+      'targetInstitution': targetInstitution,
+      'fallbackInstitution': fallbackInstitution,
       'contentType': template.municipalContentType,
       'description': draft.descriptionForPortal(id).trim(),
       'photoCount': draft.photoPaths.length,

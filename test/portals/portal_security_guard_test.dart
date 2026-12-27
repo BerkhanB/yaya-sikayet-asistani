@@ -353,10 +353,11 @@ void main() {
       );
       expect(js, contains('"ihbar.ng112.gov.tr"'));
       expect(js, contains("__proto !== 'https:'"));
-      expect(js, contains('!__allowedHosts.includes(__host)'));
+      // Updated for wildcard subdomain pattern matching (*.domain) in PortalSecurityGuard.
+      expect(js, contains('!__hostOk'));
       // Origin guard check MUST appear before the adapter script & payload invocation!
       expect(
-        js.indexOf('!__allowedHosts.includes(__host)'),
+        js.indexOf('!__hostOk'),
         lessThan(js.indexOf('window.__sikayetAutofill(')),
       );
     });

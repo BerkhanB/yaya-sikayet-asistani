@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_controller.dart';
+import '../../core/platform/biometric_auth_factory.dart';
 import '../../core/platform/platform_capabilities.dart';
 import '../../core/validators/turkish_validators.dart';
 import '../../portals/istanbul_portals.dart';
@@ -25,6 +26,7 @@ class ProfileScreenState extends State<ProfileScreen> {
   late TextEditingController _firstNameCtrl;
   late TextEditingController _lastNameCtrl;
   late TextEditingController _tcCtrl;
+  late TextEditingController _idSerialCtrl;
   late TextEditingController _phoneCtrl;
   late TextEditingController _emailCtrl;
   late TextEditingController _neighborhoodCtrl;
@@ -41,6 +43,8 @@ class ProfileScreenState extends State<ProfileScreen> {
   bool _autoCheckConsents = true;
   bool _allowExternalGeocoding = false;
   bool _shareFullAddressWith112 = false;
+  bool _requireBiometricForSensitive = true;
+  bool _obscureIdSerial = true;
 
   static final List<String> _days =
       List.generate(31, (i) => (i + 1).toString());
@@ -59,6 +63,7 @@ class ProfileScreenState extends State<ProfileScreen> {
     _firstNameCtrl = TextEditingController(text: p.firstName);
     _lastNameCtrl = TextEditingController(text: p.lastName);
     _tcCtrl = TextEditingController(text: p.identityNumber);
+    _idSerialCtrl = TextEditingController(text: p.idSerialNumber);
     _phoneCtrl = TextEditingController(text: p.phoneNumber);
     _emailCtrl = TextEditingController(text: p.email);
     _neighborhoodCtrl = TextEditingController(text: p.defaultNeighborhood);
@@ -71,11 +76,13 @@ class ProfileScreenState extends State<ProfileScreen> {
     _autoCheckConsents = p.autoCheckConsents;
     _allowExternalGeocoding = p.allowExternalGeocoding;
     _shareFullAddressWith112 = p.shareFullAddressWith112;
+    _requireBiometricForSensitive = p.requireBiometricForSensitive;
 
     for (final c in [
       _firstNameCtrl,
       _lastNameCtrl,
       _tcCtrl,
+      _idSerialCtrl,
       _phoneCtrl,
       _emailCtrl,
       _neighborhoodCtrl,
@@ -129,6 +136,8 @@ class ProfileScreenState extends State<ProfileScreen> {
     return _firstNameCtrl.text.trim() != p.firstName ||
         _lastNameCtrl.text.trim() != p.lastName ||
         _tcCtrl.text.trim() != p.identityNumber ||
+        TurkishValidators.normalizeTurkishIdSerial(_idSerialCtrl.text) !=
+            TurkishValidators.normalizeTurkishIdSerial(p.idSerialNumber) ||
         _phoneCtrl.text.trim() != p.phoneNumber ||
         _emailCtrl.text.trim() != p.email ||
         _streetCtrl.text.trim() != p.defaultStreet ||
@@ -141,7 +150,8 @@ class ProfileScreenState extends State<ProfileScreen> {
         currentMah != p.defaultNeighborhood ||
         _autoCheckConsents != p.autoCheckConsents ||
         _allowExternalGeocoding != p.allowExternalGeocoding ||
-        _shareFullAddressWith112 != p.shareFullAddressWith112;
+        _shareFullAddressWith112 != p.shareFullAddressWith112 ||
+        _requireBiometricForSensitive != p.requireBiometricForSensitive;
   }
 
   void _notifyDirty() {
@@ -155,6 +165,7 @@ class ProfileScreenState extends State<ProfileScreen> {
     _firstNameCtrl.dispose();
     _lastNameCtrl.dispose();
     _tcCtrl.dispose();
+    _idSerialCtrl.dispose();
     _phoneCtrl.dispose();
     _emailCtrl.dispose();
     _neighborhoodCtrl.dispose();
@@ -170,6 +181,9 @@ class ProfileScreenState extends State<ProfileScreen> {
       firstName: _firstNameCtrl.text.trim(),
       lastName: _lastNameCtrl.text.trim(),
       identityNumber: _tcCtrl.text.trim(),
+      idSerialNumber:
+          TurkishValidators.normalizeTurkishIdSerial(_idSerialCtrl.text),
+      requireBiometricForSensitive: _requireBiometricForSensitive,
       birthDay: _birthDay,
       birthMonth: _birthMonth,
       birthYear: _birthYear,
@@ -232,6 +246,7 @@ class ProfileScreenState extends State<ProfileScreen> {
       _firstNameCtrl.text = p.firstName;
       _lastNameCtrl.text = p.lastName;
       _tcCtrl.text = p.identityNumber;
+      _idSerialCtrl.text = p.idSerialNumber;
       _phoneCtrl.text = p.phoneNumber;
       _emailCtrl.text = p.email;
       _neighborhoodCtrl.text = p.defaultNeighborhood;
@@ -244,6 +259,8 @@ class ProfileScreenState extends State<ProfileScreen> {
       _autoCheckConsents = p.autoCheckConsents;
       _allowExternalGeocoding = p.allowExternalGeocoding;
       _shareFullAddressWith112 = p.shareFullAddressWith112;
+      _requireBiometricForSensitive = p.requireBiometricForSensitive;
+      _obscureIdSerial = true;
     });
     _reloadStreetsFor(_district, _neighborhoodCtrl.text.trim());
     _notifyDirty();
@@ -340,6 +357,59 @@ class ProfileScreenState extends State<ProfileScreen> {
                   return 'Geçerli 11 haneli T.C. Kimlik No giriniz';
                 }
                 return null;
+              },
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              key: const ValueKey('profile_id_serial_field'),
+              controller: _idSerialCtrl,
+              obscureText: _obscureIdSerial,
+              textCapitalization: TextCapitalization.characters,
+              maxLength: 9,
+              decoration: InputDecoration(
+                labelText: 'Kimlik Seri No (CİMER için opsiyonel — 9 hane)',
+                hintText: 'Örn: A12B34567',
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  tooltip: _obscureIdSerial ? 'Göster' : 'Gizle',
+                  icon: Icon(
+                    _obscureIdSerial
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () async {
+                    if (_obscureIdSerial &&
+                        _requireBiometricForSensitive &&
+                        _idSerialCtrl.text.trim().isNotEmpty &&
+                        PlatformBiometricAuth().isSupported) {
+                      final ok = await PlatformBiometricAuth().authenticate(
+                        reason:
+                            'Kimlik Seri No bilgisini görmek için kimliğinizi doğrulayın',
+                      );
+                      if (!ok || !mounted) return;
+                    }
+                    setState(() => _obscureIdSerial = !_obscureIdSerial);
+                  },
+                ),
+              ),
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return null;
+                if (!TurkishValidators.isValidTurkishIdSerial(v)) {
+                  return '9 haneli harf+rakam seri no giriniz (örn. A12B34567)';
+                }
+                return null;
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Kimlik Seri No için biyometrik / ekran kilidi iste'),
+              subtitle: const Text(
+                'Açıkken Seri No görüntülemeden veya CİMER formuna doldurmadan önce parmak izi/yüz/PIN istenir.',
+              ),
+              value: _requireBiometricForSensitive,
+              onChanged: (v) {
+                setState(() => _requireBiometricForSensitive = v);
+                _notifyDirty();
               },
             ),
             const SizedBox(height: 8),

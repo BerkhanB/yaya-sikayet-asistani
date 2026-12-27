@@ -6,6 +6,8 @@ class UserProfile {
   final String firstName;
   final String lastName;
   final String identityNumber;
+  final String idSerialNumber;
+  final bool requireBiometricForSensitive;
   final String birthDay;
   final String birthMonth;
   final String birthYear;
@@ -24,6 +26,8 @@ class UserProfile {
     this.firstName = '',
     this.lastName = '',
     this.identityNumber = '',
+    this.idSerialNumber = '',
+    this.requireBiometricForSensitive = true,
     this.birthDay = '',
     this.birthMonth = '',
     this.birthYear = '',
@@ -45,6 +49,9 @@ class UserProfile {
       TurkishValidators.normalizeTurkishPhone(phoneNumber);
 
   bool get hasValidTc => TurkishValidators.isValidTcKimlik(identityNumber);
+
+  bool get hasValidIdSerial =>
+      TurkishValidators.isValidTurkishIdSerial(idSerialNumber);
 
   bool get hasValidEmail => TurkishValidators.isValidEmail(email);
 
@@ -107,6 +114,8 @@ class UserProfile {
     String? firstName,
     String? lastName,
     String? identityNumber,
+    String? idSerialNumber,
+    bool? requireBiometricForSensitive,
     String? birthDay,
     String? birthMonth,
     String? birthYear,
@@ -125,6 +134,9 @@ class UserProfile {
       firstName: firstName ?? this.firstName,
       lastName: lastName ?? this.lastName,
       identityNumber: identityNumber ?? this.identityNumber,
+      idSerialNumber: idSerialNumber ?? this.idSerialNumber,
+      requireBiometricForSensitive:
+          requireBiometricForSensitive ?? this.requireBiometricForSensitive,
       birthDay: birthDay ?? this.birthDay,
       birthMonth: birthMonth ?? this.birthMonth,
       birthYear: birthYear ?? this.birthYear,
@@ -147,6 +159,8 @@ class UserProfile {
         'firstName': firstName,
         'lastName': lastName,
         'identityNumber': identityNumber,
+        'idSerialNumber': idSerialNumber,
+        'requireBiometricForSensitive': requireBiometricForSensitive,
         'birthDay': birthDay,
         'birthMonth': birthMonth,
         'birthYear': birthYear,
@@ -166,6 +180,9 @@ class UserProfile {
         firstName: (json['firstName'] ?? '') as String,
         lastName: (json['lastName'] ?? '') as String,
         identityNumber: (json['identityNumber'] ?? '') as String,
+        idSerialNumber: (json['idSerialNumber'] ?? '') as String,
+        requireBiometricForSensitive:
+            (json['requireBiometricForSensitive'] ?? true) as bool,
         birthDay: (json['birthDay'] ?? '') as String,
         birthMonth: (json['birthMonth'] ?? '') as String,
         birthYear: (json['birthYear'] ?? '') as String,

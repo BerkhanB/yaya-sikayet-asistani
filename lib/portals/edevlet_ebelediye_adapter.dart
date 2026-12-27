@@ -33,10 +33,17 @@ class EdevletEbelediyeAdapter extends PortalAdapter {
   Set<String> get allowedHostnames => const {
         'www.turkiye.gov.tr',
         'turkiye.gov.tr',
+        'm.turkiye.gov.tr',
+        '*.belediye.gov.tr',
+        '*.ebelediye.gov.tr',
+        '*.icisleri.gov.tr',
       };
 
   @override
-  Set<String> get authHostnames => const {'giris.turkiye.gov.tr'};
+  Set<String> get authHostnames => const {
+        'giris.turkiye.gov.tr',
+        'kimlik.turkiye.gov.tr',
+      };
 
   @override
   PortalRole get role => PortalRole.nationalPortal;

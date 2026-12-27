@@ -104,6 +104,21 @@ class TurkishValidators {
     return RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(clean);
   }
 
+  /// Normalizes a 9-character Turkish new ID card serial number (`A12B34567`).
+  static String normalizeTurkishIdSerial(String? raw) {
+    if (raw == null) return '';
+    return foldToAsciiUpper(raw).replaceAll(RegExp(r'[^A-Z0-9]'), '');
+  }
+
+  /// Validates a Turkish new ID card serial number: 9 ASCII alphanumeric chars
+  /// containing both letters and digits (e.g. `A12B34567`).
+  static bool isValidTurkishIdSerial(String? raw) {
+    final norm = normalizeTurkishIdSerial(raw);
+    if (norm.length != 9) return false;
+    if (!RegExp(r'^[A-Z0-9]{9}$').hasMatch(norm)) return false;
+    return RegExp(r'[A-Z]').hasMatch(norm) && RegExp(r'\d').hasMatch(norm);
+  }
+
   static final RegExp _plateRegex = RegExp(
     r'\b(0[1-9]|[1-7][0-9]|8[01])[\s\-]*([A-Z]{1,3})[\s\-]*(\d{2,5})\b',
   );

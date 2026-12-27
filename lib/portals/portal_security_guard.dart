@@ -45,13 +45,23 @@ class PortalSecurityGuard {
     return isAllowedOrigin(uri, portal);
   }
 
+  static bool _matchesHostPattern(String host, String pattern) {
+    final p = pattern.toLowerCase();
+    if (p.startsWith('*.')) {
+      final suffix = p.substring(2);
+      if (suffix.isEmpty) return false;
+      return host == suffix || host.endsWith('.$suffix');
+    }
+    return host == p;
+  }
+
   static bool isAllowedOrigin(Uri? uri, PortalAdapter portal) {
     if (uri == null) return false;
     if (uri.scheme.toLowerCase() != 'https') return false;
     final host = uri.host.toLowerCase();
     if (host.isEmpty) return false;
     return portal.allowedHostnames
-        .any((allowed) => allowed.toLowerCase() == host);
+        .any((allowed) => _matchesHostPattern(host, allowed));
   }
 
   /// Verifies that the WebView remained on the same verified official origin
@@ -76,7 +86,7 @@ class PortalSecurityGuard {
     final host = uri.host.toLowerCase();
     if (host.isEmpty) return false;
     return portal.authHostnames
-        .any((allowed) => allowed.toLowerCase() == host);
+        .any((allowed) => _matchesHostPattern(host, allowed));
   }
 
   /// Validates WebView navigation requests for both main-frame and subframes.
@@ -121,7 +131,8 @@ class PortalSecurityGuard {
     const __allowedHosts = $allowedHostsJson;
     const __proto = String((window.location && window.location.protocol) || '').toLowerCase();
     const __host = String((window.location && window.location.hostname) || '').toLowerCase();
-    if (__proto !== 'https:' || !__allowedHosts.includes(__host)) {
+    const __hostOk = __allowedHosts.some((p) => p.startsWith('*.') ? (__host === p.slice(2) || __host.endsWith('.' + p.slice(2))) : __host === p);
+    if (__proto !== 'https:' || !__hostOk) {
       if (typeof SikayetBridge !== 'undefined' && SikayetBridge.postMessage) {
         SikayetBridge.postMessage(JSON.stringify({
           ok: false,

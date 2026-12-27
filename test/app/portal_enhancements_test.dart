@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sikayet_uygulamasi/app/app_controller.dart';
+import 'package:sikayet_uygulamasi/core/validators/turkish_validators.dart';
 import 'package:sikayet_uygulamasi/data/storage/secure_kv_store.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_record.dart';
@@ -13,6 +14,7 @@ import 'package:sikayet_uygulamasi/features/submission/profile_capture_helper.da
 import 'package:sikayet_uygulamasi/portals/cimer_adapter.dart';
 import 'package:sikayet_uygulamasi/portals/edevlet_ebelediye_adapter.dart';
 import 'package:sikayet_uygulamasi/portals/portal_registry.dart';
+import 'package:sikayet_uygulamasi/portals/portal_security_guard.dart';
 
 class _MemProfileRepo implements ProfileRepository {
   UserProfile value;
@@ -228,5 +230,103 @@ void main() {
     expect(find.text('Yine de Portalı Aç'), findsOneWidget);
     await tester.tap(find.text('Geri Dön'));
     await tester.pumpAndSettle();
+  });
+
+  test('PortalSecurityGuard supports wildcard e-Belediye subdomains and rejects spoofs',
+      () {
+    const edevlet = EdevletEbelediyeAdapter();
+    expect(
+      PortalSecurityGuard.isAllowedOrigin(
+        Uri.parse('https://www.belediye.gov.tr/'),
+        edevlet,
+      ),
+      isTrue,
+    );
+    expect(
+      PortalSecurityGuard.isAllowedOrigin(
+        Uri.parse('https://vatandas.ebelediye.gov.tr/talep'),
+        edevlet,
+      ),
+      isTrue,
+    );
+    expect(
+      PortalSecurityGuard.isAllowedOrigin(
+        Uri.parse('https://uygulama.icisleri.gov.tr/'),
+        edevlet,
+      ),
+      isTrue,
+    );
+    expect(
+      PortalSecurityGuard.isAllowedOrigin(
+        Uri.parse('https://evilbelediye.gov.tr/'),
+        edevlet,
+      ),
+      isFalse,
+    );
+    expect(
+      PortalSecurityGuard.isAllowedOrigin(
+        Uri.parse('http://www.belediye.gov.tr/'),
+        edevlet,
+      ),
+      isFalse,
+    );
+  });
+
+  test('Turkish ID serial validator, UserProfile serialization, and masked capture',
+      () {
+    expect(TurkishValidators.isValidTurkishIdSerial('a12b34567'), isTrue);
+    expect(TurkishValidators.normalizeTurkishIdSerial('a12-b34567'), 'A12B34567');
+    expect(TurkishValidators.isValidTurkishIdSerial('123456789'), isFalse);
+    expect(TurkishValidators.isValidTurkishIdSerial('ABCDEFGHI'), isFalse);
+    expect(TurkishValidators.isValidTurkishIdSerial('A12B34'), isFalse);
+
+    const p = UserProfile(
+      idSerialNumber: 'A12B34567',
+      requireBiometricForSensitive: true,
+    );
+    expect(p.hasValidIdSerial, isTrue);
+    final roundTrip = UserProfile.fromJson(p.toJson());
+    expect(roundTrip.idSerialNumber, 'A12B34567');
+    expect(roundTrip.requireBiometricForSensitive, isTrue);
+
+    final captured = CapturedProfileFields.fromRawMap({
+      'idSerialNumber': 'a12b34567',
+    });
+    expect(captured.idSerialNumber, 'A12B34567');
+    expect(captured.summaryLines().single, contains('A12****67'));
+
+    final badSerial = CapturedProfileFields.fromRawMap({
+      'idSerialNumber': 'INVALID',
+    });
+    expect(badSerial.isEmpty, isTrue);
+  });
+
+  test('CimerPortalAdapter includes targetInstitution and fallbackInstitution',
+      () {
+    const cimer = CimerPortalAdapter();
+    const tpl = ComplaintTemplate(
+      id: 't',
+      title: 'Başlık',
+      shortTitle: 'Başlık',
+      category: 'yaya',
+      defaultPortals: ['cimer'],
+      besiktasContentType: 'ŞİKAYET',
+      requiresPlate: false,
+      keywords: [],
+      bodyTemplate: 'Test metni',
+      optionalPromptHint: '',
+    );
+    final payload = cimer.buildFillPayload(
+      profile: const UserProfile(),
+      draft: ComplaintDraft(
+        templateId: 't',
+        city: 'İSTANBUL',
+        district: 'BEŞİKTAŞ',
+        renderedDescription: 'Test başvuru açıklaması en az 20 karakter.',
+      ),
+      template: tpl,
+    );
+    expect(payload['targetInstitution'], 'BEŞİKTAŞ BELEDİYE BAŞKANLIĞI');
+    expect(payload['fallbackInstitution'], 'İSTANBUL BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI');
   });
 }

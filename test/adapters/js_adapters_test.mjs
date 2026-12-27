@@ -1292,3 +1292,140 @@ test("enhanceOtpInputs tags SMS/OTP inputs in bridge360 and ulakbel without touc
   assert.equal(ulakSms.attrs.autocomplete, "one-time-code");
   assert.equal(ulakCap.attrs.autocomplete, undefined);
 });
+
+test("cimer_guided remembers #kvkkModal approval, checks without opening modal, fills idSerial, and picks Step 3 institution", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const posted = [];
+  globalThis.SikayetBridge = { postMessage(msg) { posted.push(JSON.parse(msg)); } };
+
+  const makeEl = (tag, name, type = "text") => {
+    const listeners = {};
+    let clicked = false;
+    return {
+      tagName: tag,
+      type,
+      name,
+      id: name.replace(/\./g, "_"),
+      placeholder: "",
+      className: "",
+      value: "",
+      checked: false,
+      style: {},
+      dataset: {},
+      get clicked() { return clicked; },
+      focus() {},
+      click() { clicked = true; },
+      dispatchEvent() {},
+      setAttribute() {},
+      addEventListener(evt, fn) { (listeners[evt] ||= []).push(fn); },
+      trigger(evt, payload) { (listeners[evt] || []).forEach((fn) => fn(payload)); },
+      closest() { return null; },
+    };
+  };
+
+  const tc = makeEl("INPUT", "Vatandas.TcKimlikNo");
+  const seri = makeEl("INPUT", "Vatandas.SeriSiraNo");
+  const kvkk = makeEl("INPUT", "Vatandas.KisiselVerilerinKorunmasiKanunu", "checkbox");
+  const approveBtn = makeEl("BUTTON", "kvkkMetniOnay", "button");
+  const modalBody = { textContent: "CUMHURBASKANLIGI CIMER AYDINLATMA METNI v1" };
+  const expectedHash = cimer.hashConsentText(modalBody.textContent);
+
+  globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/" };
+  globalThis.document = {
+    getElementById(id) {
+      if (id === "kvkkMetniOnay") return approveBtn;
+      if (id === "kvkkModal") return modalBody;
+      return null;
+    },
+    querySelector(sel) {
+      if (sel.includes("Vatandas.TcKimlikNo")) return tc;
+      if (sel.includes("Vatandas.SeriSiraNo")) return seri;
+      if (sel.includes("Vatandas.KisiselVerilerinKorunmasiKanunu")) return kvkk;
+      if (sel.includes("#kvkkModal .modal-body")) return modalBody;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "input") return [tc, seri, kvkk];
+      return [];
+    },
+  };
+
+  // First visit: binds #kvkkMetniOnay and leaves KVKK unchecked until user approves.
+  const firstRes = JSON.parse(
+    await cimer.runAutofill({
+      portalId: "cimer",
+      formType: "cimer",
+      tc: "10000000146",
+      idSerial: "A12B34567",
+      autoCheckConsents: true,
+      rememberedConsents: {},
+    })
+  );
+  assert.equal(firstRes.ok, true);
+  assert.equal(seri.value, "A12B34567");
+  assert.equal(kvkk.checked, false);
+
+  approveBtn.trigger("click", { isTrusted: true });
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].type, "consentEvent");
+  assert.equal(posted[0].action, "approve");
+  assert.equal(posted[0].checkboxKey, "kvkk");
+  assert.equal(posted[0].textHash, expectedHash);
+
+  // Second visit with matching hash: sets kvkk.checked = true WITHOUT clicking modal trigger!
+  const secondRes = JSON.parse(
+    await cimer.runAutofill({
+      portalId: "cimer",
+      formType: "cimer",
+      tc: "10000000146",
+      autoCheckConsents: true,
+      rememberedConsents: { kvkk: { textHash: expectedHash, approvedDate: "27.12.2026" } },
+    })
+  );
+  assert.equal(secondRes.ok, true);
+  assert.equal(kvkk.checked, true);
+  assert.equal(kvkk.clicked, false);
+
+  // Step 3: native <select> institution picker (exact match)
+  const instSel = {
+    tagName: "SELECT",
+    name: "BasvuruKurumId",
+    value: "",
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "101", text: "BEŞİKTAŞ BELEDİYE BAŞKANLIĞI" },
+      { value: "102", text: "İSTANBUL BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI" },
+    ],
+    dispatchEvent() {},
+    style: {},
+  };
+  globalThis.document = {
+    querySelector(sel) {
+      if (sel.includes('select[name*="Kurum" i]')) return instSel;
+      return null;
+    },
+    querySelectorAll() { return []; },
+  };
+  const step3Res = JSON.parse(
+    await cimer.runAutofill({
+      targetInstitution: "BEŞİKTAŞ BELEDİYE BAŞKANLIĞI",
+      fallbackInstitution: "İSTANBUL BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI",
+    })
+  );
+  assert.equal(step3Res.ok, true);
+  assert.equal(step3Res.step, "institution");
+  assert.equal(instSel.value, "101");
+
+  // Step 3: ambiguous options must NOT click silently
+  instSel.value = "";
+  instSel.options = [
+    { value: "1", text: "MERKEZ BELEDİYE BAŞKANLIĞI A" },
+    { value: "2", text: "MERKEZ BELEDİYE BAŞKANLIĞI B" },
+  ];
+  const ambRes = await cimer.selectTargetInstitution("MERKEZ BELEDİYE BAŞKANLIĞI", "");
+  assert.equal(ambRes.status, "ambiguous");
+  assert.equal(instSel.value, "");
+
+  cimer.stopStepWatcher();
+  delete globalThis.SikayetBridge;
+});
