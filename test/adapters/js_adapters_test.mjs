@@ -11,6 +11,7 @@ const universal = require("../../assets/adapters/universal_ebelediye.js");
 const ulakbel = require("../../assets/adapters/ulakbel.js");
 const esenler = require("../../assets/adapters/esenler_omis.js");
 const cimer = require("../../assets/adapters/cimer_guided.js");
+const edevletEbel = require("../../assets/adapters/edevlet_ebelediye.js");
 
 test("bridge360 v2 checks multiple kvkk checkboxes, fills form.address, and records smsOtp as manual", async () => {
   globalThis.Event = class Event { constructor(t) { this.type = t; } };
@@ -88,8 +89,10 @@ test("bridge360 v2 checks multiple kvkk checkboxes, fills form.address, and reco
   });
   const parsed = JSON.parse(raw);
   assert.equal(parsed.ok, true);
-  assert.equal(kvkk1.checked, true);
-  assert.equal(kvkk2.checked, true);
+  // S-33: Without a prior per-portal approval hash, KVKK boxes stay unchecked (manual).
+  assert.equal(kvkk1.checked, false);
+  assert.equal(kvkk2.checked, false);
+  assert.equal(parsed.fields.find((f) => f.key === "kvkk").status, "manual");
   assert.equal(extraAddressEl.value, "Metro çıkışı yanı");
   const smsField = parsed.fields.find((f) => f.key === "smsOtp");
   assert.ok(smsField);
@@ -465,7 +468,8 @@ test("ihbar112 v1.1.39 Step 3 fails ok:false when mandatory email or kvkk checkb
   const parsed = JSON.parse(raw);
   assert.equal(parsed.ok, false);
   assert.equal(parsed.fields.find((f) => f.key === "email").status, "missing");
-  assert.equal(parsed.fields.find((f) => f.key === "consents").status, "missing");
+  // S-33: 112 consent checkboxes remain manual until texts are verified on-device.
+  assert.equal(parsed.fields.find((f) => f.key === "consents").status, "manual");
 });
 
 test("ihbar112 v1.1.39 Step 3 fills personal fields and checks kvkk1/kvkk2/kvkk3", async () => {
@@ -507,9 +511,11 @@ test("ihbar112 v1.1.39 Step 3 fills personal fields and checks kvkk1/kvkk2/kvkk3
   assert.equal(parsed.ok, true);
   assert.equal(els.name.value, "Deniz");
   assert.equal(els.email.value, "deniz@example.com");
-  assert.equal(els.kvkk1.checked, true);
-  assert.equal(els.kvkk2.checked, true);
-  assert.equal(els.kvkk3.checked, true);
+  // S-33: 112 consent checkboxes are left unchecked for the user to check manually.
+  assert.equal(els.kvkk1.checked, false);
+  assert.equal(els.kvkk2.checked, false);
+  assert.equal(els.kvkk3.checked, false);
+  assert.equal(parsed.fields.find((f) => f.key === "consents").status, "manual");
 });
 
 test("besiktas runAutofill returns ok:false when mandatory fields are missing", async () => {
@@ -857,8 +863,193 @@ test("ulakbel WebForm fills GG.AA.YYYY birthDate, Olay Adresi, checks KVKK, and 
   assert.equal(parsed.ok, true);
   assert.equal(byId["dogum-tarihi"].value, "05.03.1992");
   assert.equal(byId["olay-adresi"].value, "Cumhuriyet Mahallesi, Barbaros Bulvarı, No: 12");
-  assert.equal(kvkkCb.checked, true);
+  // S-33: First open without remembered approval leaves KVKK unchecked (manual).
+  assert.equal(kvkkCb.checked, false);
+  assert.equal(parsed.fields.find((f) => f.key === "kvkk").status, "manual");
   assert.equal(gizleClicked, false);
+});
+
+test("S-14: ihbar112 reuses a single step watcher and skips already-filled steps", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  globalThis.location = { pathname: "/ihbar-olustur/olay-vaka-konumu", hostname: "ihbar.ng112.gov.tr" };
+  globalThis.document = {
+    getElementById() { return null; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+  };
+  ihbar112.stopStepWatcher();
+  await ihbar112.runAutofill({ city: "İSTANBUL", district: "BEŞİKTAŞ" });
+  const id1 = ihbar112.getWatcherState().intervalId;
+  await ihbar112.runAutofill({ city: "İSTANBUL", district: "BEŞİKTAŞ" });
+  const id2 = ihbar112.getWatcherState().intervalId;
+  assert.ok(id1 !== null);
+  assert.ok(id2 !== null);
+  assert.notEqual(id1, id2); // previous interval was cleared and replaced by a single singleton watcher
+  assert.equal(ihbar112.getWatcherState().filledSteps.has("step1"), true);
+  ihbar112.stopStepWatcher();
+});
+
+test("S-24: ihbar112 dismissSplashModal closes HAYAT 112 but ignores confirmation dialogs", async () => {
+  let confirmClicked = false;
+  let splashClicked = false;
+  let currentModal = {
+    textContent: "Kaydı silmek istediğinize emin misiniz?",
+    querySelector(sel) {
+      if (sel.includes("checkbox")) return { checked: false, click() { confirmClicked = true; } };
+      return null;
+    },
+    querySelectorAll() {
+      return [{ textContent: "Devam Et", click() { confirmClicked = true; } }];
+    },
+  };
+  globalThis.document = {
+    querySelector(sel) { return sel.includes("ant-modal") ? currentModal : null; },
+  };
+  await ihbar112.dismissSplashModal();
+  assert.equal(confirmClicked, false);
+
+  currentModal = {
+    textContent: "HAYAT 112 Mobil Uygulaması Yayında!",
+    querySelector() { return null; },
+    querySelectorAll() {
+      return [{ textContent: "Devam Et", click() { splashClicked = true; currentModal = null; } }];
+    },
+  };
+  await ihbar112.dismissSplashModal();
+  assert.equal(splashClicked, true);
+});
+
+test("S-15: bridge360 verifies readback and avoids clicking outer multi-radio wrapper", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const brokenInput = { tagName: "INPUT", value: "", offsetParent: {}, focus() {}, dispatchEvent() {} };
+  // Setter silently rejects input (simulates framework masking/rejecting value)
+  Object.defineProperty(brokenInput, "value", { get() { return ""; }, set() {} });
+  assert.equal(besiktas.setAngularInput(brokenInput, "10000000146"), false);
+
+  let wrongRadioClicked = false;
+  let rightRadioClicked = false;
+  const r1 = { checked: false, click() { wrongRadioClicked = true; this.checked = true; } };
+  const r2 = { checked: false, click() { rightRadioClicked = true; this.checked = true; } };
+  const outerWrapper = {
+    textContent: "BİLGİ TALEP ŞİKAYET",
+    querySelectorAll() { return [r1, r2]; },
+    querySelector() { return r1; },
+  };
+  const targetLabel = {
+    textContent: "ŞİKAYET",
+    querySelectorAll() { return [r2]; },
+    querySelector() { return r2; },
+  };
+  const descEl = { tagName: "TEXTAREA", value: "", offsetParent: {}, focus() {}, dispatchEvent() {}, scrollIntoView() {} };
+  globalThis.document = {
+    getElementById() { return null; },
+    querySelector(sel) {
+      if (sel.includes('textarea[ng-model="form.content"]')) return descEl;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "span, label") return [outerWrapper, targetLabel];
+      return [];
+    },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+  await besiktas.runAutofill({
+    contentType: "ŞİKAYET",
+    description: "Test açıklama",
+    photoCount: 0,
+  });
+  assert.equal(wrongRadioClicked, false);
+  assert.equal(rightRadioClicked, true);
+});
+
+test("S-33: bridge360 remembers only trusted KVKK approvals with matching hash and skips declarations", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const sentEvents = [];
+  globalThis.SikayetBridge = { postMessage(msg) { sentEvents.push(JSON.parse(msg)); } };
+
+  const makeKvkkBox = (id, labelText) => {
+    const listeners = {};
+    return {
+      id,
+      checked: false,
+      dataset: {},
+      click() {
+        this.checked = !this.checked;
+        if (listeners.change) listeners.change({ isTrusted: false });
+      },
+      addEventListener(type, fn) { listeners[type] = fn; },
+      fireTrustedToggle() {
+        this.checked = !this.checked;
+        if (listeners.change) listeners.change({ isTrusted: true });
+      },
+      closest() { return { textContent: labelText, querySelectorAll() { return []; } }; },
+    };
+  };
+
+  assert.equal(besiktas.isRememberableKvkkLabel("KVKK Aydınlatma Metnini okudum."), true);
+  assert.equal(
+    besiktas.isRememberableKvkkLabel("KVKK metnini okudum, bilgilerim doğrudur ve sorumluluk bana aittir."),
+    false
+  );
+
+  const label = "KVKK Aydınlatma Metnini okudum, onaylıyorum.";
+  const expectedHash = besiktas.hashConsentText(label);
+  const kvkkBox = makeKvkkBox("isKvkk", label);
+  const descEl = { tagName: "TEXTAREA", value: "", offsetParent: {}, focus() {}, dispatchEvent() {}, scrollIntoView() {} };
+  globalThis.document = {
+    getElementById(id) { return id === "isKvkk" ? kvkkBox : null; },
+    querySelector(sel) { return sel.includes('textarea[ng-model="form.content"]') ? descEl : null; },
+    querySelectorAll(sel) { return sel.includes("isKvkk") ? [kvkkBox] : []; },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+
+  // 1) First open: unchecked, manual, untrusted script click does NOT post consentEvent
+  let parsed = JSON.parse(await besiktas.runAutofill({
+    portalId: "besiktas_bel",
+    formType: "bridge360_v1",
+    description: "Test",
+    autoCheckConsents: true,
+    rememberedConsents: {},
+  }));
+  assert.equal(kvkkBox.checked, false);
+  assert.equal(parsed.fields.find((f) => f.key === "kvkk").status, "manual");
+
+  // Trusted user click -> posts approve event
+  kvkkBox.fireTrustedToggle();
+  assert.equal(sentEvents.length, 1);
+  assert.equal(sentEvents[0].action, "approve");
+  assert.equal(sentEvents[0].textHash, expectedHash);
+
+  // Trusted uncheck -> posts revoke event
+  kvkkBox.fireTrustedToggle();
+  assert.equal(sentEvents.length, 2);
+  assert.equal(sentEvents[1].action, "revoke");
+
+  // 2) Second open with matching hash -> auto-checks with date note, no new approve event!
+  sentEvents.length = 0;
+  parsed = JSON.parse(await besiktas.runAutofill({
+    portalId: "besiktas_bel",
+    formType: "bridge360_v1",
+    description: "Test",
+    autoCheckConsents: true,
+    rememberedConsents: { isKvkk: { textHash: expectedHash, approvedDate: "27.12.2026" } },
+  }));
+  assert.equal(kvkkBox.checked, true);
+  assert.equal(parsed.fields.find((f) => f.key === "kvkk").status, "filled");
+  assert.match(parsed.fields.find((f) => f.key === "kvkk").detail, /27\.12\.2026/);
+  assert.equal(sentEvents.length, 0);
+
+  // 3) Changed hash -> stays unchecked!
+  kvkkBox.checked = false;
+  parsed = JSON.parse(await besiktas.runAutofill({
+    portalId: "besiktas_bel",
+    formType: "bridge360_v1",
+    description: "Test",
+    autoCheckConsents: true,
+    rememberedConsents: { isKvkk: { textHash: "old-hash-123", approvedDate: "27.12.2026" } },
+  }));
+  assert.equal(kvkkBox.checked, false);
+  assert.equal(parsed.fields.find((f) => f.key === "kvkk").status, "manual");
 });
 
 test("esenler_omis fills Quasar fields and selects cascading Mahalle -> Yol", async () => {
@@ -986,4 +1177,2202 @@ test("cimer_guided refuses to touch login/identity screen and fills post-login t
   assert.equal(appRes.ok, true);
   assert.equal(radioClicked, true);
   assert.equal(descEl.value, "Yaya geçidi ve kaldırım işgali hakkında resmi şikayet.");
+});
+
+test("cimer_guided fills direct identity form, keeps Kimlik Seri manual, refuses e-Devlet, tags OTP input", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeInput = (name, type = "text", cls = "") => {
+    const attrs = {};
+    return {
+      tagName: "INPUT",
+      type,
+      name,
+      id: name.replace(/\./g, "_"),
+      placeholder: "",
+      className: cls,
+      value: "",
+      checked: false,
+      style: {},
+      dataset: {},
+      attrs,
+      focus() {},
+      dispatchEvent() {},
+      setAttribute(k, v) { attrs[k] = v; },
+      addEventListener() {},
+      closest() { return null; },
+    };
+  };
+
+  const tc = makeInput("Vatandas.TcKimlikNo");
+  const ad = makeInput("Vatandas.Ad");
+  const soyad = makeInput("Vatandas.Soyad");
+  const dogum = makeInput("Vatandas.DogumTarihi", "date");
+  const cep = makeInput("Vatandas.CepTelefonu");
+  const seri = makeInput("Vatandas.SeriSiraNo");
+  const otp = makeInput("Vatandas.OnayKodu", "text", "onaykoduinput");
+  const kvkk = makeInput("Vatandas.KisiselVerilerinKorunmasiKanunu", "checkbox");
+  const all = [tc, ad, soyad, dogum, cep, seri, otp, kvkk];
+
+  // Refuses turkiye.gov.tr completely
+  globalThis.location = { hostname: "giris.turkiye.gov.tr", pathname: "/Giris/gir" };
+  globalThis.document = {
+    querySelector(sel) {
+      if (sel.includes("Vatandas.TcKimlikNo")) return tc;
+      return null;
+    },
+    querySelectorAll() { return all; },
+  };
+  const edevRes = JSON.parse(await cimer.runAutofill({ tc: "10000000146" }));
+  assert.equal(edevRes.fields[0].key, "auth");
+  assert.equal(tc.value, "");
+
+  // Fills cimer.gov.tr direct citizen identity form
+  globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/" };
+  globalThis.document = {
+    querySelector(sel) {
+      return all.find((el) => sel.includes(`name="${el.name}"`)) || null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "input") return all;
+      return [];
+    },
+  };
+  const res = JSON.parse(
+    await cimer.runAutofill({
+      tc: "10000000146",
+      firstName: "Deniz",
+      lastName: "Yılmaz",
+      birthDateIso: "1992-03-05",
+      phone: "5321234567",
+      autoCheckConsents: true,
+    })
+  );
+  assert.equal(res.ok, true);
+  assert.equal(tc.value, "10000000146");
+  assert.equal(ad.value, "Deniz");
+  assert.equal(soyad.value, "Yılmaz");
+  assert.equal(dogum.value, "1992-03-05");
+  assert.equal(cep.value, "5321234567");
+  assert.equal(seri.value, "");
+  assert.equal(kvkk.checked, false);
+  assert.equal(otp.attrs.autocomplete, "one-time-code");
+  assert.equal(otp.attrs.inputmode, "numeric");
+});
+
+test("enhanceOtpInputs tags SMS/OTP inputs in bridge360 and ulakbel without touching CAPTCHA", () => {
+  const mk = (name, placeholder) => {
+    const attrs = {};
+    return {
+      type: "text",
+      name,
+      id: name,
+      placeholder,
+      className: "",
+      attrs,
+      setAttribute(k, v) { attrs[k] = v; },
+    };
+  };
+  const smsInput = mk("smsCode", "SMS Onay Kodu");
+  const captchaInput = mk("captchaText", "Güvenlik Kodu");
+  const tcInput = mk("tcNo", "T.C. Kimlik No");
+  globalThis.document = {
+    querySelectorAll() { return [smsInput, captchaInput, tcInput]; },
+  };
+  assert.equal(besiktas.enhanceOtpInputs(), 1);
+  assert.equal(smsInput.attrs.autocomplete, "one-time-code");
+  assert.equal(smsInput.attrs.inputmode, "numeric");
+  assert.equal(captchaInput.attrs.autocomplete, undefined);
+  assert.equal(tcInput.attrs.autocomplete, undefined);
+
+  const ulakSms = mk("onay_kodu", "Doğrulama Kodu");
+  const ulakCap = mk("resim_kodu", "Resimdeki Güvenlik Kodu");
+  globalThis.document = {
+    querySelectorAll() { return [ulakSms, ulakCap]; },
+  };
+  assert.equal(ulakbel.enhanceOtpInputs(), 1);
+  assert.equal(ulakSms.attrs.autocomplete, "one-time-code");
+  assert.equal(ulakCap.attrs.autocomplete, undefined);
+});
+
+test("cimer_guided remembers #kvkkModal approval, checks without opening modal, fills idSerial, and picks Step 3 institution", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const posted = [];
+  globalThis.SikayetBridge = { postMessage(msg) { posted.push(JSON.parse(msg)); } };
+
+  const makeEl = (tag, name, type = "text") => {
+    const listeners = {};
+    let clicked = false;
+    return {
+      tagName: tag,
+      type,
+      name,
+      id: name.replace(/\./g, "_"),
+      placeholder: "",
+      className: "",
+      value: "",
+      checked: false,
+      style: {},
+      dataset: {},
+      get clicked() { return clicked; },
+      focus() {},
+      click() { clicked = true; },
+      dispatchEvent() {},
+      setAttribute() {},
+      addEventListener(evt, fn) { (listeners[evt] ||= []).push(fn); },
+      trigger(evt, payload) { (listeners[evt] || []).forEach((fn) => fn(payload)); },
+      closest() { return null; },
+    };
+  };
+
+  const tc = makeEl("INPUT", "Vatandas.TcKimlikNo");
+  const seri = makeEl("INPUT", "Vatandas.SeriSiraNo");
+  const kvkk = makeEl("INPUT", "Vatandas.KisiselVerilerinKorunmasiKanunu", "checkbox");
+  const approveBtn = makeEl("BUTTON", "kvkkMetniOnay", "button");
+  const modalBody = { textContent: "CUMHURBASKANLIGI CIMER AYDINLATMA METNI v1" };
+  const expectedHash = cimer.hashConsentText(modalBody.textContent);
+
+  globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/" };
+  globalThis.document = {
+    getElementById(id) {
+      if (id === "kvkkMetniOnay") return approveBtn;
+      if (id === "kvkkModal") return modalBody;
+      return null;
+    },
+    querySelector(sel) {
+      if (sel.includes("Vatandas.TcKimlikNo")) return tc;
+      if (sel.includes("Vatandas.SeriSiraNo")) return seri;
+      if (sel.includes("Vatandas.KisiselVerilerinKorunmasiKanunu")) return kvkk;
+      if (sel.includes("#kvkkModal .modal-body")) return modalBody;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "input") return [tc, seri, kvkk];
+      return [];
+    },
+  };
+
+  // First visit: binds #kvkkMetniOnay and leaves KVKK unchecked until user approves.
+  const firstRes = JSON.parse(
+    await cimer.runAutofill({
+      portalId: "cimer",
+      formType: "cimer",
+      tc: "10000000146",
+      idSerial: "A12B34567",
+      autoCheckConsents: true,
+      rememberedConsents: {},
+    })
+  );
+  assert.equal(firstRes.ok, true);
+  assert.equal(seri.value, "A12B34567");
+  assert.equal(kvkk.checked, false);
+
+  approveBtn.trigger("click", { isTrusted: true });
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].type, "consentEvent");
+  assert.equal(posted[0].action, "approve");
+  assert.equal(posted[0].checkboxKey, "kvkk");
+  assert.equal(posted[0].textHash, expectedHash);
+
+  // Second visit with matching hash: sets kvkk.checked = true WITHOUT clicking modal trigger!
+  const secondRes = JSON.parse(
+    await cimer.runAutofill({
+      portalId: "cimer",
+      formType: "cimer",
+      tc: "10000000146",
+      autoCheckConsents: true,
+      rememberedConsents: { kvkk: { textHash: expectedHash, approvedDate: "27.12.2026" } },
+    })
+  );
+  assert.equal(secondRes.ok, true);
+  assert.equal(kvkk.checked, true);
+  assert.equal(kvkk.clicked, false);
+
+  // Step 3: native <select> institution picker (exact match)
+  const instSel = {
+    tagName: "SELECT",
+    name: "BasvuruKurumId",
+    value: "",
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "101", text: "BEŞİKTAŞ BELEDİYE BAŞKANLIĞI" },
+      { value: "102", text: "İSTANBUL BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI" },
+    ],
+    dispatchEvent() {},
+    style: {},
+  };
+  globalThis.document = {
+    querySelector(sel) {
+      if (sel.includes('select[name*="Kurum" i]')) return instSel;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "select") return [instSel];
+      return [];
+    },
+  };
+  const step3Res = JSON.parse(
+    await cimer.runAutofill({
+      targetInstitution: "BEŞİKTAŞ BELEDİYE BAŞKANLIĞI",
+      fallbackInstitution: "İSTANBUL BÜYÜKŞEHİR BELEDİYE BAŞKANLIĞI",
+    })
+  );
+  assert.equal(step3Res.ok, true);
+  assert.equal(step3Res.step, "institution");
+  assert.equal(instSel.value, "101");
+
+  // Step 3: ambiguous options must NOT click silently
+  instSel.value = "";
+  instSel.options = [
+    { value: "1", text: "MERKEZ BELEDİYE BAŞKANLIĞI A" },
+    { value: "2", text: "MERKEZ BELEDİYE BAŞKANLIĞI B" },
+  ];
+  const ambRes = await cimer.selectTargetInstitution("MERKEZ BELEDİYE BAŞKANLIĞI", "");
+  assert.equal(ambRes.status, "ambiguous");
+  assert.equal(instSel.value, "");
+
+  cimer.stopStepWatcher();
+  delete globalThis.SikayetBridge;
+});
+
+test("edevlet_ebelediye refuses turkiye.gov.tr, highlights Yeni Kayıt, and fills form on belediye.gov.tr", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeEl = (tag, name, text = "", opts = {}) => ({
+    tagName: tag,
+    type: opts.type || "text",
+    name,
+    id: name,
+    placeholder: "",
+    textContent: text,
+    value: opts.value || "",
+    options: opts.options || [],
+    style: {},
+    attrs: {},
+    parentNode: { insertBefore() {} },
+    focus() {},
+    scrollIntoView() {},
+    dispatchEvent() {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    closest() { return null; },
+    getBoundingClientRect() { return { width: 120, height: 36 }; },
+  });
+
+  // 1. Refuses turkiye.gov.tr
+  globalThis.location = { hostname: "www.turkiye.gov.tr", pathname: "/icisleri-e-devlet-istek-sikayet-talebinde-bulunma-4696" };
+  globalThis.document = { querySelector() { return null; }, querySelectorAll() { return []; }, createElement() { return { style: {}, classList: { contains: () => false } }; } };
+  const authRes = JSON.parse(await edevletEbel.runAutofill({ description: "Test" }));
+  assert.equal(authRes.step, "auth");
+
+  // 2. Highlights "Yeni Kayıt" on list screen
+  const newBtn = makeEl("BUTTON", "btnNew", "Yeni Kayıt");
+  globalThis.location = { hostname: "www.belediye.gov.tr", pathname: "/istek-sikayet" };
+  globalThis.document = {
+    querySelector() { return null; },
+    querySelectorAll(sel) {
+      if (sel.includes("button")) return [newBtn];
+      return [];
+    },
+    createElement() { return { style: {}, classList: { contains: () => false } }; },
+  };
+  const listRes = JSON.parse(await edevletEbel.runAutofill({ description: "Test" }));
+  assert.equal(listRes.step, "list");
+  assert.equal(newBtn.attrs["data-sikayet-highlighted"], "guide");
+
+  // 3. Fills Talep Tipi, Belediye, and Açıklama on form screen
+  const typeSel = makeEl("SELECT", "TalepTipi", "", {
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "1", text: "ŞİKAYET" },
+      { value: "2", text: "İSTEK" },
+    ],
+  });
+  const muniSel = makeEl("SELECT", "BelediyeId", "", {
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "34", text: "ADALAR BELEDİYESİ" },
+    ],
+  });
+  const descEl = makeEl("TEXTAREA", "Aciklama");
+  globalThis.document = {
+    querySelector() { return null; },
+    querySelectorAll(sel) {
+      if (sel === "select") return [typeSel, muniSel];
+      if (sel === "textarea") return [descEl];
+      return [];
+    },
+    createElement() { return { style: {}, classList: { contains: () => false } }; },
+  };
+  const formRes = JSON.parse(
+    await edevletEbel.runAutofill({
+      contentType: "ŞİKAYET",
+      municipality: "ADALAR BELEDİYESİ",
+      description: "Kaldırım işgali hakkında şikayet.",
+      photoCount: 0,
+    })
+  );
+  assert.equal(formRes.ok, true);
+  assert.equal(formRes.step, "form");
+  assert.equal(typeSel.value, "1");
+  assert.equal(muniSel.value, "34");
+  assert.equal(descEl.value, "Kaldırım işgali hakkında şikayet.");
+  edevletEbel.stopStepWatcher();
+});
+
+test("cimer_guided hides photo prompt on hidden input, highlights İleri, picks fixed Valilik, and remembers Yasal Bilgilendirme", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const posted = [];
+  globalThis.SikayetBridge = { postMessage(msg) { posted.push(JSON.parse(msg)); } };
+
+  const makeBtn = (text) => ({
+    tagName: "BUTTON",
+    textContent: text,
+    style: {},
+    attrs: {},
+    parentNode: { insertBefore() {} },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    scrollIntoView() {},
+    getBoundingClientRect() { return { width: 100, height: 36 }; },
+  });
+  const hiddenFile = {
+    tagName: "INPUT",
+    type: "file",
+    style: { display: "none" },
+    offsetParent: null,
+    closest() { return null; },
+    getBoundingClientRect() { return { width: 0, height: 0 }; },
+  };
+  const descEl = { tagName: "TEXTAREA", value: "", focus() {}, dispatchEvent() {}, scrollIntoView() {} };
+  const nextBtn = makeBtn("İleri");
+  globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/Basvuru" };
+  globalThis.document = {
+    querySelector(sel) {
+      if (sel.includes("BasvuruMetni")) return descEl;
+      if (sel.includes('input[type="file"]')) return hiddenFile;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes("button")) return [nextBtn];
+      return [];
+    },
+    createElement() { return { style: {}, classList: { contains: () => false } }; },
+  };
+
+  const step2Res = JSON.parse(
+    await cimer.runAutofill({
+      description: "Yaya kaldırımı işgali hakkında başvuru.",
+      photoCount: 1,
+    })
+  );
+  assert.equal(step2Res.ok, true);
+  assert.equal(step2Res.fields.some((f) => f.key === "photo"), false);
+  assert.equal(nextBtn.attrs["data-sikayet-highlighted"], "guide");
+
+  // Step 3: fixed Valilik / Bakanlık list + Yasal Bilgilendirme memory
+  const instSel = {
+    tagName: "SELECT",
+    name: "KurumList",
+    id: "kurumList",
+    value: "",
+    style: {},
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "10", text: "İSTANBUL VALİLİĞİ" },
+      { value: "20", text: "İÇİŞLERİ BAKANLIĞI" },
+    ],
+    dispatchEvent() {},
+    getBoundingClientRect() { return { width: 200, height: 36 }; },
+  };
+  const listeners = {};
+  const yasalContainer = {
+    textContent: "Yasal Bilgilendirme Metnini Okudum ve Onaylıyorum",
+    style: {},
+    parentNode: { insertBefore() {} },
+    setAttribute() {},
+    scrollIntoView() {},
+  };
+  const yasalBox = {
+    tagName: "INPUT",
+    type: "checkbox",
+    name: "YasalOnay",
+    checked: false,
+    dataset: {},
+    closest() { return yasalContainer; },
+    dispatchEvent() {},
+    addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+    getBoundingClientRect() { return { width: 18, height: 18 }; },
+  };
+  const yasalModalBody = {textContent: "CIMER full notice: data processing and application terms."};
+  const expectedYasalHash = cimer.hashConsentText(yasalModalBody.textContent);
+  globalThis.document = {
+    querySelector(sel) {
+      if (sel === "#sozlesmeModal .modal-body") return yasalModalBody;
+      if (sel.includes("BasvuruMetni")) return null;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "select") return [instSel];
+      if (sel === 'input[type="checkbox"]') return [yasalBox];
+      return [];
+    },
+    createElement() { return { style: {}, classList: { contains: () => false } }; },
+  };
+
+  const s3First = JSON.parse(
+    await cimer.runAutofill({
+      portalId: "cimer",
+      formType: "cimer",
+      targetInstitutions: ["BEŞİKTAŞ BELEDİYESİ", "İSTANBUL VALİLİĞİ", "İÇİŞLERİ BAKANLIĞI"],
+      autoCheckConsents: true,
+      rememberedConsents: {},
+    })
+  );
+  assert.equal(s3First.ok, true);
+  assert.equal(instSel.value, "10");
+  assert.equal(yasalBox.checked, false);
+
+  yasalBox.checked = true;
+  (listeners.change || []).forEach((fn) => fn({ isTrusted: true }));
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].checkboxKey, "yasal_bilgilendirme");
+  assert.equal(posted[0].textHash, expectedYasalHash);
+
+  yasalBox.checked = false;
+  await cimer.runAutofill({
+    portalId: "cimer",
+    formType: "cimer",
+    targetInstitutions: ["BEŞİKTAŞ BELEDİYESİ", "İSTANBUL VALİLİĞİ", "İÇİŞLERİ BAKANLIĞI"],
+    autoCheckConsents: true,
+    rememberedConsents: { yasal_bilgilendirme: { textHash: expectedYasalHash, approvedDate: "27.12.2026" } },
+  });
+  assert.equal(yasalBox.checked, true);
+
+  cimer.stopStepWatcher();
+  delete globalThis.SikayetBridge;
+});
+
+test("bridge360 finds KVKK label across table row, highlights and scrolls on 1st visit, auto-checks on 2nd visit", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const sentEvents = [];
+  globalThis.SikayetBridge = { postMessage(msg) { sentEvents.push(JSON.parse(msg)); } };
+
+  const labelText = "KVKK metnini okudum ve kabul ediyorum";
+  const expectedHash = besiktas.hashConsentText(labelText);
+  let scrolledRow = false;
+  const row = {
+    tagName: "TR",
+    textContent: labelText,
+    style: {},
+    attrs: {},
+    parentNode: { insertBefore() {} },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    scrollIntoView() { scrolledRow = true; },
+    querySelectorAll() { return []; },
+  };
+  const emptyTd = { tagName: "TD", textContent: "", parentElement: row };
+  const listeners = {};
+  const kvkkBox = {
+    id: "isKvkk",
+    checked: false,
+    dataset: {},
+    parentElement: emptyTd,
+    click() {
+      this.checked = !this.checked;
+      if (listeners.change) listeners.change({ isTrusted: false });
+    },
+    addEventListener(type, fn) { listeners[type] = fn; },
+    closest(sel) { return sel.includes("tr") ? row : null; },
+  };
+  const descEl = {
+    tagName: "TEXTAREA",
+    value: "",
+    offsetParent: {},
+    focus() {},
+    dispatchEvent() {},
+    scrollIntoView() {},
+  };
+  globalThis.document = {
+    getElementById(id) { return id === "isKvkk" ? kvkkBox : null; },
+    querySelector(sel) {
+      if (sel.includes('textarea[ng-model="form.content"]')) return descEl;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes("isKvkk")) return [kvkkBox];
+      return [];
+    },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+
+  // 1st visit: no remembered hash -> highlights & scrolls to row, emits consentEvent on trusted toggle.
+  const firstRes = JSON.parse(
+    await besiktas.runAutofill({
+      portalId: "besiktas_bel",
+      formType: "bridge360_v1",
+      description: "Test şikayet",
+      autoCheckConsents: true,
+      rememberedConsents: {},
+    })
+  );
+  assert.equal(firstRes.fields.find((f) => f.key === "kvkk").status, "manual");
+  assert.equal(row.attrs["data-sikayet-highlighted"], "warn");
+  assert.equal(scrolledRow, true);
+
+  kvkkBox.checked = true;
+  listeners.change({ isTrusted: true });
+  assert.equal(sentEvents.length, 1);
+  assert.equal(sentEvents[0].action, "approve");
+  assert.equal(sentEvents[0].textHash, expectedHash);
+
+  // 2nd visit: matching remembered hash -> auto-checks and reports filled without warning!
+  kvkkBox.checked = false;
+  delete row.attrs["data-sikayet-highlighted"];
+  const secondRes = JSON.parse(
+    await besiktas.runAutofill({
+      portalId: "besiktas_bel",
+      formType: "bridge360_v1",
+      description: "Test şikayet",
+      autoCheckConsents: true,
+      rememberedConsents: { isKvkk: { textHash: expectedHash, approvedDate: "27.12.2026" } },
+    })
+  );
+  assert.equal(kvkkBox.checked, true);
+  assert.equal(secondRes.fields.find((f) => f.key === "kvkk").status, "filled");
+  assert.equal(row.attrs["data-sikayet-highlighted"], undefined);
+
+  delete globalThis.SikayetBridge;
+});
+
+test("bridge360 accepts masked aphel-phonebox value like (532) 123-4567 without false phone error", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeInput = (tag = "INPUT") => ({
+    tagName: tag,
+    value: "",
+    offsetParent: {},
+    focus() {},
+    dispatchEvent() {},
+    scrollIntoView() {},
+  });
+  let phoneRaw = "";
+  const phoneEl = {
+    tagName: "INPUT",
+    offsetParent: {},
+    get value() { return phoneRaw; },
+    set value(v) {
+      const d = String(v || "").replace(/\D+/g, "");
+      phoneRaw = d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6, 10)}` : String(v || "");
+    },
+    focus() {},
+    dispatchEvent() {},
+    scrollIntoView() {},
+  };
+  assert.equal(besiktas.normalizePhoneDigits("0 (532) 123 45 67"), "5321234567");
+  assert.equal(besiktas.setAngularInput(phoneEl, "5321234567", { phone: true }), true);
+  assert.equal(phoneEl.value, "(532) 123-4567");
+
+  const tcEl = makeInput("INPUT");
+  const nameEl = makeInput("INPUT");
+  const descEl = makeInput("TEXTAREA");
+  const radioEl = { checked: false, click() { this.checked = true; } };
+  const makeSelect = (val) => ({
+    options: [{ textContent: val, value: val }],
+    value: "",
+    dispatchEvent() {},
+    parentElement: {},
+  });
+  const daySel = makeSelect("15");
+  const monthSel = makeSelect("Mart");
+  const yearSel = makeSelect("1992");
+
+  globalThis.document = {
+    getElementById() { return null; },
+    querySelector(sel) {
+      if (sel.includes('textarea[ng-model="form.content"]')) return descEl;
+      if (sel.includes("birthdateDay")) return daySel;
+      if (sel.includes("birthdateMonth")) return monthSel;
+      if (sel.includes("birthdateYear")) return yearSel;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "span, label") {
+        return [{ textContent: "ŞİKAYET", querySelector: () => radioEl }];
+      }
+      if (sel.includes("identityNumber")) return [tcEl];
+      if (sel.includes("form.title")) return [nameEl];
+      if (sel.includes("aphel-phonebox")) return [phoneEl];
+      return [];
+    },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+
+  phoneRaw = "";
+  const parsed = JSON.parse(
+    await besiktas.runAutofill({
+      portalName: "Beşiktaş Belediyesi",
+      contentType: "ŞİKAYET",
+      identityNumber: "10000000146",
+      birthDay: "15",
+      birthMonth: "Mart",
+      birthYear: "1992",
+      fullName: "Deniz Yılmaz",
+      phone: "5321234567",
+      neighborhood: "",
+      skipNeighborhood: true,
+      description: "Kaldırım işgali açıklaması.",
+      autoCheckConsents: false,
+      photoCount: 0,
+    })
+  );
+  assert.equal(parsed.ok, true);
+  assert.equal(phoneEl.value, "(532) 123-4567");
+  assert.equal(parsed.fields.find((f) => f.key === "phone").status, "filled");
+  assert.equal(parsed.warnings.some((w) => w.includes("Cep Telefonu")), false);
+});
+
+test("bridge360 highlights all failed fields, scrolls to first failed field, and supports __sikayetFocusField", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  let phoneScrollCalls = 0;
+  let descScrollCalls = 0;
+  const phoneBox = {
+    tagName: "APHEL-PHONEBOX",
+    style: {},
+    attrs: {},
+    parentNode: { insertBefore() {} },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    scrollIntoView() { phoneScrollCalls++; },
+  };
+  const phoneEl = {
+    tagName: "INPUT",
+    offsetParent: {},
+    get value() { return ""; },
+    set value(_) {},
+    focus() {},
+    dispatchEvent() {},
+    closest(sel) { return sel.includes("aphel-phonebox") ? phoneBox : null; },
+  };
+  const descEl = {
+    tagName: "TEXTAREA",
+    offsetParent: {},
+    style: {},
+    attrs: {},
+    parentNode: { insertBefore() {} },
+    get value() { return ""; },
+    set value(_) {},
+    focus() {},
+    dispatchEvent() {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    scrollIntoView() { descScrollCalls++; },
+  };
+  const tcEl = { tagName: "INPUT", value: "", offsetParent: {}, focus() {}, dispatchEvent() {} };
+  const nameEl = { tagName: "INPUT", value: "", offsetParent: {}, focus() {}, dispatchEvent() {} };
+  const radioEl = { checked: false, click() { this.checked = true; } };
+  const makeSelect = (val) => ({
+    options: [{ textContent: val, value: val }],
+    value: "",
+    dispatchEvent() {},
+    parentElement: {},
+  });
+  const daySel = makeSelect("15");
+  const monthSel = makeSelect("Mart");
+  const yearSel = makeSelect("1992");
+
+  globalThis.document = {
+    getElementById() { return null; },
+    querySelector(sel) {
+      if (sel.includes('textarea[ng-model="form.content"]')) return descEl;
+      if (sel.includes("birthdateDay")) return daySel;
+      if (sel.includes("birthdateMonth")) return monthSel;
+      if (sel.includes("birthdateYear")) return yearSel;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "span, label") {
+        return [{ textContent: "ŞİKAYET", querySelector: () => radioEl }];
+      }
+      if (sel.includes("identityNumber")) return [tcEl];
+      if (sel.includes("form.title")) return [nameEl];
+      if (sel.includes("aphel-phonebox")) return [phoneEl];
+      return [];
+    },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+
+  const parsed = JSON.parse(
+    await besiktas.runAutofill({
+      portalName: "Beşiktaş Belediyesi",
+      contentType: "ŞİKAYET",
+      identityNumber: "10000000146",
+      birthDay: "15",
+      birthMonth: "Mart",
+      birthYear: "1992",
+      fullName: "Deniz Yılmaz",
+      phone: "5321234567",
+      neighborhood: "",
+      skipNeighborhood: true,
+      description: "Kaldırım işgali açıklaması.",
+      autoCheckConsents: false,
+      photoCount: 0,
+    })
+  );
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.warnings.includes("Cep Telefonu doldurulamadı"), true);
+  assert.equal(parsed.warnings.includes("Açıklama doldurulamadı"), true);
+  assert.equal(phoneBox.attrs["data-sikayet-highlighted"], "warn");
+  assert.equal(descEl.attrs["data-sikayet-highlighted"], "warn");
+  assert.ok(phoneScrollCalls >= 1);
+  assert.equal(descScrollCalls, 0);
+
+  assert.equal(globalThis.__sikayetFocusField("description"), true);
+  assert.ok(descScrollCalls >= 1);
+});
+
+test("cimer_guided accepts masked phone value on Vatandas.CepTelefonu", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/" };
+  let phoneRaw = "";
+  const phoneEl = {
+    tagName: "INPUT",
+    name: "Vatandas.CepTelefonu",
+    get value() { return phoneRaw; },
+    set value(v) {
+      const d = String(v || "").replace(/\D+/g, "");
+      phoneRaw = d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8, 10)}` : String(v || "");
+    },
+    focus() {},
+    dispatchEvent() {},
+    getBoundingClientRect() { return { width: 120, height: 32 }; },
+  };
+  const makeBasic = (name) => ({
+    tagName: "INPUT",
+    name,
+    value: "",
+    focus() {},
+    dispatchEvent() {},
+    getBoundingClientRect() { return { width: 120, height: 32 }; },
+  });
+  const bySelector = {
+    'input[name="Vatandas.TcKimlikNo"]': makeBasic("Vatandas.TcKimlikNo"),
+    'input[name="Vatandas.Ad"]': makeBasic("Vatandas.Ad"),
+    'input[name="Vatandas.Soyad"]': makeBasic("Vatandas.Soyad"),
+    'input[name="Vatandas.DogumTarihi"]': makeBasic("Vatandas.DogumTarihi"),
+    'input[name="Vatandas.CepTelefonu"]': phoneEl,
+  };
+  globalThis.document = {
+    querySelector(sel) { return bySelector[sel] || null; },
+    querySelectorAll() { return []; },
+    createElement() { return { style: {}, classList: { contains: () => false } }; },
+  };
+
+  const parsed = JSON.parse(
+    await cimer.runAutofill({
+      portalId: "cimer",
+      formType: "cimer",
+      tc: "10000000146",
+      firstName: "Deniz",
+      lastName: "Yılmaz",
+      birthDateIso: "1992-03-15",
+      phone: "5321234567",
+      autoCheckConsents: false,
+    })
+  );
+  cimer.stopStepWatcher();
+  assert.equal(phoneEl.value, "(532) 123 45 67");
+  assert.equal(parsed.fields.find((f) => f.key === "phone").status, "filled");
+});
+
+test("bridge360 clears reCAPTCHA guide and highlights Gönder button after user solves reCAPTCHA", async () => {
+  const insertedPills = [];
+  let submitScrolled = 0;
+  let submitClicked = false;
+  const makePillNode = () => {
+    const node = {
+      className: "",
+      textContent: "",
+      style: {},
+      classList: { contains: (c) => node.className.split(/\s+/).includes(c) },
+      removed: false,
+      remove() {
+        node.removed = true;
+        if (node.__owner && node.__owner.previousElementSibling === node) {
+          node.__owner.previousElementSibling = null;
+        }
+      },
+    };
+    return node;
+  };
+  const makeEl = (extra = {}) => {
+    const el = {
+      style: {},
+      attrs: {},
+      previousElementSibling: null,
+      parentNode: {
+        insertBefore(pill, ref) {
+          pill.__owner = ref;
+          ref.previousElementSibling = pill;
+          insertedPills.push({ pill, ref });
+        },
+      },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      scrollIntoView() {},
+      ...extra,
+    };
+    return el;
+  };
+
+  const captchaBox = makeEl({ offsetParent: {} });
+  const recaptchaTextarea = { value: "" };
+  const submitBtn = makeEl({
+    id: "split-button",
+    textContent: "Gönder",
+    offsetParent: {},
+    click() { submitClicked = true; },
+    scrollIntoView() { submitScrolled++; },
+  });
+
+  globalThis.document = {
+    getElementById(id) { return id === "split-button" ? submitBtn : null; },
+    querySelector(sel) {
+      if (sel.includes("vc-recaptcha")) return captchaBox;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes("g-recaptcha-response")) return [recaptchaTextarea];
+      return [];
+    },
+    createElement() { return makePillNode(); },
+  };
+
+  besiktas.highlightCaptchaBox(false);
+  assert.equal(captchaBox.attrs["data-sikayet-highlighted"], "success");
+  assert.equal(submitBtn.attrs["data-sikayet-highlighted"], undefined);
+  assert.ok(insertedPills.some((p) => p.ref === captchaBox));
+
+  // User solves reCAPTCHA manually (read-only token appears in textarea).
+  recaptchaTextarea.value = "03AFcWeA-user-token";
+  await new Promise((r) => setTimeout(r, 500));
+
+  try {
+    assert.equal(captchaBox.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(captchaBox.previousElementSibling, null);
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "success");
+    assert.ok(submitScrolled >= 1);
+    assert.equal(submitClicked, false);
+  } finally {
+    besiktas.stopCaptchaWatcher();
+  }
+});
+
+test("bridge360 immediately highlights Gönder if reCAPTCHA is already solved", () => {
+  let submitScrolled = 0;
+  let submitClicked = false;
+  const makeEl = (extra = {}) => ({
+    style: {},
+    attrs: {},
+    previousElementSibling: null,
+    parentNode: { insertBefore(pill, ref) { ref.previousElementSibling = pill; } },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    scrollIntoView() {},
+    ...extra,
+  });
+  const captchaBox = makeEl({ offsetParent: {} });
+  const recaptchaTextarea = { value: "already-solved-token" };
+  const submitBtn = makeEl({
+    id: "split-button",
+    textContent: "Gönder",
+    offsetParent: {},
+    click() { submitClicked = true; },
+    scrollIntoView() { submitScrolled++; },
+  });
+
+  globalThis.document = {
+    getElementById(id) { return id === "split-button" ? submitBtn : null; },
+    querySelector(sel) {
+      if (sel.includes("vc-recaptcha")) return captchaBox;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes("g-recaptcha-response")) return [recaptchaTextarea];
+      return [];
+    },
+    createElement() {
+      return {
+        className: "",
+        textContent: "",
+        style: {},
+        classList: { contains: () => false },
+        remove() {},
+      };
+    },
+  };
+
+  try {
+    besiktas.highlightCaptchaBox(false);
+    assert.equal(captchaBox.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "success");
+    assert.ok(submitScrolled >= 1);
+    assert.equal(submitClicked, false);
+  } finally {
+    besiktas.stopCaptchaWatcher();
+  }
+});
+
+test("ihbar112 Step 3 enforces 10-char minimum address and accepts İl İlçe", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeInput = () => ({ tagName: "INPUT", value: "", focus() {}, dispatchEvent() {}, scrollIntoView() {} });
+  const els = {
+    name: makeInput(),
+    surname: makeInput(),
+    identityNumber: makeInput(),
+    phoneNumber: makeInput(),
+    email: makeInput(),
+    address: makeInput(),
+  };
+  globalThis.location = { pathname: "/ihbar-olustur/kisisel-bilgiler", hostname: "ihbar.ng112.gov.tr" };
+  globalThis.document = {
+    getElementById(id) { return els[id] || null; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+  };
+
+  const shortRes = JSON.parse(
+    await ihbar112.runAutofill({
+      firstName: "Deniz",
+      lastName: "Yılmaz",
+      identityNumber: "10000000146",
+      phone: "5321234567",
+      email: "deniz@example.com",
+      personalAddress: "BEŞİKTAŞ",
+    })
+  );
+  ihbar112.stopStepWatcher();
+  assert.equal(shortRes.ok, false);
+  const shortAddr = shortRes.fields.find((f) => f.key === "address");
+  assert.equal(shortAddr.status, "missing");
+  assert.ok(shortAddr.detail.includes("10"));
+
+  const okRes = JSON.parse(
+    await ihbar112.runAutofill({
+      firstName: "Deniz",
+      lastName: "Yılmaz",
+      identityNumber: "10000000146",
+      phone: "5321234567",
+      email: "deniz@example.com",
+      personalAddress: "İSTANBUL BEŞİKTAŞ",
+    })
+  );
+  ihbar112.stopStepWatcher();
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.fields.find((f) => f.key === "address").status, "filled");
+});
+
+test("ihbar112 Step 3 remembers KVKK & Açık Rıza via S-33, keeps truthfulness declaration manual and scrolls to it", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const posted = [];
+  globalThis.SikayetBridge = { postMessage(msg) { posted.push(JSON.parse(msg)); } };
+
+  const makeBox = (id, labelText) => {
+    const listeners = {};
+    let scrolled = 0;
+    const container = {
+      textContent: labelText,
+      style: {},
+      attrs: {},
+      previousElementSibling: null,
+      parentNode: { insertBefore(pill, ref) { ref.previousElementSibling = pill; } },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      scrollIntoView() { scrolled++; },
+      querySelectorAll() { return []; },
+      get scrolled() { return scrolled; },
+    };
+    const box = {
+      id,
+      checked: false,
+      dataset: {},
+      closest() { return container; },
+      click() {
+        this.checked = !this.checked;
+        if (listeners.change) listeners.change({ isTrusted: false });
+      },
+      addEventListener(ev, fn) { listeners[ev] = fn; },
+      triggerTrusted(checked) {
+        this.checked = checked;
+        if (listeners.change) listeners.change({ isTrusted: true });
+      },
+      container,
+    };
+    return box;
+  };
+
+  const makeInput = () => ({ tagName: "INPUT", value: "", focus() {}, dispatchEvent() {} });
+  const kvkk1 = makeBox("kvkk1", "KVKK Aydınlatma Metnini okudum");
+  const kvkk2 = makeBox("kvkk2", "Açık Rıza Metnini okudum, kabul ediyorum");
+  const kvkk3 = makeBox("kvkk3", "Verdiğim bilgilerin doğruluğunu kabul ediyorum");
+  const els = {
+    name: makeInput(),
+    surname: makeInput(),
+    identityNumber: makeInput(),
+    phoneNumber: makeInput(),
+    email: makeInput(),
+    address: makeInput(),
+    kvkk1,
+    kvkk2,
+    kvkk3,
+  };
+  globalThis.location = { pathname: "/ihbar-olustur/kisisel-bilgiler", hostname: "ihbar.ng112.gov.tr" };
+  globalThis.document = {
+    getElementById(id) { return els[id] || null; },
+    querySelector() { return null; },
+    querySelectorAll(sel) {
+      if (sel === 'input[type="checkbox"]') return [kvkk1, kvkk2, kvkk3];
+      return [];
+    },
+    createElement() {
+      return { className: "", textContent: "", style: {}, classList: { contains: () => false }, remove() {} };
+    },
+  };
+
+  // 1st visit: none auto-checked; trusted toggles emit only for KVKK & Açık Rıza
+  await ihbar112.runAutofill({
+    firstName: "Deniz",
+    lastName: "Yılmaz",
+    identityNumber: "10000000146",
+    phone: "5321234567",
+    email: "deniz@example.com",
+    personalAddress: "İSTANBUL BEŞİKTAŞ",
+    autoCheckConsents: true,
+    rememberedConsents: {},
+  });
+  ihbar112.stopStepWatcher();
+  assert.equal(kvkk1.checked, false);
+  assert.equal(kvkk2.checked, false);
+  assert.equal(kvkk3.checked, false);
+
+  kvkk1.triggerTrusted(true);
+  kvkk2.triggerTrusted(true);
+  kvkk3.triggerTrusted(true);
+  const consentPosts = posted.filter((p) => p.type === "consentEvent");
+  assert.equal(consentPosts.length, 2);
+  assert.deepEqual(consentPosts.map((p) => p.checkboxKey), ["kvkk1", "kvkk2"]);
+
+  // 2nd visit: KVKK & Açık Rıza auto-checked, declaration stays unchecked & scrolled to!
+  kvkk1.checked = false;
+  kvkk2.checked = false;
+  kvkk3.checked = false;
+  delete kvkk3.container.attrs["data-sikayet-highlighted"];
+  const h1 = ihbar112.hashConsentText(kvkk1.container.textContent);
+  const h2 = ihbar112.hashConsentText(kvkk2.container.textContent);
+  const res2 = JSON.parse(
+    await ihbar112.runAutofill({
+      firstName: "Deniz",
+      lastName: "Yılmaz",
+      identityNumber: "10000000146",
+      phone: "5321234567",
+      email: "deniz@example.com",
+      personalAddress: "İSTANBUL BEŞİKTAŞ",
+      autoCheckConsents: true,
+      rememberedConsents: {
+        kvkk1: { textHash: h1, approvedDate: "27.12.2026" },
+        kvkk2: { textHash: h2, approvedDate: "27.12.2026" },
+      },
+    })
+  );
+  ihbar112.stopStepWatcher();
+  assert.equal(res2.ok, true);
+  assert.equal(kvkk1.checked, true);
+  assert.equal(kvkk2.checked, true);
+  assert.equal(kvkk3.checked, false);
+  assert.equal(kvkk3.container.attrs["data-sikayet-highlighted"], "warn");
+  assert.ok(kvkk3.container.scrolled >= 1);
+
+  delete globalThis.SikayetBridge;
+});
+
+test("ihbar112 does not guide to submit after hCaptcha if visible AntD error exists; shows page error and transitions once fixed", async () => {
+  const pills = [];
+  let errorScrolled = 0;
+  let submitScrolled = 0;
+  const makeEl = (extra = {}) => ({
+    style: {},
+    attrs: {},
+    previousElementSibling: null,
+    parentNode: {
+      insertBefore(pill, ref) {
+        ref.previousElementSibling = pill;
+        pills.push({ pill, ref });
+      },
+    },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    scrollIntoView() {},
+    ...extra,
+  });
+
+  const captchaBox = makeEl();
+  const hcaptchaTextarea = { value: "hcaptcha-solved-token" };
+  const errContainer = makeEl({ scrollIntoView() { errorScrolled++; } });
+  const errMsg = {
+    textContent: "Adres en az 10 karakter olmalıdır",
+    style: { display: "block" },
+    offsetParent: {},
+    closest() { return errContainer; },
+  };
+  const submitBtn = makeEl({
+    textContent: "İhbarı Gönder",
+    disabled: false,
+    scrollIntoView() { submitScrolled++; },
+  });
+
+  globalThis.location = { pathname: "/ihbar-olustur/kisisel-bilgiler", hostname: "ihbar.ng112.gov.tr" };
+  globalThis.document = {
+    getElementById(id) { return id === "h-captcha" ? captchaBox : null; },
+    querySelector() { return null; },
+    querySelectorAll(sel) {
+      if (sel.includes("h-captcha-response")) return [hcaptchaTextarea];
+      if (sel.includes("ant-form-item-explain-error")) return [errMsg];
+      if (sel.includes("ant-btn-primary")) return [submitBtn];
+      return [];
+    },
+    createElement() {
+      const node = {
+        className: "",
+        textContent: "",
+        style: {},
+        classList: { contains: (c) => node.className.split(/\s+/).includes(c) },
+        remove() {
+          if (node.__owner && node.__owner.previousElementSibling === node) {
+            node.__owner.previousElementSibling = null;
+          }
+        },
+      };
+      return node;
+    },
+  };
+
+  try {
+    ihbar112.highlightCaptchaBox();
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(errContainer.attrs["data-sikayet-highlighted"], "warn");
+    assert.ok(errorScrolled >= 1);
+    assert.ok(pills.some((p) => p.ref === errContainer && p.pill.textContent.includes("Adres en az 10 karakter olmalıdır")));
+
+    // Clear the visible error -> watcher transitions to submit button!
+    errMsg.textContent = "";
+    errMsg.style.display = "none";
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "success");
+    assert.ok(submitScrolled >= 1);
+  } finally {
+    ihbar112.stopStepWatcher();
+  }
+});
+
+test("bridge360 does not guide to Gönder after reCAPTCHA if KVKK is unchecked; highlights KVKK and transitions once checked", async () => {
+  let kvkkScrolled = 0;
+  let submitScrolled = 0;
+  const makeEl = (extra = {}) => ({
+    style: {},
+    attrs: {},
+    previousElementSibling: null,
+    parentNode: {
+      insertBefore(pill, ref) {
+        ref.previousElementSibling = pill;
+        pill.__owner = ref;
+      },
+    },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    scrollIntoView() {},
+    ...extra,
+  });
+
+  const captchaBox = makeEl({ offsetParent: {} });
+  const recaptchaTextarea = { value: "solved-token" };
+  const kvkkRow = makeEl({
+    textContent: "KVKK metnini okudum ve kabul ediyorum",
+    scrollIntoView() { kvkkScrolled++; },
+    querySelectorAll() { return []; },
+  });
+  const kvkkBox = {
+    id: "isKvkk",
+    checked: false,
+    offsetParent: {},
+    closest() { return kvkkRow; },
+  };
+  const submitBtn = makeEl({
+    id: "split-button",
+    textContent: "Gönder",
+    offsetParent: {},
+    disabled: false,
+    scrollIntoView() { submitScrolled++; },
+  });
+
+  globalThis.document = {
+    getElementById(id) {
+      if (id === "split-button") return submitBtn;
+      if (id === "isKvkk") return kvkkBox;
+      return null;
+    },
+    querySelector(sel) {
+      if (sel.includes("vc-recaptcha")) return captchaBox;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes("g-recaptcha-response")) return [recaptchaTextarea];
+      if (sel.includes("isKvkk")) return [kvkkBox];
+      return [];
+    },
+    createElement() {
+      const node = {
+        className: "",
+        textContent: "",
+        style: {},
+        classList: { contains: (c) => node.className.split(/\s+/).includes(c) },
+        remove() {
+          if (node.__owner && node.__owner.previousElementSibling === node) {
+            node.__owner.previousElementSibling = null;
+          }
+        },
+      };
+      return node;
+    },
+  };
+
+  try {
+    besiktas.highlightCaptchaBox(false);
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(kvkkRow.attrs["data-sikayet-highlighted"], "warn");
+    assert.ok(kvkkScrolled >= 1);
+
+    kvkkBox.checked = true;
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "success");
+    assert.ok(submitScrolled >= 1);
+  } finally {
+    besiktas.stopCaptchaWatcher();
+  }
+});
+
+test("cimer_guided detects visible Dosya Seçiniz label for hidden file input, scrolls to it, and switches to Step 3 when Step 2 textarea is hidden", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  let labelScrolled = 0;
+  const hiddenFile = {
+    id: "dosyaInput",
+    tagName: "INPUT",
+    type: "file",
+    style: { display: "none" },
+    offsetParent: null,
+    closest() { return null; },
+    getBoundingClientRect() { return { width: 0, height: 0 }; },
+  };
+  const visibleDosyaLabel = {
+    tagName: "LABEL",
+    textContent: "Dosya Seçiniz",
+    style: {},
+    attrs: {},
+    parentNode: { insertBefore() {} },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    scrollIntoView() { labelScrolled++; },
+    getBoundingClientRect() { return { width: 120, height: 36 }; },
+  };
+  const hiddenTextarea = {
+    tagName: "TEXTAREA",
+    name: "BasvuruMetni",
+    style: { display: "none" },
+    offsetParent: null,
+    getBoundingClientRect() { return { width: 0, height: 0 }; },
+  };
+  const instSel = {
+    tagName: "SELECT",
+    name: "KurumList",
+    id: "kurumList",
+    value: "",
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "5", text: "BEŞİKTAŞ BELEDİYESİ" },
+    ],
+    dispatchEvent() {},
+    getBoundingClientRect() { return { width: 200, height: 36 }; },
+  };
+
+  globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/Basvuru" };
+  globalThis.document = {
+    querySelector(sel) {
+      if (sel === 'label[for="dosyaInput"]') return visibleDosyaLabel;
+      if (sel.includes('input[type="file"]')) return hiddenFile;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes('input[type="file"]')) return [hiddenFile];
+      if (sel.includes("textarea")) return [hiddenTextarea];
+      if (sel === "select") return [instSel];
+      return [];
+    },
+    createElement() { return { style: {}, classList: { contains: () => false }, remove() {} }; },
+  };
+
+  try {
+    assert.equal(cimer.detectCurrentStep(), "institution");
+    const found = cimer.findVisibleFileUploadTarget();
+    assert.ok(found);
+    assert.equal(found.target, visibleDosyaLabel);
+
+    const parsed = JSON.parse(
+      await cimer.runAutofill({
+        portalId: "cimer",
+        formType: "cimer",
+        targetInstitutions: ["BEŞİKTAŞ BELEDİYESİ"],
+        photoCount: 1,
+      })
+    );
+    assert.equal(parsed.step, "institution");
+    assert.equal(instSel.value, "5");
+    assert.equal(visibleDosyaLabel.attrs["data-sikayet-highlighted"], "guide");
+    assert.ok(labelScrolled >= 1);
+  } finally {
+    cimer.stopStepWatcher();
+  }
+});
+
+test("cimer_guided guides inside open Yasal Bilgilendirme modal, clears orange guide when checked programmatically, and highlights Başvuruyu Tamamla", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  let modalBtnScrolled = 0;
+  let submitScrolled = 0;
+  let submitClicked = false;
+  const makeNode = (extra = {}) => ({
+    style: {},
+    attrs: {},
+    previousElementSibling: null,
+    parentNode: {
+      insertBefore(pill, ref) {
+        ref.previousElementSibling = pill;
+        pill.__owner = ref;
+      },
+    },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    scrollIntoView() {},
+    getBoundingClientRect() { return { width: 120, height: 36 }; },
+    ...extra,
+  });
+
+  const yasalContainer = makeNode({
+    textContent: "Yasal Bilgilendirme Metnini okudum ve onaylıyorum",
+  });
+  const yasalBox = {
+    tagName: "INPUT",
+    type: "checkbox",
+    name: "YasalOnay",
+    checked: false,
+    dataset: {},
+    closest() { return yasalContainer; },
+    addEventListener() {},
+    getBoundingClientRect() { return { width: 18, height: 18 }; },
+  };
+  const approveModalBtn = makeNode({
+    tagName: "BUTTON",
+    textContent: "Okudum, Onaylıyorum",
+    dataset: {},
+    addEventListener() {},
+    scrollIntoView() { modalBtnScrolled++; },
+  });
+  const modal = {
+    textContent: "Yasal Bilgilendirme Metni açıklaması",
+    querySelectorAll() { return [approveModalBtn]; },
+    getBoundingClientRect() { return { width: 320, height: 240 }; },
+  };
+  const submitBtn = makeNode({
+    tagName: "BUTTON",
+    textContent: "Başvuruyu Tamamla",
+    click() { submitClicked = true; },
+    scrollIntoView() { submitScrolled++; },
+  });
+
+  let modalOpen = true;
+  globalThis.document = {
+    querySelector() { return null; },
+    querySelectorAll(sel) {
+      if (sel === 'input[type="checkbox"]') return [yasalBox];
+      if (sel.includes(".modal.show")) return modalOpen ? [modal] : [];
+      if (sel.includes("button")) return [submitBtn];
+      return [];
+    },
+    createElement() {
+      const node = {
+        className: "",
+        textContent: "",
+        style: {},
+        classList: { contains: (c) => node.className.split(/\s+/).includes(c) },
+        remove() {
+          if (node.__owner && node.__owner.previousElementSibling === node) {
+            node.__owner.previousElementSibling = null;
+          }
+        },
+      };
+      return node;
+    },
+  };
+
+  try {
+    cimer.handleYasalBilgilendirmeWithMemory({ portalId: "cimer", formType: "cimer", autoCheckConsents: true });
+    assert.equal(yasalContainer.attrs["data-sikayet-highlighted"], "guide");
+
+    await new Promise((r) => setTimeout(r, 420));
+    assert.equal(approveModalBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.ok(modalBtnScrolled >= 1);
+
+    // Modal sets checkbox checked programmatically and closes
+    modalOpen = false;
+    yasalBox.checked = true;
+    await new Promise((r) => setTimeout(r, 420));
+    assert.equal(yasalContainer.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(yasalContainer.previousElementSibling, null);
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.ok(submitScrolled >= 1);
+    assert.equal(submitClicked, false);
+  } finally {
+    cimer.stopYasalWatcher();
+  }
+});
+
+test("cimer_guided handles all 5 real CIMER screens (identity -> btnOnayKoduGonder, sms_otp -> btnGirisYap, Step 1 basvuru_type, Step 2 Basvuru_Metin + Dosya Seçiniz, Step 3 Kurum + sozlesmeModal -> btnBasvuruyuTamamla)", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeNode = (extra = {}) => {
+    const listeners = {};
+    const node = {
+      style: {},
+      attrs: {},
+      dataset: {},
+      previousElementSibling: null,
+      parentNode: {
+        insertBefore(pill, ref) {
+          ref.previousElementSibling = pill;
+          pill.__owner = ref;
+        },
+      },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+      dispatchEvent(ev) { (listeners[ev.type] || []).forEach((fn) => fn(ev)); },
+      focus() {},
+      scrollIntoView() {},
+      getBoundingClientRect() { return { width: 120, height: 36 }; },
+      ...extra,
+    };
+    return node;
+  };
+  const makePill = () => {
+    const p = {
+      className: "",
+      textContent: "",
+      style: {},
+      classList: { contains: (c) => p.className.split(/\s+/).includes(c) },
+      remove() {
+        if (p.__owner && p.__owner.previousElementSibling === p) {
+          p.__owner.previousElementSibling = null;
+        }
+      },
+    };
+    return p;
+  };
+
+  try {
+    // --- Screen 1: / identity form with remembered KVKK & filled idSerial -> highlights #btnOnayKoduGonder ---
+    const kvkkBody = { textContent: "1. Veri Sorumlusu 6698 sayılı Kanun uyarınca aydınlatma metni." };
+    const kvkkHash = cimer.hashConsentText(kvkkBody.textContent);
+    const kvkkBox = makeNode({
+      tagName: "INPUT",
+      type: "checkbox",
+      name: "Vatandas.KisiselVerilerinKorunmasiKanunu",
+      checked: false,
+      closest() { return makeNode({ textContent: "KVKK Metni" }); },
+    });
+    let otpBtnClicked = false;
+    const sendOtpBtn = makeNode({
+      id: "btnOnayKoduGonder",
+      textContent: "Onay kodu gönder",
+      click() { otpBtnClicked = true; },
+    });
+    const s1Fields = {
+      'input[name="Vatandas.TcKimlikNo"]': makeNode({ tagName: "INPUT", value: "" }),
+      'input[name="Vatandas.Ad"]': makeNode({ tagName: "INPUT", value: "" }),
+      'input[name="Vatandas.Soyad"]': makeNode({ tagName: "INPUT", value: "" }),
+      'input[name="Vatandas.DogumTarihi"]': makeNode({ tagName: "INPUT", type: "date", value: "" }),
+      'input[name="Vatandas.CepTelefonu"]': makeNode({ tagName: "INPUT", value: "" }),
+      'input[name="Vatandas.SeriSiraNo"]': makeNode({ tagName: "INPUT", value: "" }),
+      'input[name="Vatandas.KisiselVerilerinKorunmasiKanunu"]': kvkkBox,
+      "#kvkkModal .modal-body": kvkkBody,
+    };
+    globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/" };
+    globalThis.document = {
+      getElementById(id) { return id === "btnOnayKoduGonder" ? sendOtpBtn : null; },
+      querySelector(sel) { return s1Fields[sel] || null; },
+      querySelectorAll() { return []; },
+      createElement: makePill,
+    };
+
+    const s1Res = JSON.parse(
+      await cimer.runAutofill({
+        portalId: "cimer",
+        formType: "cimer",
+        tc: "10000000146",
+        firstName: "Deniz",
+        lastName: "Yılmaz",
+        birthDateIso: "1992-03-15",
+        phone: "5321234567",
+        idSerial: "A12B34567",
+        autoCheckConsents: true,
+        rememberedConsents: { kvkk: { textHash: kvkkHash, approvedDate: "27.12.2026" } },
+      })
+    );
+    assert.equal(s1Res.step, "identity");
+    assert.equal(kvkkBox.checked, true);
+    assert.equal(sendOtpBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(otpBtnClicked, false);
+
+    // --- Screen 2: / #OnayKoduArea SMS OTP -> 6 digits highlight #btnGirisYap ---
+    const otpArea = makeNode({ id: "OnayKoduArea" });
+    const otpInput = makeNode({ id: "Vatandas_OnayKodu", name: "Vatandas.OnayKodu", value: "" });
+    let loginBtnClicked = false;
+    const loginBtn = makeNode({
+      id: "btnGirisYap",
+      textContent: "Devam Et",
+      click() { loginBtnClicked = true; },
+    });
+    globalThis.document = {
+      getElementById(id) {
+        if (id === "OnayKoduArea") return otpArea;
+        if (id === "Vatandas_OnayKodu") return otpInput;
+        if (id === "btnGirisYap") return loginBtn;
+        return null;
+      },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      createElement: makePill,
+    };
+
+    const s2Res = JSON.parse(await cimer.runAutofill({}));
+    assert.equal(s2Res.step, "sms_otp");
+    assert.equal(otpInput.attrs.autocomplete, "one-time-code");
+    assert.equal(otpInput.attrs["data-sikayet-highlighted"], "guide");
+    otpInput.value = "123456";
+    otpInput.dispatchEvent({ type: "input" });
+    assert.equal(otpInput.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(loginBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(loginBtnClicked, false);
+
+    // --- Screen 3: /Basvuru/ Step 1 (1 Kimlik Bilgileri) ignores readonly #mernisAcikAdres, picks #rdBasvuruTipi5 ---
+    const mernisAddr = makeNode({
+      id: "mernisAcikAdres",
+      tagName: "TEXTAREA",
+      readOnly: true,
+      value: "GIZLI MERNIS ADRESI",
+    });
+    const rdTesekkur = makeNode({ id: "rdBasvuruTipi6", checked: true, click() { this.checked = true; } });
+    const rdSikayet = makeNode({
+      id: "rdBasvuruTipi5",
+      checked: false,
+      click() {
+        rdTesekkur.checked = false;
+        this.checked = true;
+      },
+    });
+    let ileri1Clicked = false;
+    const btnIleri = makeNode({
+      id: "btnIleri",
+      textContent: "İleri",
+      click() { ileri1Clicked = true; },
+    });
+    globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/Basvuru/" };
+    globalThis.document = {
+      getElementById(id) {
+        if (id === "mernisAcikAdres") return mernisAddr;
+        if (id === "rdBasvuruTipi5") return rdSikayet;
+        if (id === "rdBasvuruTipi6") return rdTesekkur;
+        if (id === "btnIleri") return btnIleri;
+        return null;
+      },
+      querySelector(sel) {
+        if (sel === "#basvuruNavWizard li.active") return { textContent: "1 Kimlik Bilgileri" };
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel === "textarea") return [mernisAddr];
+        return [];
+      },
+      createElement: makePill,
+    };
+
+    const s3Res = JSON.parse(
+      await cimer.runAutofill({ contentType: "ŞİKAYET", description: "Başvuru metni" })
+    );
+    assert.equal(s3Res.step, "basvuru_type");
+    assert.equal(rdSikayet.checked, true);
+    assert.equal(rdTesekkur.checked, false);
+    assert.equal(mernisAddr.value, "GIZLI MERNIS ADRESI");
+    assert.equal(btnIleri.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(ileri1Clicked, false);
+
+    // --- Screen 4: /Basvuru/ Step 2 (2 Başvuru Detayı) fills #Basvuru_Metin and highlights .bimer-upload-button ---
+    const metinEl = makeNode({ id: "Basvuru_Metin", name: "Basvuru.Metin", tagName: "TEXTAREA", value: "", readOnly: false });
+    const filesInput = makeNode({ id: "Files", name: "Files", type: "file", files: [] });
+    let uploadScrolled = 0;
+    const uploadBtn = makeNode({
+      className: "btn btn-default bimer-button bimer-upload-button",
+      textContent: "Dosya Seçiniz...",
+      scrollIntoView() { uploadScrolled++; },
+    });
+    const btnIleri2 = makeNode({ id: "btnIleri", textContent: "İleri" });
+    globalThis.document = {
+      getElementById(id) {
+        if (id === "Basvuru_Metin") return metinEl;
+        if (id === "Files") return filesInput;
+        if (id === "btnIleri") return btnIleri2;
+        return null;
+      },
+      querySelector(sel) {
+        if (sel === "#basvuruNavWizard li.active") return { textContent: "2 Başvuru Detayı" };
+        if (sel.includes(".bimer-upload-button")) return uploadBtn;
+        return null;
+      },
+      querySelectorAll() { return []; },
+      createElement: makePill,
+    };
+
+    const s4Res = JSON.parse(
+      await cimer.runAutofill({ description: "Kaldırım işgali hakkında detaylı başvuru.", photoCount: 1 })
+    );
+    assert.equal(s4Res.step, "application");
+    assert.equal(metinEl.value, "Kaldırım işgali hakkında detaylı başvuru.");
+    assert.equal(uploadBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.ok(uploadScrolled >= 1);
+
+    filesInput.files = [{ name: "kanit.jpg" }];
+    filesInput.dispatchEvent({ type: "change" });
+    assert.equal(uploadBtn.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(btnIleri2.attrs["data-sikayet-highlighted"], "guide");
+
+    // --- Screen 5: /Basvuru/ Step 3 (3 Başvuruyu Tamamla) picks Valilik/Belediye, watches #sozlesmeModal -> #btnBasvuruyuTamamla ---
+    const kurumSel = makeNode({
+      id: "BasvuruVatandas_VatandasDefaultSevkKurumId",
+      name: "BasvuruVatandas.VatandasDefaultSevkKurumId",
+      value: "-",
+      options: [
+        { value: "-", text: "Seçiniz" },
+        { value: "44463", text: "İÇİŞLERİ BAKANLIĞI" },
+        { value: "34000", text: "İSTANBUL VALİLİĞİ / İSTANBUL BÜYÜKŞEHİR BELEDİYESİ" },
+      ],
+    });
+    const sozlesmeContainer = makeNode({ textContent: "Yasal bilgilendirmeyi okudum, kabul ediyorum. *" });
+    const chkSozlesme = makeNode({
+      id: "chkKullaniciSozlesmesi",
+      type: "checkbox",
+      checked: false,
+      closest() { return sozlesmeContainer; },
+    });
+    const approveSozlesmeBtn = makeNode({
+      id: "btnYasalBilgilendirmeOnayla",
+      textContent: "Bilgilendirmeyi Onaylıyorum",
+    });
+    const sozlesmeModal = makeNode({
+      id: "sozlesmeModal",
+      textContent: "Yasal Bilgilendirme metni",
+    });
+    let finalClicked = false;
+    const btnTamamla = makeNode({
+      id: "btnBasvuruyuTamamla",
+      textContent: "BAŞVURUYU TAMAMLA",
+      disabled: true,
+      click() { finalClicked = true; },
+    });
+    let modalVisible = false;
+    globalThis.document = {
+      getElementById(id) {
+        if (id === "BasvuruVatandas_VatandasDefaultSevkKurumId") return kurumSel;
+        if (id === "chkKullaniciSozlesmesi") return chkSozlesme;
+        if (id === "btnBasvuruyuTamamla") return btnTamamla;
+        if (id === "sozlesmeModal") return modalVisible ? sozlesmeModal : null;
+        if (id === "btnYasalBilgilendirmeOnayla") return modalVisible ? approveSozlesmeBtn : null;
+        return null;
+      },
+      querySelector(sel) {
+        if (sel === "#basvuruNavWizard li.active") return { textContent: "3 Başvuruyu Tamamla" };
+        if (sel === "#sozlesmeModal .modal-body") return { textContent: "İşbu taahhütname CİMER yasal metni." };
+        return null;
+      },
+      querySelectorAll() { return []; },
+      createElement: makePill,
+    };
+
+    const s5Res = JSON.parse(
+      await cimer.runAutofill({
+        portalId: "cimer",
+        formType: "cimer",
+        targetInstitutions: [
+          "BEŞİKTAŞ BELEDİYESİ",
+          "İSTANBUL VALİLİĞİ / İSTANBUL BÜYÜKŞEHİR BELEDİYESİ",
+          "İÇİŞLERİ BAKANLIĞI",
+        ],
+        autoCheckConsents: true,
+        rememberedConsents: {},
+      })
+    );
+    assert.equal(s5Res.step, "institution");
+    assert.equal(kurumSel.value, "34000");
+    assert.equal(sozlesmeContainer.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(btnTamamla.attrs["data-sikayet-highlighted"], undefined);
+
+    // Open #sozlesmeModal -> highlights #btnYasalBilgilendirmeOnayla
+    modalVisible = true;
+    await new Promise((r) => setTimeout(r, 420));
+    assert.equal(approveSozlesmeBtn.attrs["data-sikayet-highlighted"], "guide");
+
+    // Approve modal -> CİMER checks #chkKullaniciSozlesmesi & enables #btnBasvuruyuTamamla
+    modalVisible = false;
+    chkSozlesme.checked = true;
+    btnTamamla.disabled = false;
+    await new Promise((r) => setTimeout(r, 420));
+    assert.equal(sozlesmeContainer.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(sozlesmeContainer.previousElementSibling, null);
+    assert.equal(btnTamamla.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(finalClicked, false);
+  } finally {
+    cimer.stopStepWatcher();
+    cimer.stopYasalWatcher();
+  }
+});
+
+test("edevlet_ebelediye handles real isteksikayet.belediye.gov.tr 4-screen wizard (list ignoring filter, Step 1 + duplicate municipality guard, Step 2 phone, Step 3 dropzone -> Ekle -> Kaydet)", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeNode = (extra = {}) => {
+    const listeners = {};
+    return {
+      style: {},
+      attrs: {},
+      dataset: {},
+      className: "",
+      previousElementSibling: null,
+      parentNode: {
+        insertBefore(pill, ref) {
+          ref.previousElementSibling = pill;
+          pill.__owner = ref;
+        },
+      },
+      classList: {
+        contains(cls) { return String(this.className || "").split(/\s+/).includes(cls); },
+      },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+      dispatchEvent(ev) { (listeners[ev.type] || []).forEach((fn) => fn(ev)); },
+      focus() {},
+      scrollIntoView() {},
+      getBoundingClientRect() { return { width: 120, height: 36 }; },
+      ...extra,
+    };
+  };
+  const makePill = () => {
+    const p = {
+      className: "",
+      textContent: "",
+      style: {},
+      classList: { contains: (c) => p.className.split(/\s+/).includes(c) },
+      remove() {
+        if (p.__owner && p.__owner.previousElementSibling === p) {
+          p.__owner.previousElementSibling = null;
+        }
+      },
+    };
+    return p;
+  };
+  const makeNodeWithClass = (cls, extra = {}) => {
+    const n = makeNode(extra);
+    n.className = cls;
+    n.classList = { contains: (c) => n.className.split(/\s+/).includes(c) };
+    return n;
+  };
+
+  try {
+    // 1. List tab (#m_tabs_1_1.active) WITH #ddlTalepTipFilter present -> MUST detect "list" and highlight #btnYeniKayit
+    const listTab = makeNodeWithClass("tab-pane active", { id: "m_tabs_1_1" });
+    const regTab = makeNodeWithClass("tab-pane", { id: "m_tabs_1_3" });
+    const filterSel = makeNode({ id: "ddlTalepTipFilter", name: "talepTipId" });
+    const btnYeniKayit = makeNode({ id: "btnYeniKayit", textContent: "Yeni Kayıt" });
+    globalThis.location = { hostname: "isteksikayet.belediye.gov.tr", pathname: "/EDevletTalep" };
+    globalThis.document = {
+      getElementById(id) {
+        if (id === "m_tabs_1_1") return listTab;
+        if (id === "m_tabs_1_3") return regTab;
+        if (id === "ddlTalepTipFilter") return filterSel;
+        if (id === "btnYeniKayit") return btnYeniKayit;
+        return null;
+      },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      createElement: makePill,
+    };
+
+    const listRes = JSON.parse(await edevletEbel.runAutofill({ description: "Test", photoCount: 1 }));
+    assert.equal(listRes.step, "list");
+    assert.equal(btnYeniKayit.attrs["data-sikayet-highlighted"], "guide");
+
+    // 2. Duplicate municipality name safety guard (MUST return ambiguous, never guess!)
+    const dupSel = makeNode({
+      id: "ddlBelediyeList",
+      value: "",
+      options: [
+        { value: "", text: "Seçiniz" },
+        { value: "1001", text: "Gölbaşı Belediye Başkanlığı" },
+        { value: "2002", text: "Gölbaşı Belediye Başkanlığı" },
+      ],
+    });
+    const dupRes = edevletEbel.selectMunicipalitySafely(dupSel, ["GÖLBAŞI BELEDİYE BAŞKANLIĞI"]);
+    assert.equal(dupRes.status, "ambiguous");
+    assert.equal(dupSel.value, "");
+
+    // 3. Step 1 (#m_wizard_form_step_1 current) fills unique municipality, cascading il/ilce/mahalle, text, street, doorNo -> highlights next
+    const step1Div = makeNodeWithClass("m-wizard__form-step m-wizard__form-step--current", { id: "m_wizard_form_step_1" });
+    const tipSel = makeNode({
+      id: "ddlTalepTip",
+      value: "",
+      options: [
+        { value: "", text: "Seçiniz" },
+        { value: "1", text: "Istek" },
+        { value: "2", text: "Sikayet" },
+      ],
+    });
+    const icerikEl = makeNode({ id: "m_maxlength_5", tagName: "TEXTAREA", value: "" });
+    const belediyeWrap = makeNode({ className: "bootstrap-select" });
+    const belediyeSel = makeNode({
+      id: "ddlBelediyeList",
+      value: "",
+      options: [
+        { value: "", text: "Seçiniz" },
+        { value: "3401", text: "Bağcılar Belediye Başkanlığı" },
+      ],
+      closest(s) { return s === ".bootstrap-select" ? belediyeWrap : null; },
+    });
+    const ilSel = makeNode({
+      id: "ddlIl",
+      value: "",
+      options: [{ value: "", text: "Seciniz" }],
+    });
+    belediyeSel.addEventListener("change", () => {
+      ilSel.options = [{ value: "", text: "Seciniz" }, { value: "34", text: "ISTANBUL" }];
+    });
+    const ilceSel = makeNode({
+      id: "ddlIlce",
+      value: "",
+      options: [{ value: "", text: "Seçiniz" }, { value: "341", text: "BAĞCILAR" }],
+    });
+    const mahSel = makeNode({
+      id: "ddlMahalle",
+      value: "",
+      options: [{ value: "", text: "Seçiniz" }, { value: "3411", text: "MERKEZ MAHALLESİ" }],
+    });
+    const csbmEl = makeNode({ name: "Model.TalepYer.Csbm", tagName: "INPUT", value: "" });
+    const disKapiEl = makeNode({ name: "Model.TalepYer.DisKapiNo", tagName: "INPUT", value: "" });
+    const nextBtn1 = makeNode({ textContent: "İleri" });
+
+    globalThis.document = {
+      getElementById(id) {
+        return {
+          m_wizard_form_step_1: step1Div,
+          ddlTalepTip: tipSel,
+          m_maxlength_5: icerikEl,
+          ddlBelediyeList: belediyeSel,
+          ddlIl: ilSel,
+          ddlIlce: ilceSel,
+          ddlMahalle: mahSel,
+        }[id] || null;
+      },
+      querySelector(sel) {
+        if (sel.includes("Csbm")) return csbmEl;
+        if (sel.includes("DisKapiNo")) return disKapiEl;
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel.includes('data-wizard-action="next"')) return [nextBtn1];
+        return [];
+      },
+      createElement: makePill,
+    };
+
+    const s1Res = JSON.parse(
+      await edevletEbel.runAutofill({
+        contentType: "ŞİKAYET",
+        city: "İSTANBUL",
+        district: "BAĞCILAR",
+        municipalityCandidates: ["BAĞCILAR BELEDİYE BAŞKANLIĞI"],
+        neighborhood: "MERKEZ",
+        street: "İstanbul Caddesi",
+        doorNo: "12",
+        description: "Kaldırım işgali şikayet metni.",
+        photoCount: 1,
+      })
+    );
+    assert.equal(s1Res.ok, true);
+    assert.equal(s1Res.step, "step1");
+    assert.equal(tipSel.value, "2");
+    assert.equal(belediyeSel.value, "3401");
+    assert.equal(ilSel.value, "34");
+    assert.equal(ilceSel.value, "341");
+    assert.equal(mahSel.value, "3411");
+    assert.equal(csbmEl.value, "İstanbul Caddesi");
+    assert.equal(disKapiEl.value, "12");
+    assert.equal(nextBtn1.attrs["data-sikayet-highlighted"], "guide");
+
+    // 4. Step 2 (#m_wizard_form_step_2 current) fills masked #txtKisiTel, leaves readonly TC/name untouched
+    const step2Div = makeNodeWithClass("m-wizard__form-step m-wizard__form-step--current", { id: "m_wizard_form_step_2" });
+    let telRaw = "";
+    const telEl = makeNode({
+      id: "txtKisiTel",
+      tagName: "INPUT",
+    });
+    Object.defineProperty(telEl, "value", {
+      get() { return telRaw; },
+      set(v) {
+        const d = String(v || "").replace(/\D+/g, "");
+        telRaw = d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)} ${d.slice(6, 10)}` : String(v || "");
+      },
+      configurable: true,
+    });
+    const nextBtn2 = makeNode({ textContent: "İleri" });
+    globalThis.document = {
+      getElementById(id) {
+        if (id === "m_wizard_form_step_2") return step2Div;
+        if (id === "txtKisiTel") return telEl;
+        return null;
+      },
+      querySelector() { return null; },
+      querySelectorAll(sel) {
+        if (sel.includes('data-wizard-action="next"')) return [nextBtn2];
+        return [];
+      },
+      createElement: makePill,
+    };
+
+    const s2Res = JSON.parse(await edevletEbel.runAutofill({ phone: "5321234567" }));
+    assert.equal(s2Res.ok, true);
+    assert.equal(s2Res.step, "step2");
+    assert.equal(telEl.value, "(532) 123 4567");
+    assert.equal(nextBtn2.attrs["data-sikayet-highlighted"], "guide");
+
+    // 5. Step 3 (#m_wizard_form_step_3 current) ignores #txtAciklama, guides #m-dropzone-one -> #btnEkle -> Kaydet
+    const step3Div = makeNodeWithClass("m-wizard__form-step m-wizard__form-step--current", { id: "m_wizard_form_step_3" });
+    const dropzone = makeNode({ id: "m-dropzone-one" });
+    const fileInput = makeNode({ type: "file", files: [] });
+    const btnEkle = makeNode({ id: "btnEkle", value: "Ekle" });
+    const txtAciklama = makeNode({ id: "txtAciklama", value: "" });
+    let submitClicked = false;
+    const submitBtn = makeNode({
+      id: "xxx",
+      textContent: "Kaydet",
+      click() { submitClicked = true; },
+    });
+    globalThis.document = {
+      getElementById(id) {
+        return {
+          m_wizard_form_step_3: step3Div,
+          "m-dropzone-one": dropzone,
+          btnEkle,
+          txtAciklama,
+        }[id] || null;
+      },
+      querySelector(sel) {
+        if (sel.includes('input[type="file"]')) return fileInput;
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel.includes('data-wizard-action="submit"')) return [submitBtn];
+        return [];
+      },
+      createElement: makePill,
+    };
+
+    const s3Res = JSON.parse(await edevletEbel.runAutofill({ description: "Asla dosya açıklamasına yazılmasın", photoCount: 1 }));
+    assert.equal(s3Res.step, "step3");
+    assert.equal(txtAciklama.value, "");
+    assert.equal(dropzone.attrs["data-sikayet-highlighted"], "guide");
+
+    fileInput.files = [{ name: "foto.jpg" }];
+    fileInput.dispatchEvent({ type: "change" });
+    assert.equal(dropzone.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(btnEkle.attrs["data-sikayet-highlighted"], "guide");
+
+    btnEkle.dispatchEvent({ type: "click" });
+    assert.equal(btnEkle.attrs["data-sikayet-highlighted"], undefined);
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(submitClicked, false);
+  } finally {
+    edevletEbel.stopStepWatcher();
+  }
+});
+
+test("edevlet_ebelediye probes duplicate municipalities against #ddlIl, selects matching city, and resets when none match", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeNode = (cls, extra = {}) => {
+    const listeners = {};
+    return {
+      style: {},
+      attrs: {},
+      dataset: {},
+      className: cls || "",
+      previousElementSibling: null,
+      parentNode: {
+        insertBefore(pill, ref) {
+          ref.previousElementSibling = pill;
+          pill.__owner = ref;
+        },
+      },
+      classList: { contains(c) { return String(this.className || "").split(/\s+/).includes(c); } },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+      dispatchEvent(ev) { (listeners[ev.type] || []).forEach((fn) => fn(ev)); },
+      focus() {},
+      scrollIntoView() {},
+      getBoundingClientRect() { return { width: 120, height: 36 }; },
+      ...extra,
+    };
+  };
+  const makePill = () => ({
+    className: "",
+    textContent: "",
+    style: {},
+    classList: { contains: () => false },
+    remove() {},
+  });
+
+  const step1Div = makeNode("m-wizard__form-step m-wizard__form-step--current", { id: "m_wizard_form_step_1" });
+  const tipSel = makeNode("", {
+    id: "ddlTalepTip",
+    value: "",
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "2", text: "Sikayet" },
+    ],
+  });
+  const icerikEl = makeNode("", { id: "m_maxlength_5", tagName: "TEXTAREA", value: "" });
+  const belediyeWrap = makeNode("bootstrap-select");
+  const ilSel = makeNode("", { id: "ddlIl", value: "", options: [{ value: "", text: "Seçiniz" }] });
+  const ilceSel = makeNode("", { id: "ddlIlce", value: "", options: [{ value: "", text: "Seçiniz" }] });
+  const mahSel = makeNode("", { id: "ddlMahalle", value: "", options: [{ value: "", text: "Seçiniz" }] });
+  const nextBtn = makeNode("", { textContent: "İleri" });
+
+  let currentBelediye = "";
+  const belediyeSel = makeNode("", {
+    id: "ddlBelediyeList",
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "1001", text: "Gölbaşı Belediye Başkanlığı" },
+      { value: "2002", text: "Gölbaşı Belediye Başkanlığı" },
+    ],
+    closest(s) { return s === ".bootstrap-select" ? belediyeWrap : null; },
+  });
+  Object.defineProperty(belediyeSel, "value", {
+    get() { return currentBelediye; },
+    set(v) {
+      currentBelediye = String(v || "");
+      if (currentBelediye === "1001") {
+        ilSel.options = [{ value: "", text: "Seçiniz" }, { value: "02", text: "ADIYAMAN" }];
+        ilceSel.options = [{ value: "", text: "Seçiniz" }, { value: "0201", text: "GÖLBAŞI" }];
+        mahSel.options = [{ value: "", text: "Seçiniz" }, { value: "02011", text: "YAVUZ SELİM" }];
+      } else if (currentBelediye === "2002") {
+        ilSel.options = [{ value: "", text: "Seçiniz" }, { value: "06", text: "ANKARA" }];
+        ilceSel.options = [{ value: "", text: "Seçiniz" }, { value: "0601", text: "GÖLBAŞI" }];
+        mahSel.options = [{ value: "", text: "Seçiniz" }, { value: "06011", text: "BAHÇELİEVLER" }];
+      } else {
+        ilSel.options = [{ value: "", text: "Seçiniz" }];
+        ilceSel.options = [{ value: "", text: "Seçiniz" }];
+        mahSel.options = [{ value: "", text: "Seçiniz" }];
+      }
+      ilSel.value = "";
+      ilceSel.value = "";
+      mahSel.value = "";
+    },
+    configurable: true,
+  });
+
+  globalThis.location = { hostname: "isteksikayet.belediye.gov.tr", pathname: "/EDevletTalep" };
+  globalThis.document = {
+    getElementById(id) {
+      return {
+        m_wizard_form_step_1: step1Div,
+        ddlTalepTip: tipSel,
+        m_maxlength_5: icerikEl,
+        ddlBelediyeList: belediyeSel,
+        ddlIl: ilSel,
+        ddlIlce: ilceSel,
+        ddlMahalle: mahSel,
+      }[id] || null;
+    },
+    querySelector() { return null; },
+    querySelectorAll(sel) {
+      if (sel.includes('data-wizard-action="next"')) return [nextBtn];
+      return [];
+    },
+    createElement: makePill,
+  };
+
+  try {
+    // 1. Ankara Gölbaşı -> probes 1001 (Adıyaman, skip), selects 2002 (Ankara, match!)
+    const okRes = JSON.parse(
+      await edevletEbel.runAutofill({
+        contentType: "ŞİKAYET",
+        city: "ANKARA",
+        district: "GÖLBAŞI",
+        municipalityCandidates: ["GÖLBAŞI BELEDİYE BAŞKANLIĞI"],
+        neighborhood: "BAHÇELİEVLER",
+        description: "Kaldırım işgali hakkında başvuru.",
+      })
+    );
+    assert.equal(okRes.ok, true);
+    assert.equal(belediyeSel.value, "2002");
+    assert.equal(ilSel.value, "06");
+    assert.equal(ilceSel.value, "0601");
+    assert.equal(mahSel.value, "06011");
+    assert.equal(nextBtn.attrs["data-sikayet-highlighted"], "guide");
+
+    // 2. Non-matching city (İZMİR) -> tries both, finds neither, RESETS municipality to ""!
+    const missRes = JSON.parse(
+      await edevletEbel.runAutofill({
+        contentType: "ŞİKAYET",
+        city: "İZMİR",
+        district: "GÖLBAŞI",
+        municipalityCandidates: ["GÖLBAŞI BELEDİYE BAŞKANLIĞI"],
+        description: "Kaldırım işgali hakkında başvuru.",
+      })
+    );
+    assert.equal(missRes.ok, false);
+    assert.equal(belediyeSel.value, "");
+    assert.equal(missRes.fields.find((f) => f.key === "municipality").status, "ambiguous");
+  } finally {
+    edevletEbel.stopStepWatcher();
+  }
+});
+
+test("release hardening: duplicate municipality waits for fresh province options", async () => {
+  const candidates = [
+    { text: "GOLBASI BELEDIYE BASKANLIGI", value: "wrong" },
+    { text: "GOLBASI BELEDIYE BASKANLIGI", value: "correct" },
+  ];
+  const province = {options: [{text: "ANKARA", value: "06"}]};
+  const timers = [];
+  const municipality = {
+    value: "", options: candidates,
+    dispatchEvent() {
+      const city = this.value === "wrong" ? "ADIYAMAN" : "ANKARA";
+      timers.push(setTimeout(() => {
+        province.options = [{text: city, value: city === "ANKARA" ? "06" : "02"}];
+      }, 800));
+    },
+  };
+  try {
+    const result = await edevletEbel.resolveAmbiguousMunicipalityByCity(municipality, province, candidates, "ANKARA");
+    assert.equal(result.status, "filled");
+    assert.equal(municipality.value, "correct", "must not accept previous province for a new municipality");
+  } finally { timers.forEach(clearTimeout); }
 });

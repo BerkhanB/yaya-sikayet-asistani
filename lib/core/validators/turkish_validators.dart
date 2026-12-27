@@ -96,31 +96,71 @@ class TurkishValidators {
         .trim();
   }
 
+  /// Validates a basic email format (`local@domain.tld`).
+  static bool isValidEmail(String? raw) {
+    if (raw == null) return false;
+    final clean = raw.trim();
+    if (clean.isEmpty) return false;
+    return RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(clean);
+  }
+
+  /// Normalizes a 9-character Turkish new ID card serial number (`A12B34567`).
+  static String normalizeTurkishIdSerial(String? raw) {
+    if (raw == null) return '';
+    return foldToAsciiUpper(raw).replaceAll(RegExp(r'[^A-Z0-9]'), '');
+  }
+
+  /// Validates a Turkish new ID card serial number: 9 ASCII alphanumeric chars
+  /// containing both letters and digits (e.g. `A12B34567`).
+  static bool isValidTurkishIdSerial(String? raw) {
+    final norm = normalizeTurkishIdSerial(raw);
+    if (norm.length != 9) return false;
+    if (!RegExp(r'^[A-Z0-9]{9}$').hasMatch(norm)) return false;
+    return RegExp(r'[A-Z]').hasMatch(norm) && RegExp(r'\d').hasMatch(norm);
+  }
+
   static final RegExp _plateRegex = RegExp(
-    r'\b(0[1-9]|[1-7][0-9]|8[01])[\s\-]*([A-Z]{1,3})[\s\-]*(\d{2,4})\b',
+    r'\b(0[1-9]|[1-7][0-9]|8[01])[\s\-]*([A-Z]{1,3})[\s\-]*(\d{2,5})\b',
   );
 
-  /// Canonical compact plate form (`34ABC1234`) for deduplication and matching.
+  /// Canonical compact plate form (`34ABC123`) for deduplication and matching.
   static String canonicalPlate(String plate) {
     return foldToAsciiUpper(plate).replaceAll(RegExp(r'[^A-Z0-9]'), '');
   }
 
-  /// Formats a valid Turkish plate as `34 ABC 1234`, or returns null if invalid.
+  /// Formats a valid Turkish plate per Karayolları Trafik Yönetmeliği:
+  /// - 1 letter  -> 4 or 5 digits (e.g. `34 A 1234`, `34 A 12345`)
+  /// - 2 letters -> 3 or 4 digits (e.g. `34 AB 123`, `34 AB 1234`)
+  /// - 3 letters -> 2 or 3 digits (e.g. `34 ABC 12`, `34 ABC 123`)
+  /// Returns null if invalid.
   static String? formatTurkishPlate(String raw) {
     final folded = foldToAsciiUpper(raw).replaceAll(RegExp(r'[^A-Z0-9\s\-]'), ' ');
     final m = _plateRegex.firstMatch(folded);
     if (m == null) return null;
+    // Reject trailing garbage outside the plate pattern (e.g. "34 ABC 123 XYZ").
+    if (m.group(0)!.trim() != folded.trim()) return null;
     final city = m.group(1)!;
     final letters = m.group(2)!;
     final numbers = m.group(3)!;
-    // Standard Turkish plate letter-digit length rules:
-    // 1 letter -> 4 digits; 2 letters -> 3 or 4 digits; 3 letters -> 2 or 3 digits (sometimes 4 in special series)
-    if (letters.length == 1 && numbers.length < 4) return null;
-    if (letters.length == 2 && numbers.length < 3) return null;
+    if (letters.length == 1 && (numbers.length < 4 || numbers.length > 5)) {
+      return null;
+    }
+    if (letters.length == 2 && (numbers.length < 3 || numbers.length > 4)) {
+      return null;
+    }
     if (letters.length == 3 && (numbers.length < 2 || numbers.length > 3)) {
       return null;
     }
     return '$city $letters $numbers';
+  }
+
+  /// Returns true if [raw] looks like a plausible foreign/special plate that
+  /// should still require explicit user confirmation before being added.
+  static bool isPlausibleForeignOrSpecialPlate(String raw) {
+    final compact = canonicalPlate(raw);
+    if (compact.length < 4 || compact.length > 12) return false;
+    return RegExp(r'[A-Z]').hasMatch(compact) &&
+        RegExp(r'\d').hasMatch(compact);
   }
 
   /// Extracts unique, formatted Turkish license plates from raw OCR or free text.

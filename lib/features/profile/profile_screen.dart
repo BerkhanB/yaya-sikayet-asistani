@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_controller.dart';
+import '../../core/platform/biometric_auth_factory.dart';
 import '../../core/platform/platform_capabilities.dart';
 import '../../core/validators/turkish_validators.dart';
 import '../../portals/istanbul_portals.dart';
+import '../shared/searchable_option_field.dart';
 
 class ProfileScreen extends StatefulWidget {
   final AppController controller;
@@ -24,6 +26,7 @@ class ProfileScreenState extends State<ProfileScreen> {
   late TextEditingController _firstNameCtrl;
   late TextEditingController _lastNameCtrl;
   late TextEditingController _tcCtrl;
+  late TextEditingController _idSerialCtrl;
   late TextEditingController _phoneCtrl;
   late TextEditingController _emailCtrl;
   late TextEditingController _neighborhoodCtrl;
@@ -34,10 +37,14 @@ class ProfileScreenState extends State<ProfileScreen> {
   String _birthMonth = '';
   String _birthYear = '';
   String _district = 'BEŞİKTAŞ';
-  String _neighborhood = '';
+  List<String> _availableStreets = const [];
+  bool _isLoadingStreets = false;
+  int _streetLoadEpoch = 0;
   bool _autoCheckConsents = true;
   bool _allowExternalGeocoding = false;
   bool _shareFullAddressWith112 = false;
+  bool _requireBiometricForSensitive = true;
+  bool _obscureIdSerial = true;
 
   static final List<String> _days =
       List.generate(31, (i) => (i + 1).toString());
@@ -48,6 +55,7 @@ class ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _syncFromController();
+    _reloadStreetsFor(_district, _neighborhoodCtrl.text.trim());
   }
 
   void _syncFromController() {
@@ -55,6 +63,7 @@ class ProfileScreenState extends State<ProfileScreen> {
     _firstNameCtrl = TextEditingController(text: p.firstName);
     _lastNameCtrl = TextEditingController(text: p.lastName);
     _tcCtrl = TextEditingController(text: p.identityNumber);
+    _idSerialCtrl = TextEditingController(text: p.idSerialNumber);
     _phoneCtrl = TextEditingController(text: p.phoneNumber);
     _emailCtrl = TextEditingController(text: p.email);
     _neighborhoodCtrl = TextEditingController(text: p.defaultNeighborhood);
@@ -64,15 +73,16 @@ class ProfileScreenState extends State<ProfileScreen> {
     _birthMonth = p.birthMonth;
     _birthYear = p.birthYear;
     _district = _resolveIstanbulDistrict(p.defaultDistrict) ?? 'BEŞİKTAŞ';
-    _neighborhood = p.defaultNeighborhood;
     _autoCheckConsents = p.autoCheckConsents;
     _allowExternalGeocoding = p.allowExternalGeocoding;
     _shareFullAddressWith112 = p.shareFullAddressWith112;
+    _requireBiometricForSensitive = p.requireBiometricForSensitive;
 
     for (final c in [
       _firstNameCtrl,
       _lastNameCtrl,
       _tcCtrl,
+      _idSerialCtrl,
       _phoneCtrl,
       _emailCtrl,
       _neighborhoodCtrl,
@@ -92,16 +102,42 @@ class ProfileScreenState extends State<ProfileScreen> {
     return null;
   }
 
-  bool get _isBesiktasSelected =>
-      TurkishValidators.foldToAsciiUpper(_district) == 'BESIKTAS';
+  Future<void> _reloadStreetsFor(String district, String neighborhood) async {
+    final epoch = ++_streetLoadEpoch;
+    final cached = widget.controller.addressDirectory.cachedStreetsFor(
+      district: district,
+      neighborhood: neighborhood,
+    );
+    if (cached.isNotEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _availableStreets = cached;
+        _isLoadingStreets = false;
+      });
+      return;
+    }
+    if (mounted) {
+      setState(() => _isLoadingStreets = true);
+    }
+    final streets = await widget.controller.loadStreetsFor(
+      district: district,
+      neighborhood: neighborhood,
+    );
+    if (!mounted || epoch != _streetLoadEpoch) return;
+    setState(() {
+      _availableStreets = streets;
+      _isLoadingStreets = false;
+    });
+  }
 
   bool get hasUnsavedChanges {
     final p = widget.controller.profile;
-    final currentMah =
-        _isBesiktasSelected ? _neighborhood : _neighborhoodCtrl.text.trim();
+    final currentMah = _neighborhoodCtrl.text.trim();
     return _firstNameCtrl.text.trim() != p.firstName ||
         _lastNameCtrl.text.trim() != p.lastName ||
         _tcCtrl.text.trim() != p.identityNumber ||
+        TurkishValidators.normalizeTurkishIdSerial(_idSerialCtrl.text) !=
+            TurkishValidators.normalizeTurkishIdSerial(p.idSerialNumber) ||
         _phoneCtrl.text.trim() != p.phoneNumber ||
         _emailCtrl.text.trim() != p.email ||
         _streetCtrl.text.trim() != p.defaultStreet ||
@@ -114,7 +150,8 @@ class ProfileScreenState extends State<ProfileScreen> {
         currentMah != p.defaultNeighborhood ||
         _autoCheckConsents != p.autoCheckConsents ||
         _allowExternalGeocoding != p.allowExternalGeocoding ||
-        _shareFullAddressWith112 != p.shareFullAddressWith112;
+        _shareFullAddressWith112 != p.shareFullAddressWith112 ||
+        _requireBiometricForSensitive != p.requireBiometricForSensitive;
   }
 
   void _notifyDirty() {
@@ -128,6 +165,7 @@ class ProfileScreenState extends State<ProfileScreen> {
     _firstNameCtrl.dispose();
     _lastNameCtrl.dispose();
     _tcCtrl.dispose();
+    _idSerialCtrl.dispose();
     _phoneCtrl.dispose();
     _emailCtrl.dispose();
     _neighborhoodCtrl.dispose();
@@ -138,12 +176,14 @@ class ProfileScreenState extends State<ProfileScreen> {
 
   Future<bool> _save() async {
     if (!_formKey.currentState!.validate()) return false;
-    final resolvedMah =
-        _isBesiktasSelected ? _neighborhood : _neighborhoodCtrl.text.trim();
+    final resolvedMah = _neighborhoodCtrl.text.trim();
     final updated = widget.controller.profile.copyWith(
       firstName: _firstNameCtrl.text.trim(),
       lastName: _lastNameCtrl.text.trim(),
       identityNumber: _tcCtrl.text.trim(),
+      idSerialNumber:
+          TurkishValidators.normalizeTurkishIdSerial(_idSerialCtrl.text),
+      requireBiometricForSensitive: _requireBiometricForSensitive,
       birthDay: _birthDay,
       birthMonth: _birthMonth,
       birthYear: _birthYear,
@@ -157,7 +197,16 @@ class ProfileScreenState extends State<ProfileScreen> {
       allowExternalGeocoding: _allowExternalGeocoding,
       shareFullAddressWith112: _shareFullAddressWith112,
     );
-    await widget.controller.saveProfile(updated);
+    try {
+      await widget.controller.saveProfile(updated);
+    } catch (e) {
+      _notifyDirty();
+      if (!mounted) return false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Profil kaydedilemedi: $e')),
+      );
+      return false;
+    }
     _notifyDirty();
     if (!mounted) return true;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -190,34 +239,57 @@ class ProfileScreenState extends State<ProfileScreen> {
     );
     if (confirmed != true) return;
 
-    await widget.controller.wipeAllLocalData();
+    final result = await widget.controller.wipeAllLocalData();
     if (!mounted) return;
+    final p = widget.controller.profile;
     setState(() {
-      _firstNameCtrl.clear();
-      _lastNameCtrl.clear();
-      _tcCtrl.clear();
-      _phoneCtrl.clear();
-      _emailCtrl.clear();
-      _neighborhoodCtrl.clear();
-      _streetCtrl.clear();
-      _addressCtrl.clear();
-      _birthDay = '';
-      _birthMonth = '';
-      _birthYear = '';
-      _district = 'BEŞİKTAŞ';
-      _neighborhood = '';
-      _autoCheckConsents = true;
-      _allowExternalGeocoding = false;
-      _shareFullAddressWith112 = false;
+      _firstNameCtrl.text = p.firstName;
+      _lastNameCtrl.text = p.lastName;
+      _tcCtrl.text = p.identityNumber;
+      _idSerialCtrl.text = p.idSerialNumber;
+      _phoneCtrl.text = p.phoneNumber;
+      _emailCtrl.text = p.email;
+      _neighborhoodCtrl.text = p.defaultNeighborhood;
+      _streetCtrl.text = p.defaultStreet;
+      _addressCtrl.text = p.defaultAddress;
+      _birthDay = p.birthDay;
+      _birthMonth = p.birthMonth;
+      _birthYear = p.birthYear;
+      _district = _resolveIstanbulDistrict(p.defaultDistrict) ?? 'BEŞİKTAŞ';
+      _autoCheckConsents = p.autoCheckConsents;
+      _allowExternalGeocoding = p.allowExternalGeocoding;
+      _shareFullAddressWith112 = p.shareFullAddressWith112;
+      _requireBiometricForSensitive = p.requireBiometricForSensitive;
+      _obscureIdSerial = true;
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Tüm yerel veriler kalıcı olarak silindi.')),
-    );
+    _reloadStreetsFor(_district, _neighborhoodCtrl.text.trim());
+    _notifyDirty();
+    if (result.isComplete) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tüm yerel veriler kalıcı olarak silindi.')),
+      );
+    } else {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Silme Kısmen Tamamlandı'),
+          content: Text(
+            'Aşağıdaki adımlar silinemedi:\n${result.failedSteps.map((s) => '• $s').join('\n')}',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Tamam'),
+            ),
+          ],
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final neighborhoods = widget.controller.besiktasNeighborhoods;
+    final neighborhoods = widget.controller.neighborhoodsForDistrict(_district);
     final isWeb = PlatformCapabilities.isWeb;
 
     return Form(
@@ -285,6 +357,64 @@ class ProfileScreenState extends State<ProfileScreen> {
                   return 'Geçerli 11 haneli T.C. Kimlik No giriniz';
                 }
                 return null;
+              },
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              key: const ValueKey('profile_id_serial_field'),
+              controller: _idSerialCtrl,
+              obscureText: _obscureIdSerial,
+              textCapitalization: TextCapitalization.characters,
+              maxLength: 9,
+              decoration: InputDecoration(
+                labelText: 'Kimlik Seri No (CİMER için opsiyonel — 9 hane)',
+                hintText: 'Örn: A12B34567',
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  tooltip: _obscureIdSerial ? 'Göster' : 'Gizle',
+                  icon: Icon(
+                    _obscureIdSerial
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () async {
+                    if (_obscureIdSerial &&
+                        _requireBiometricForSensitive &&
+                        _idSerialCtrl.text.trim().isNotEmpty) {
+                      final ok = await PlatformBiometricAuth().authenticate(
+                        reason:
+                            'Kimlik Seri No bilgisini görmek için kimliğinizi doğrulayın',
+                      );
+                      if (!ok || !mounted) return;
+                    }
+                    setState(() => _obscureIdSerial = !_obscureIdSerial);
+                  },
+                ),
+              ),
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return null;
+                if (!TurkishValidators.isValidTurkishIdSerial(v)) {
+                  return '9 haneli harf+rakam seri no giriniz (örn. A12B34567)';
+                }
+                return null;
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Kimlik Seri No için biyometrik / ekran kilidi iste'),
+              subtitle: const Text(
+                'Açıkken Seri No görüntülemeden veya CİMER formuna doldurmadan önce parmak izi/yüz/PIN istenir.',
+              ),
+              value: _requireBiometricForSensitive,
+              onChanged: (v) async {
+                if (!v && _idSerialCtrl.text.trim().isNotEmpty) {
+                  final authorized = await PlatformBiometricAuth().authenticate(
+                    reason: 'Kimlik Seri No korumasini kapatmak icin kimliginizi dogrulayin',
+                  );
+                  if (!mounted || !authorized) return;
+                }
+                setState(() => _requireBiometricForSensitive = v);
+                _notifyDirty();
               },
             ),
             const SizedBox(height: 8),
@@ -393,52 +523,52 @@ class ProfileScreenState extends State<ProfileScreen> {
                 .toList(),
             onChanged: (v) {
               if (v == null) return;
+              final districtChanged =
+                  TurkishValidators.foldToAsciiUpper(_district) !=
+                      TurkishValidators.foldToAsciiUpper(v);
               setState(() {
-                final prevWasBesiktas = _isBesiktasSelected;
                 _district = v;
-                if (prevWasBesiktas != _isBesiktasSelected) {
-                  _neighborhood = '';
+                if (districtChanged) {
                   _neighborhoodCtrl.clear();
+                  _streetCtrl.clear();
                 }
               });
+              if (districtChanged) {
+                _reloadStreetsFor(v, '');
+              }
               _notifyDirty();
             },
           ),
           const SizedBox(height: 10),
-          if (_isBesiktasSelected)
-            DropdownButtonFormField<String>(
-              key: ValueKey('mah_$_neighborhood'),
-              initialValue:
-                  neighborhoods.contains(_neighborhood) ? _neighborhood : null,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Varsayılan Beşiktaş Mahallesi',
-                border: OutlineInputBorder(),
-              ),
-              items: neighborhoods
-                  .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                  .toList(),
-              onChanged: (v) {
-                setState(() => _neighborhood = v ?? '');
-                _notifyDirty();
-              },
-            )
-          else
-            TextFormField(
-              controller: _neighborhoodCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Varsayılan Mahalle',
-                hintText: 'Örn: Caferağa veya Moda',
-                border: OutlineInputBorder(),
-              ),
-            ),
+          SearchableOptionField(
+            controller: _neighborhoodCtrl,
+            dropdownButtonKey:
+                const ValueKey('profile_neighborhood_dropdown_btn'),
+            labelText: 'Varsayılan Mahalle',
+            hintText: neighborhoods.isNotEmpty
+                ? 'Listeden seçin veya yazın'
+                : 'Örn: Caferağa veya Moda',
+            options: neighborhoods,
+            pickerTitle: '$_district — Mahalle Seç',
+            pickerSearchHint: 'Mahalle ara veya yaz...',
+            onChanged: (v) {
+              _reloadStreetsFor(_district, v);
+              _notifyDirty();
+            },
+          ),
           const SizedBox(height: 10),
-          TextFormField(
+          SearchableOptionField(
             controller: _streetCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Varsayılan Cadde / Sokak',
-              border: OutlineInputBorder(),
-            ),
+            dropdownButtonKey: const ValueKey('profile_street_dropdown_btn'),
+            labelText: 'Varsayılan Cadde / Sokak',
+            hintText: 'Örn: Büyükdere Cd veya Bağdat Cd',
+            options: _availableStreets,
+            isLoadingOptions: _isLoadingStreets,
+            pickerTitle: _neighborhoodCtrl.text.trim().isNotEmpty
+                ? '${_neighborhoodCtrl.text.trim()} — Cadde / Sokak'
+                : '$_district — Cadde / Sokak',
+            pickerSearchHint: 'Cadde / sokak ara...',
+            onChanged: (_) => _notifyDirty(),
           ),
           const SizedBox(height: 10),
           TextFormField(
@@ -463,9 +593,9 @@ class ProfileScreenState extends State<ProfileScreen> {
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('KVKK ve onay kutularını otomatik işaretle'),
+            title: const Text('Onayladığım KVKK kutularını hatırla'),
             subtitle: const Text(
-              'Kapatırsanız KVKK / açık rıza kutularını formda kendiniz işaretlersiniz.',
+              'İlk başvuruda KVKK kutusunu kendiniz işaretlersiniz; aynı belediyede metin değişmedikçe sonraki başvurularda tarih bilgisiyle otomatik işaretlenir.',
             ),
             value: _autoCheckConsents,
             onChanged: (v) {
@@ -473,11 +603,41 @@ class ProfileScreenState extends State<ProfileScreen> {
               _notifyDirty();
             },
           ),
+          if (widget.controller.consentApprovals.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Hatırlanan KVKK Onayları (${widget.controller.consentApprovals.length})',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            ...widget.controller.consentApprovals.map(
+              (rec) => ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.verified_user_outlined, size: 18),
+                title: Text(
+                  '${widget.controller.portalRegistry.displayNameFor(rec.portalId)} • ${rec.formattedDate}',
+                ),
+                subtitle: Text(
+                  rec.labelPreview.isNotEmpty ? rec.labelPreview : rec.checkboxKey,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: IconButton(
+                  tooltip: 'Onayı unut',
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  onPressed: () async {
+                    await widget.controller.revokeConsentApproval(rec.compositeKey);
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ),
+            ),
+          ],
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('GPS koordinatından otomatik adres çöz'),
             subtitle: const Text(
-              'Varsayılan olarak kapalıdır (gizlilik için). Açarsanız GPS koordinatlarınız sokak/mahalle çözümlemek için OS veya OpenStreetMap Nominatim servisine gönderilir.',
+              'Varsayılan olarak kapalıdır (gizlilik için). Açarsanız GPS koordinatlarınız sokak/mahalle çözümlemek için OS veya OpenStreetMap Nominatim servisine gönderilir. Adres çözümleme açıkken: © OpenStreetMap katkıda bulunanlar (Nominatim).',
             ),
             value: _allowExternalGeocoding,
             onChanged: (v) {
@@ -492,6 +652,35 @@ class ProfileScreenState extends State<ProfileScreen> {
             label: const Text('Profili Şifreli Kaydet'),
           ),
           const SizedBox(height: 12),
+          OutlinedButton.icon(
+            key: const ValueKey('privacy_policy_btn'),
+            onPressed: () {
+              showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Gizlilik ve Veri Politikası'),
+                  content: const SingleChildScrollView(
+                    child: Text(
+                      '• Kişisel bilgileriniz, şikayet geçmişiniz ve KVKK onay kayıtlarınız yalnızca cihazınızda AES-256-GCM ile şifreli olarak saklanır.\n'
+                      '• Bulut yedeklemesi, reklam veya üçüncü taraf analitik aracı kullanılmaz.\n'
+                      '• Veriler yalnızca sizin açık onayınızla seçtiğiniz resmi belediye portalına, WhatsApp hattına veya 112 İhbar ekranına aktarılır.\n'
+                      '• Harici adres çözümleme (OpenStreetMap Nominatim) varsayılan olarak kapalıdır; açtığınızda yalnızca koordinat gönderilir (© OpenStreetMap katkıda bulunanlar).\n'
+                      '• "Tüm Yerel Verileri Sil" düğmesiyle tüm kayıtları, fotoğrafları, şifreleme anahtarını ve WebView çerezlerini tek seferde kalıcı olarak silebilirsiniz.',
+                    ),
+                  ),
+                  actions: [
+                    FilledButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Kapat'),
+                    ),
+                  ],
+                ),
+              );
+            },
+            icon: const Icon(Icons.privacy_tip_outlined),
+            label: const Text('Gizlilik ve Veri Politikası'),
+          ),
+          const SizedBox(height: 8),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
               foregroundColor: Theme.of(context).colorScheme.error,

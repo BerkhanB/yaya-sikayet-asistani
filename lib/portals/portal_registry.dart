@@ -77,10 +77,14 @@ class PortalRegistry {
     );
     result.addAll(metroMatches);
 
+    final hasDirectWebDistrict = districtMatches.any(
+      (a) => a.fillCapability == PortalFillCapability.webViewAutofill,
+    );
     final nationalMatches = _adapters.where(
       (a) =>
           a.role == PortalRole.nationalPortal &&
-          a.coverage.matchesLocation(city: city, district: district),
+          a.coverage.matchesLocation(city: city, district: district) &&
+          (a.id != 'edevlet_ebelediye' || !hasDirectWebDistrict),
     );
     result.addAll(nationalMatches);
 

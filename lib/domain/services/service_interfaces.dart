@@ -20,8 +20,8 @@ class ResolvedAddress {
   const ResolvedAddress({
     required this.latitude,
     required this.longitude,
-    this.city = 'İSTANBUL',
-    this.district = 'BEŞİKTAŞ',
+    this.city = '',
+    this.district = '',
     this.neighborhood = '',
     this.street = '',
     this.doorNo = '',

@@ -26,6 +26,14 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Kimlik seri numarasini korumak icin kimliginizi dogrular.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Yaya ihlalini ve olay yerini belgelemek için fotoğraf çekmek amacıyla kamera kullanılır.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Şikayetinize kanıt fotoğrafı eklemek ve varsa EXIF konumunu okumak için fotoğraf galerisi kullanılır.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Bildirim yaptığınız noktanın koordinatını eklemek için konumunuz yalnızca siz istediğinizde okunur.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

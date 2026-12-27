@@ -1,6 +1,14 @@
 (function (globalScope) {
   "use strict";
 
+  // S-31 cross-runtime note: Turkish ASCII folding & suffix stripping mirrors
+  // Dart `GeoUtils` (`lib/core/geo/geo_utils.dart`) and `assets/adapters/bridge360.js`.
+  // Verified in parallel by `test/core/geo_utils_test.dart` and `test/adapters/js_adapters_test.mjs`.
+  function messageBridge() {
+    return globalScope.__sikayetBridge ||
+      (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
+  }
+
   function normAscii(str) {
     return String(str || "")
       .replace(/[ıİ]/g, "I")
@@ -70,6 +78,18 @@
     el.style.boxShadow = "";
     el.style.borderRadius = "";
     el.removeAttribute("data-sikayet-highlighted");
+  }
+
+  function scrollToElement(el) {
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (typeof window !== "undefined" && typeof setTimeout === "function") {
+      setTimeout(() => {
+        if (typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 350);
+    }
   }
 
   function highlightField(el, message, kind) {
@@ -169,8 +189,8 @@
           fileInput.dataset.sikayetUploaded = "1";
           clearElementGuide(target);
           highlightCaptchaBox(requiresSmsOtp);
-          if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-            globalScope.SikayetBridge.postMessage(
+          if (messageBridge() && messageBridge().postMessage) {
+            messageBridge().postMessage(
               JSON.stringify({
                 ok: true,
                 fields: [
@@ -328,6 +348,120 @@
     return true;
   }
 
+  // --- S-33: Per-portal KVKK consent memory helpers ---
+  function hashConsentText(raw) {
+    const clean = normAscii(raw || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < clean.length; i++) {
+      const c = clean.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 ^= c + i;
+      h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+    }
+    return (
+      h1.toString(16).padStart(8, "0") +
+      "-" +
+      h2.toString(16).padStart(8, "0") +
+      "-" +
+      clean.length
+    );
+  }
+
+  function isRememberableKvkkLabel(text) {
+    const norm = normAscii(text || "");
+    if (!norm) return false;
+    const hasKvkk =
+      norm.includes("KVKK") ||
+      norm.includes("AYDINLATMA") ||
+      norm.includes("KISISEL VERI") ||
+      norm.includes("6698") ||
+      norm.includes("ACIK RIZA") ||
+      norm.includes("GIZLILIK");
+    if (!hasKvkk) return false;
+    const hasDeclaration =
+      norm.includes("BILGILERIM DOGRUDUR") ||
+      norm.includes("DOGRU OLDUGUNU") ||
+      norm.includes("SORUMLULUK") ||
+      norm.includes("SORUMLULUGU") ||
+      norm.includes("BEYAN EDERIM") ||
+      norm.includes("TAAHHUT");
+    return !hasDeclaration;
+  }
+
+  function handleKvkkCheckboxWithMemory(box, payload) {
+    const container =
+      (box.closest && box.closest("label, .form-group, .checkbox, div")) ||
+      box.parentElement ||
+      box;
+    const labelText = String(container?.textContent || "").replace(/\s+/g, " ").trim();
+    const links = container?.querySelectorAll
+      ? Array.from(container.querySelectorAll("a[href]"))
+          .map((a) => String(a.getAttribute?.("href") || a.href || "").trim())
+          .filter(Boolean)
+          .join("|")
+      : "";
+    const textHash = hashConsentText(links ? labelText + " | " + links : labelText);
+    const key = String(box.id || box.name || "kvkk_0");
+    const rememberable = Boolean(textHash && isRememberableKvkkLabel(labelText));
+    const formType =
+      payload.formType || (payload.isWebForm ? "ulakbel_webform" : "ulakbel_webbasvuru");
+
+    if (
+      rememberable &&
+      typeof box.addEventListener === "function" &&
+      !(box.dataset && box.dataset.sikayetConsentBound === "1")
+    ) {
+      if (box.dataset) box.dataset.sikayetConsentBound = "1";
+      box.addEventListener("change", (ev) => {
+        if (!ev || ev.isTrusted !== true || box.__sikayetScriptClick === true) return;
+        if (!messageBridge() || !messageBridge().postMessage) return;
+        messageBridge().postMessage(
+          JSON.stringify({
+            type: "consentEvent",
+            action: box.checked ? "approve" : "revoke",
+            portalId: payload.portalId || "",
+            formType,
+            checkboxKey: key,
+            textHash,
+            labelPreview: labelText.slice(0, 80),
+          })
+        );
+      });
+    }
+
+    const saved =
+      payload.autoCheckConsents === true &&
+      payload.rememberedConsents &&
+      payload.rememberedConsents[key];
+    if (rememberable && saved && saved.textHash && saved.textHash === textHash) {
+      if (!box.checked) {
+        box.__sikayetScriptClick = true;
+        try {
+          box.click();
+        } finally {
+          box.__sikayetScriptClick = false;
+        }
+      }
+      if (box.checked === true) {
+        return {
+          status: "filled",
+          detail: saved.approvedDate
+            ? "Daha önce " + saved.approvedDate + " tarihinde onayladığınız için işaretlendi"
+            : "Daha önce onayladığınız için işaretlendi",
+        };
+      }
+      return {
+        status: "missing",
+        detail: "KVKK kutusu otomatik işaretlenemedi; kendiniz işaretleyin",
+      };
+    }
+
+    return { status: "manual", detail: "KVKK onay kutusunu kendiniz işaretleyin" };
+  }
+
   function findKvkkCheckbox() {
     const checkboxes = Array.from(document.querySelectorAll('input[type="checkbox"]'));
     for (const box of checkboxes) {
@@ -348,6 +482,9 @@
     const warnings = [];
     const filled = [];
     const skipped = [];
+    const problemFields = [];
+    const fieldTargets = Object.create(null);
+    globalScope.__sikayetFieldTargets = fieldTargets;
     let firstProblem = null;
 
     function record(key, label, status, mandatory, detail, element, actionHint) {
@@ -355,17 +492,23 @@
       if (status === "filled") filled.push(key);
       else skipped.push(key);
 
+      const msg =
+        actionHint ||
+        "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : "");
+      if (element) {
+        fieldTargets[key] = {
+          element,
+          message: msg,
+          kind: status === "photo" ? "photo" : "warn",
+        };
+      }
+
       if (status === "missing" || status === "ambiguous") {
         warnings.push(label + (detail ? ": " + detail : " doldurulamadı"));
-        if (!firstProblem && element) {
-          firstProblem = {
-            key,
-            label,
-            element,
-            message:
-              actionHint ||
-              "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : ""),
-          };
+        if (element) {
+          const item = { key, label, element, message: msg };
+          problemFields.push(item);
+          if (!firstProblem) firstProblem = item;
         }
       }
     }
@@ -550,15 +693,23 @@
         descEl
       );
 
-      // 9. KVKK onay kutusu ("Kişi Bilgilerimi Gizle"ye ASLA dokunma!)
+      // 9. KVKK onay kutusu (S-33: ilk açılışta kullanıcı işaretler; "Kişi Bilgilerimi Gizle"ye ASLA dokunma!)
       const kvkkBox = findKvkkCheckbox();
+      let uncheckedKvkkTarget = null;
       if (kvkkBox) {
-        if (payload.autoCheckConsents !== false) {
-          if (!kvkkBox.checked) kvkkBox.click();
-          record("kvkk", "KVKK Onayı", "filled", true);
-        } else {
-          record("kvkk", "KVKK Onayı", "manual", true, "Kullanıcı onayı bekliyor");
+        const res = handleKvkkCheckboxWithMemory(kvkkBox, payload);
+        if (res.status === "manual" || res.status === "missing") {
+          uncheckedKvkkTarget =
+            (kvkkBox.closest && kvkkBox.closest("label, .form-group, .checkbox, div")) ||
+            kvkkBox.parentElement ||
+            kvkkBox;
+          highlightField(
+            uncheckedKvkkTarget,
+            "⚠️ KVKK onay kutusunu işaretleyin (sonraki başvurularda otomatik hatırlanır)",
+            "warn"
+          );
         }
+        record("kvkk", "KVKK Onayı", res.status, true, res.detail);
       }
 
       // 10. Fotoğraf / Dosya rehberi
@@ -611,19 +762,23 @@
           : "Görseldeki kodu yazıp Başvuru Oluştur'a basın"
       );
 
+      for (const p of problemFields) {
+        highlightField(p.element, p.message, "warn");
+      }
       if (firstProblem && firstProblem.element) {
-        highlightField(firstProblem.element, firstProblem.message, "warn");
-        if (typeof firstProblem.element.scrollIntoView === "function") {
-          firstProblem.element.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
-      } else if (photoEl && typeof photoEl.scrollIntoView === "function") {
-        photoEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        scrollToElement(firstProblem.element);
+      } else if (uncheckedKvkkTarget) {
+        scrollToElement(uncheckedKvkkTarget);
+      } else if (photoEl) {
+        scrollToElement(photoEl);
       } else {
         const capBox = highlightCaptchaBox(payload.requiresSmsOtp === true);
-        if (!capBox && descEl && typeof descEl.scrollIntoView === "function") {
-          descEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (!capBox && descEl) {
+          scrollToElement(descEl);
         }
       }
+
+      enhanceOtpInputs();
 
       const mandatoryFailed = fields.some(
         (f) => f.mandatory && f.status !== "filled" && f.status !== "manual"
@@ -648,7 +803,41 @@
     }
   }
 
+  function enhanceOtpInputs() {
+    if (typeof document === "undefined" || !document.querySelectorAll) return 0;
+    let count = 0;
+    for (const el of Array.from(document.querySelectorAll("input"))) {
+      const t = String(el.type || "text").toLowerCase();
+      if (t !== "text" && t !== "tel" && t !== "number" && t !== "") continue;
+      const sig = normAscii(
+        (el.name || "") + " " + (el.id || "") + " " + (el.placeholder || "") + " " + (el.className || "")
+      );
+      if (/(CAPTCHA|GUVENLIK|RESIM|\bTC\b|TCKIMLIK|TCKN|KIMLIK|TELEFON|GSM|\bCEP\b)/.test(sig)) continue;
+      if (/(OTP|SMS|ONAY.?KOD|DOGRULAMA.?KOD|VERIFY.?CODE|ONAYKODU)/.test(sig)) {
+        if (typeof el.setAttribute === "function") {
+          el.setAttribute("autocomplete", "one-time-code");
+          el.setAttribute("inputmode", "numeric");
+        }
+        count++;
+      }
+    }
+    if (typeof MutationObserver !== "undefined" && !globalScope.__sikayetOtpObserver && document.body) {
+      globalScope.__sikayetOtpObserver = new MutationObserver(() => enhanceOtpInputs());
+      globalScope.__sikayetOtpObserver.observe(document.body, { childList: true, subtree: true });
+    }
+    return count;
+  }
+
   globalScope.__sikayetAutofill = runAutofill;
+  globalScope.__sikayetFocusField = function (fieldKey) {
+    const entry =
+      globalScope.__sikayetFieldTargets &&
+      globalScope.__sikayetFieldTargets[fieldKey];
+    if (!entry || !entry.element) return false;
+    highlightField(entry.element, entry.message, entry.kind || "warn");
+    scrollToElement(entry.element);
+    return true;
+  };
   globalScope.__sikayetScrollToPhoto = function () {
     const fileInput =
       document.getElementById("dosya") ||
@@ -668,6 +857,7 @@
       normAscii,
       normalizeNeighborhood,
       mapApplicationType,
+      enhanceOtpInputs,
       setBootstrapSelect,
       runAutofill,
     };

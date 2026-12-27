@@ -1,6 +1,10 @@
 (function (globalScope) {
   "use strict";
 
+  // S-31 cross-runtime note: mirrors Dart `GeoUtils.parseStreetCanonical`
+  // (`lib/core/geo/geo_utils.dart`) and `assets/adapters/ulakbel.js` normalization
+  // rules. Keep both runtimes aligned; verified by `test/core/geo_utils_test.dart`
+  // and `test/adapters/js_adapters_test.mjs`.
   const STREET_TYPE_ALIASES = {
     CD: "CADDESI",
     CAD: "CADDESI",
@@ -35,6 +39,11 @@
    * Unicode NFD-safe Turkish -> ASCII uppercase normalization.
    * Prevents JavaScript's 'İ'.toLowerCase() -> 'i\u0307' combining-dot mismatch.
    */
+  function messageBridge() {
+    return globalScope.__sikayetBridge ||
+      (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
+  }
+
   function normAscii(str) {
     return String(str || "")
       .replace(/[ıİ]/g, "I")
@@ -48,6 +57,18 @@
       .toUpperCase()
       .replace(/\s+/g, " ")
       .trim();
+  }
+
+  function normalizePhoneDigits(raw) {
+    let digits = String(raw || "").replace(/\D+/g, "");
+    if (digits.startsWith("0090") && digits.length === 14) {
+      digits = digits.slice(4);
+    } else if (digits.startsWith("90") && digits.length === 12) {
+      digits = digits.slice(2);
+    } else if (digits.startsWith("0") && digits.length === 11) {
+      digits = digits.slice(1);
+    }
+    return digits;
   }
 
   function parseStreetCanonical(raw) {
@@ -123,16 +144,50 @@
   }
 
   // --- Visual Guided Highlights & Tooltips ---
+  let captchaWatcherId = null;
+
+  function stopCaptchaWatcher() {
+    if (captchaWatcherId !== null) {
+      clearInterval(captchaWatcherId);
+      captchaWatcherId = null;
+    }
+  }
+
   function clearGuides() {
+    stopCaptchaWatcher();
     if (typeof document === "undefined") return;
     document.querySelectorAll(".sikayet-guide-pill").forEach((el) => el.remove());
     document.querySelectorAll("[data-sikayet-highlighted]").forEach((el) => {
-      el.style.outline = "";
-      el.style.outlineOffset = "";
-      el.style.boxShadow = "";
-      el.style.borderRadius = "";
-      el.removeAttribute("data-sikayet-highlighted");
+      if (el.style) {
+        el.style.outline = "";
+        el.style.outlineOffset = "";
+        el.style.boxShadow = "";
+        el.style.borderRadius = "";
+      }
+      if (typeof el.removeAttribute === "function") {
+        el.removeAttribute("data-sikayet-highlighted");
+      }
     });
+  }
+
+  function resolveGuideTarget(el) {
+    if (!el) return null;
+    if (typeof el.closest === "function") {
+      return el.closest("aphel-phonebox, aphel-textbox") || el;
+    }
+    return el;
+  }
+
+  function scrollToElement(el) {
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (typeof window !== "undefined" && typeof setTimeout === "function") {
+      setTimeout(() => {
+        if (typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 350);
+    }
   }
 
   function highlightField(el, message, kind) {
@@ -144,11 +199,15 @@
         ? { border: "#2E7D32", bg: "#2E7D32", glow: "rgba(46,125,50,0.20)" }
         : { border: "#E65100", bg: "#E65100", glow: "rgba(230,81,0,0.25)" };
 
-    el.setAttribute("data-sikayet-highlighted", kind || "warn");
-    el.style.outline = "3px solid " + palette.border;
-    el.style.outlineOffset = "2px";
-    el.style.borderRadius = "6px";
-    el.style.boxShadow = "0 0 0 5px " + palette.glow;
+    if (typeof el.setAttribute === "function") {
+      el.setAttribute("data-sikayet-highlighted", kind || "warn");
+    }
+    if (el.style) {
+      el.style.outline = "3px solid " + palette.border;
+      el.style.outlineOffset = "2px";
+      el.style.borderRadius = "6px";
+      el.style.boxShadow = "0 0 0 5px " + palette.glow;
+    }
 
     // Remove existing pill directly above this element if any
     if (el.previousElementSibling && el.previousElementSibling.classList?.contains("sikayet-guide-pill")) {
@@ -159,7 +218,7 @@
     pill.className = "sikayet-guide-pill";
     pill.textContent = message;
     pill.style.cssText =
-      "display:block;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
+      "display:block;clear:both;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
       "background:" + palette.bg + ";color:#fff;font-size:13px;font-weight:600;" +
       "line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,0.20);z-index:9999;";
 
@@ -176,14 +235,198 @@
     ) {
       el.previousElementSibling.remove();
     }
-    el.style.outline = "";
-    el.style.outlineOffset = "";
-    el.style.boxShadow = "";
-    el.style.borderRadius = "";
-    el.removeAttribute("data-sikayet-highlighted");
+    if (el.style) {
+      el.style.outline = "";
+      el.style.outlineOffset = "";
+      el.style.boxShadow = "";
+      el.style.borderRadius = "";
+    }
+    if (typeof el.removeAttribute === "function") {
+      el.removeAttribute("data-sikayet-highlighted");
+    }
+  }
+
+  function isCaptchaSolved(box) {
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const responses = document.querySelectorAll(
+        'textarea[name="g-recaptcha-response"], #g-recaptcha-response'
+      );
+      for (const el of Array.from(responses)) {
+        if (String(el && el.value ? el.value : "").trim().length > 0) {
+          return true;
+        }
+      }
+    }
+    if (globalScope.grecaptcha && typeof globalScope.grecaptcha.getResponse === "function") {
+      try {
+        const res = String(globalScope.grecaptcha.getResponse() || "").trim();
+        if (res.length > 0) return true;
+      } catch (_) {}
+    }
+    if (globalScope.angular && typeof globalScope.angular.element === "function" && box) {
+      try {
+        const sc = globalScope.angular.element(box).scope?.();
+        const modelVal = String(
+          (sc && sc.form && sc.form.captchaValidationResponse) || (sc && sc.ngModel) || ""
+        ).trim();
+        if (modelVal.length > 0) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  function findSubmitButton() {
+    if (typeof document === "undefined") return null;
+    const byId = document.getElementById && document.getElementById("split-button");
+    if (byId && byId.offsetParent !== null) {
+      return byId;
+    }
+    if (typeof document.querySelectorAll !== "function") return byId || null;
+    const candidates = Array.from(
+      document.querySelectorAll('button, input[type="submit"], input[type="button"]')
+    );
+    const ngSend = candidates.find(
+      (el) =>
+        el.offsetParent !== null &&
+        String(el.getAttribute?.("ng-click") || "").includes("send(")
+    );
+    if (ngSend) return ngSend;
+    for (const el of candidates) {
+      if (el.offsetParent === null) continue;
+      const txt = normAscii(el.textContent || el.value || "");
+      if (!txt || /(GERI|IPTAL|ILERI|SMS|KOD|SORGULA)/.test(txt)) continue;
+      if (/\b(GONDER|BASVURU YAP|KAYDET|TAMAMLA)\b/.test(txt)) {
+        return el;
+      }
+    }
+    return byId || null;
+  }
+
+  function isElementVisible(el) {
+    if (!el) return false;
+    if (el.style) {
+      if (el.style.display === "none" || el.style.visibility === "hidden") {
+        return false;
+      }
+    }
+    if (el.classList && typeof el.classList.contains === "function") {
+      if (el.classList.contains("ng-hide") || el.classList.contains("hide")) {
+        return false;
+      }
+    }
+    if ("offsetParent" in el && el.offsetParent === null) {
+      return false;
+    }
+    return true;
+  }
+
+  function findPageIssue() {
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const errNodes = Array.from(
+        document.querySelectorAll(
+          '.alert-danger, .help-block.text-danger, [role="alert"], .error-indicator-select'
+        )
+      );
+      for (const el of errNodes) {
+        if (!isElementVisible(el)) continue;
+        const txt = String(el.textContent || "").replace(/\s+/g, " ").trim();
+        const isErrorBox =
+          el.classList &&
+          typeof el.classList.contains === "function" &&
+          el.classList.contains("error-indicator-select");
+        if (!txt && !isErrorBox) continue;
+        return {
+          element: el,
+          message: txt
+            ? "⚠️ Sayfa uyarısı: " + txt
+            : "⚠️ İşaretli alandaki eksik veya hatalı bilgiyi düzeltin",
+        };
+      }
+
+      const warned = Array.from(
+        document.querySelectorAll('[data-sikayet-highlighted="warn"]')
+      );
+      for (const el of warned) {
+        if (!isElementVisible(el)) continue;
+        const msg =
+          el.previousElementSibling && el.previousElementSibling.textContent
+            ? String(el.previousElementSibling.textContent).trim()
+            : "⚠️ İşaretli alandaki eksik veya hatalı bilgiyi düzeltin";
+        return { element: el, message: msg };
+      }
+
+      const kvkkNodes = Array.from(
+        document.querySelectorAll(
+          'input#isKvkk, input[ng-model="kvkk.isKvkk"], input[ng-model*="kvkk" i][type="checkbox"], input[ng-change="kvkkChanged()"]'
+        )
+      );
+      const uniqueKvkk = [];
+      for (const k of kvkkNodes) {
+        if (!uniqueKvkk.includes(k)) uniqueKvkk.push(k);
+      }
+      for (let i = 0; i < uniqueKvkk.length; i++) {
+        const box = uniqueKvkk[i];
+        if (!box.checked && isElementVisible(box)) {
+          const meta = extractCheckboxConsentMeta(box, "kvkk_" + i);
+          return {
+            element: meta.container || box,
+            message:
+              "⚠️ KVKK onay kutusunu işaretleyin (sonraki başvurularda otomatik hatırlanır)",
+          };
+        }
+      }
+    }
+
+    const submitBtn = findSubmitButton();
+    if (
+      submitBtn &&
+      (submitBtn.disabled === true ||
+        submitBtn.getAttribute?.("aria-disabled") === "true")
+    ) {
+      return {
+        element: submitBtn,
+        message:
+          "⚠️ Gönder butonu henüz aktif değil — sayfadaki eksik alanları ve onay kutularını tamamlayın",
+      };
+    }
+
+    return null;
+  }
+
+  let lastShownIssueEl = null;
+  let lastShownIssueMsg = "";
+
+  function transitionCaptchaToSubmit(captchaBox, requiresSmsOtp) {
+    if (!isCaptchaSolved(captchaBox)) return false;
+    clearElementGuide(captchaBox);
+    const issue = findPageIssue();
+    if (issue && issue.element) {
+      if (issue.element !== lastShownIssueEl || issue.message !== lastShownIssueMsg) {
+        lastShownIssueEl = issue.element;
+        lastShownIssueMsg = issue.message;
+        highlightField(issue.element, issue.message, "warn");
+        scrollToElement(issue.element);
+      }
+      return false;
+    }
+    lastShownIssueEl = null;
+    lastShownIssueMsg = "";
+    stopCaptchaWatcher();
+    const submitBtn = findSubmitButton();
+    if (submitBtn) {
+      const submitMsg = requiresSmsOtp
+        ? '✅ "Ben robot değilim" tamamlandı — SMS kodunu girip "Gönder" butonuna basın'
+        : '✅ Doğrulama tamamlandı — "Gönder" butonuna basıp başvuruyu gönderin';
+      highlightField(submitBtn, submitMsg, "success");
+      scrollToElement(submitBtn);
+    }
+    return true;
   }
 
   function highlightCaptchaBox(requiresSmsOtp) {
+    stopCaptchaWatcher();
+    lastShownIssueEl = null;
+    lastShownIssueMsg = "";
     if (typeof document === "undefined") return null;
     const iframe = document.querySelector('iframe[src*="recaptcha"]');
     const box =
@@ -192,20 +435,32 @@
       iframe?.parentElement ||
       iframe;
     if (!box) return null;
-    const msg = requiresSmsOtp
-      ? '🤖 SMS kodunu ve "Ben robot değilim" doğrulamasını tamamlayıp Gönder\'e basın'
-      : '🤖 "Ben robot değilim" doğrulamasını işaretleyip Gönder\'e basın';
-    highlightField(box, msg, "success");
-    if (typeof box.scrollIntoView === "function") {
-      setTimeout(
-        () => box.scrollIntoView({ behavior: "smooth", block: "center" }),
-        250
-      );
+    if (transitionCaptchaToSubmit(box, requiresSmsOtp)) {
+      return findSubmitButton() || box;
+    }
+    if (!isCaptchaSolved(box)) {
+      const msg = requiresSmsOtp
+        ? '🤖 SMS kodunu ve "Ben robot değilim" doğrulamasını tamamlayıp Gönder\'e basın'
+        : '🤖 "Ben robot değilim" doğrulamasını işaretleyip Gönder\'e basın';
+      highlightField(box, msg, "success");
+      scrollToElement(box);
+    }
+    if (typeof setInterval === "function") {
+      let ticks = 0;
+      captchaWatcherId = setInterval(() => {
+        ticks++;
+        if (transitionCaptchaToSubmit(box, requiresSmsOtp) || ticks >= 750) {
+          stopCaptchaWatcher();
+        }
+      }, 400);
+      if (captchaWatcherId && typeof captchaWatcherId.unref === "function") {
+        captchaWatcherId.unref();
+      }
     }
     return box;
   }
 
-  function highlightPhotoUploadButton(photoCount, alreadyUploaded) {
+  function highlightPhotoUploadButton(photoCount, alreadyUploaded, requiresSmsOtp) {
     if (!photoCount || photoCount <= 0 || typeof document === "undefined") return null;
     const fileInput = document.getElementById("webTicketImage") || document.querySelector('input[type="file"][accept*="image"]');
     if (!fileInput) return null;
@@ -238,9 +493,9 @@
         if (fileInput.files && fileInput.files.length > 0) {
           fileInput.dataset.sikayetUploaded = "1";
           clearElementGuide(target);
-          highlightCaptchaBox();
-          if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-            globalScope.SikayetBridge.postMessage(
+          highlightCaptchaBox(requiresSmsOtp === true);
+          if (messageBridge() && messageBridge().postMessage) {
+            messageBridge().postMessage(
               JSON.stringify({
                 ok: true,
                 fields: [
@@ -264,16 +519,17 @@
     return target;
   }
 
-  function setAngularInput(el, value) {
+  function setAngularInput(el, value, opts) {
     if (!el || value === undefined || value === null || value === "") return false;
+    const expected = String(value);
     el.focus();
     const proto =
       el.tagName === "TEXTAREA"
         ? globalScope.HTMLTextAreaElement?.prototype
         : globalScope.HTMLInputElement?.prototype;
     const setter = proto && Object.getOwnPropertyDescriptor(proto, "value")?.set;
-    if (setter) setter.call(el, String(value));
-    else el.value = String(value);
+    if (setter) setter.call(el, expected);
+    else el.value = expected;
 
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -285,7 +541,234 @@
       } catch (_) {}
     }
     el.dispatchEvent(new Event("blur", { bubbles: true }));
-    return true;
+    // S-15: verify DOM actually accepted the value before reporting filled.
+    const actual = String(el.value === undefined || el.value === null ? "" : el.value);
+    if (actual === expected || normAscii(actual) === normAscii(expected)) {
+      return true;
+    }
+    if (opts && opts.phone === true) {
+      const expDigits = normalizePhoneDigits(expected);
+      const actDigits = normalizePhoneDigits(actual);
+      if (expDigits.length >= 10 && actDigits === expDigits) {
+        return true;
+      }
+      if (globalScope.angular && typeof globalScope.angular.element === "function") {
+        try {
+          const sc = globalScope.angular.element(el).scope?.();
+          const modelDigits = normalizePhoneDigits(
+            sc?.ngModel ?? sc?.form?.cellPhoneNumber
+          );
+          if (expDigits.length >= 10 && modelDigits === expDigits) {
+            return true;
+          }
+        } catch (_) {}
+      }
+    }
+    return false;
+  }
+
+  // --- S-33: Per-portal KVKK consent memory helpers ---
+  function hashConsentText(raw) {
+    const clean = normAscii(raw || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < clean.length; i++) {
+      const c = clean.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 ^= c + i;
+      h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+    }
+    return (
+      h1.toString(16).padStart(8, "0") +
+      "-" +
+      h2.toString(16).padStart(8, "0") +
+      "-" +
+      clean.length
+    );
+  }
+
+  function isRememberableKvkkLabel(text) {
+    const norm = normAscii(text || "");
+    if (!norm) return false;
+    const hasKvkk =
+      norm.includes("KVKK") ||
+      norm.includes("AYDINLATMA") ||
+      norm.includes("KISISEL VERI") ||
+      norm.includes("6698") ||
+      norm.includes("ACIK RIZA") ||
+      norm.includes("GIZLILIK");
+    if (!hasKvkk) return false;
+    const hasDeclaration =
+      norm.includes("BILGILERIM DOGRUDUR") ||
+      norm.includes("DOGRU OLDUGUNU") ||
+      norm.includes("SORUMLULUK") ||
+      norm.includes("SORUMLULUGU") ||
+      norm.includes("BEYAN EDERIM") ||
+      norm.includes("TAAHHUT");
+    return !hasDeclaration;
+  }
+
+  function extractCheckboxConsentMeta(box, fallbackKey) {
+    let container =
+      (box.closest && box.closest("label, .checkbox, .form-group, tr, .row")) ||
+      box.parentElement ||
+      box;
+    let labelText = String(container?.textContent || "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (labelText.length < 8 && box.id && typeof document !== "undefined" && document.querySelector) {
+      const forLbl = document.querySelector('label[for="' + box.id + '"]');
+      if (forLbl && String(forLbl.textContent || "").trim().length >= 8) {
+        container = forLbl;
+        labelText = String(forLbl.textContent || "").replace(/\s+/g, " ").trim();
+      }
+    }
+
+    if (labelText.length < 8) {
+      let cur = box.parentElement;
+      let steps = 0;
+      while (cur && steps < 3) {
+        const tag = String(cur.tagName || "").toUpperCase();
+        if (tag === "FORM" || tag === "TABLE" || tag === "BODY") break;
+        const t = String(cur.textContent || "").replace(/\s+/g, " ").trim();
+        if (t.length >= 8) {
+          container = cur;
+          labelText = t;
+          break;
+        }
+        cur = cur.parentElement;
+        steps++;
+      }
+    }
+
+    const links = container?.querySelectorAll
+      ? Array.from(container.querySelectorAll("a[href]"))
+          .map((a) => String(a.getAttribute?.("href") || a.href || "").trim())
+          .filter(Boolean)
+          .join("|")
+      : "";
+    const combined = links ? labelText + " | " + links : labelText;
+    const textHash = hashConsentText(combined);
+    const key = box.id || box.name || fallbackKey || "kvkk";
+    return {
+      key: String(key),
+      container,
+      labelText,
+      labelPreview: labelText.slice(0, 80),
+      textHash,
+      rememberable: Boolean(textHash && isRememberableKvkkLabel(labelText)),
+    };
+  }
+
+  function bindConsentListener(box, meta, payload) {
+    if (!box || !meta.rememberable || !meta.textHash) return;
+    if (box.dataset && box.dataset.sikayetConsentBound === "1") return;
+    if (typeof box.addEventListener !== "function") return;
+    if (box.dataset) box.dataset.sikayetConsentBound = "1";
+    box.addEventListener("change", (ev) => {
+      if (box.checked && typeof clearElementGuide === "function") {
+        clearElementGuide(meta.container || box);
+        if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+          const allKvkk = Array.from(
+            document.querySelectorAll(
+              'input#isKvkk, input[ng-model="kvkk.isKvkk"], input[ng-model*="kvkk" i][type="checkbox"], input[ng-change="kvkkChanged()"]'
+            )
+          );
+          const allChecked = allKvkk.length > 0 && allKvkk.every((b) => b.checked === true);
+          const hasPhotoPill = Array.from(
+            document.querySelectorAll(".sikayet-guide-pill")
+          ).some((p) => String(p.textContent || "").includes("fotoğraf"));
+          if (allChecked && !hasPhotoPill) {
+            highlightCaptchaBox(payload.requiresSmsOtp === true);
+          }
+        }
+      }
+      if (!ev || ev.isTrusted !== true || box.__sikayetScriptClick === true) {
+        return;
+      }
+      if (!messageBridge() || !messageBridge().postMessage) {
+        return;
+      }
+      messageBridge().postMessage(
+        JSON.stringify({
+          type: "consentEvent",
+          action: box.checked ? "approve" : "revoke",
+          portalId: payload.portalId || "",
+          formType: payload.formType || (payload.isV2 ? "bridge360_v2" : "bridge360_v1"),
+          checkboxKey: meta.key,
+          textHash: meta.textHash,
+          labelPreview: meta.labelPreview,
+        })
+      );
+    });
+  }
+
+  function handleKvkkCheckboxesWithMemory(boxes, payload) {
+    const rememberedMap =
+      payload.autoCheckConsents === true &&
+      payload.rememberedConsents &&
+      typeof payload.rememberedConsents === "object"
+        ? payload.rememberedConsents
+        : {};
+    let autoCheckedCount = 0;
+    let failedReadback = 0;
+    let approvedDate = "";
+    let firstUncheckedEl = null;
+    boxes.forEach((box, idx) => {
+      const meta = extractCheckboxConsentMeta(box, "kvkk_" + idx);
+      bindConsentListener(box, meta, payload);
+      const saved = rememberedMap[meta.key];
+      if (meta.rememberable && meta.textHash && saved && saved.textHash && saved.textHash === meta.textHash) {
+        if (!box.checked) {
+          box.__sikayetScriptClick = true;
+          try {
+            box.click();
+          } finally {
+            box.__sikayetScriptClick = false;
+          }
+        }
+        if (box.checked === true) {
+          autoCheckedCount++;
+          approvedDate = approvedDate || String(saved.approvedDate || "");
+        } else {
+          failedReadback++;
+          if (!firstUncheckedEl) firstUncheckedEl = meta.container || box;
+        }
+      } else if (!box.checked && !firstUncheckedEl) {
+        firstUncheckedEl = meta.container || box;
+      }
+    });
+    if (failedReadback > 0) {
+      return {
+        status: "missing",
+        detail: "KVKK kutusu otomatik işaretlenemedi; kendiniz işaretleyin",
+        targetElement: firstUncheckedEl,
+      };
+    }
+    if (firstUncheckedEl) {
+      return {
+        status: "manual",
+        detail: "KVKK onay kutusunu kendiniz işaretleyin",
+        targetElement: firstUncheckedEl,
+      };
+    }
+    if (autoCheckedCount > 0) {
+      return {
+        status: "filled",
+        detail: approvedDate
+          ? "Daha önce " + approvedDate + " tarihinde onayladığınız için işaretlendi"
+          : "Daha önce onayladığınız için işaretlendi",
+        targetElement: null,
+      };
+    }
+    return {
+      status: "manual",
+      detail: "KVKK onay kutusunu kendiniz işaretleyin",
+      targetElement: null,
+    };
   }
 
   function setNativeSelectByText(selectEl, text) {
@@ -483,7 +966,8 @@
         currentVal &&
         currentVal !== initialVal &&
         !currentVal.includes("SECINIZ") &&
-        !currentVal.includes("MAHALLE")
+        currentVal !== "MAHALLE" &&
+        currentVal !== "MAHALLE SECINIZ"
       ) {
         obs.disconnect();
         activeManualWatcher = null;
@@ -498,8 +982,8 @@
           skipNeighborhood: true,
         });
         const res = await runAutofill(resumedPayload);
-        if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-          globalScope.SikayetBridge.postMessage(res);
+        if (messageBridge() && messageBridge().postMessage) {
+          messageBridge().postMessage(res);
         }
       }
     });
@@ -514,6 +998,9 @@
     const warnings = [];
     const filled = [];
     const skipped = [];
+    const problemFields = [];
+    const fieldTargets = Object.create(null);
+    globalScope.__sikayetFieldTargets = fieldTargets;
     let firstProblem = null;
 
     function record(key, label, status, mandatory, detail, element, actionHint) {
@@ -521,16 +1008,26 @@
       if (status === "filled") filled.push(key);
       else skipped.push(key);
 
+      const target = resolveGuideTarget(element);
+      const msg =
+        actionHint ||
+        "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : "");
+      if (target) {
+        fieldTargets[key] = {
+          element: target,
+          input: element,
+          message: msg,
+          kind: status === "photo" ? "photo" : "warn",
+        };
+      }
+
       const isProblem = status === "missing" || status === "ambiguous";
       if (isProblem) {
         warnings.push(label + (detail ? ": " + detail : " doldurulamadı"));
-        if (!firstProblem && element) {
-          firstProblem = {
-            key,
-            label,
-            element,
-            message: actionHint || "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : ""),
-          };
+        if (target) {
+          const item = { key, label, element: target, input: element, message: msg };
+          problemFields.push(item);
+          if (!firstProblem) firstProblem = item;
         }
       }
     }
@@ -552,28 +1049,51 @@
         });
       }
 
-      // 1. İçerik Türü
+      // 1. İçerik Türü (S-15: only click single-radio wrappers, exact match before includes)
       const targetContent = normAscii(payload.contentType || "ŞİKAYET");
       const wrappers = Array.from(document.querySelectorAll("span, label"));
-      let radioSelected = false;
+      let exactRadio = null;
+      let partialRadio = null;
       for (const sp of wrappers) {
+        const radios = sp.querySelectorAll
+          ? Array.from(sp.querySelectorAll('input[type="radio"]'))
+          : [];
+        if (radios.length === 0) {
+          const single = sp.querySelector ? sp.querySelector('input[type="radio"]') : null;
+          if (single) radios.push(single);
+        }
+        if (radios.length !== 1) continue;
         const txt = normAscii(sp.textContent);
-        if (txt === targetContent || txt.includes(targetContent)) {
-          const radio = sp.querySelector('input[type="radio"]');
-          if (radio) {
-            radio.click();
-            radioSelected = true;
-            break;
-          }
+        if (txt === targetContent && !exactRadio) {
+          exactRadio = radios[0];
+          break;
+        }
+        if (txt.includes(targetContent) && !partialRadio) {
+          partialRadio = radios[0];
         }
       }
+      const chosenRadio = exactRadio || partialRadio;
+      let radioSelected = false;
+      if (chosenRadio) {
+        if (!chosenRadio.checked && typeof chosenRadio.click === "function") {
+          chosenRadio.click();
+        }
+        radioSelected =
+          chosenRadio.checked === undefined ? true : chosenRadio.checked === true;
+      }
+      const contentTypeContainer =
+        chosenRadio?.closest?.("tr, .wt-row, .form-group") ||
+        document.querySelector?.('input[type="radio"]')?.closest?.("tr, .wt-row, .form-group") ||
+        document.querySelector?.('input[type="radio"]')?.parentElement ||
+        null;
       record(
         "contentType",
         "İçerik Türü",
         radioSelected ? "filled" : "missing",
         true,
         radioSelected ? payload.contentType : "Seçilemedi",
-        null
+        contentTypeContainer,
+        "⚠️ İçerik türünü seçin (" + (payload.contentType || "ŞİKAYET") + ")"
       );
 
       await sleep(250);
@@ -628,9 +1148,12 @@
 
       // 5. Cep Telefonu
       const phoneInput = findVisibleInput(
-        'aphel-phonebox div[ng-hide="hasError"] input, input.phonenumber'
+        'aphel-phonebox[phone-box-id="webTicketCellPhoneNumber"] input.phonenumber, ' +
+          'aphel-phonebox[ng-model="form.cellPhoneNumber"] input.phonenumber, ' +
+          'aphel-phonebox div[ng-hide="hasError"] input, ' +
+          'aphel-phonebox input.phonenumber, input.phonenumber'
       );
-      const phoneOk = setAngularInput(phoneInput, payload.phone);
+      const phoneOk = setAngularInput(phoneInput, payload.phone, { phone: true });
       record(
         "phone",
         "Cep Telefonu",
@@ -722,30 +1245,38 @@
         "⚠️ Açıklama metnini yapıştırın"
       );
 
-      // 10. KVKK onayları (v2'de ng-repeat ile birden fazla onay kutusu olabilir)
-      const autoCheckConsents = payload.autoCheckConsents !== false;
+      // 10. KVKK onayları (S-33: ilk açılışta kullanıcı işaretler; aynı portal+form+metin hash'i ile hatırlanır)
       const kvkkNodes = Array.from(
         document.querySelectorAll(
-          'input#isKvkk, input[ng-model="kvkk.isKvkk"], input[ng-change="kvkkChanged()"]'
+          'input#isKvkk, input[ng-model="kvkk.isKvkk"], input[ng-model*="kvkk" i][type="checkbox"], input[ng-change="kvkkChanged()"]'
         )
       );
       const uniqueKvkk = [];
       for (const el of kvkkNodes) {
         if (!uniqueKvkk.includes(el)) uniqueKvkk.push(el);
       }
-      if (autoCheckConsents && uniqueKvkk.length > 0) {
-        uniqueKvkk.forEach((box) => {
-          if (!box.checked) box.click();
-        });
+      let uncheckedKvkkTarget = null;
+      if (uniqueKvkk.length > 0) {
+        const kvkkRes = handleKvkkCheckboxesWithMemory(uniqueKvkk, payload);
+        if ((kvkkRes.status === "manual" || kvkkRes.status === "missing") && kvkkRes.targetElement) {
+          uncheckedKvkkTarget = kvkkRes.targetElement;
+          highlightField(
+            uncheckedKvkkTarget,
+            "⚠️ KVKK onay kutusunu işaretleyin (sonraki başvurularda otomatik hatırlanır)",
+            "warn"
+          );
+        }
         record(
           "kvkk",
           "KVKK Onayı",
-          "filled",
+          kvkkRes.status,
           true,
-          uniqueKvkk.length > 1 ? uniqueKvkk.length + " onay işaretlendi" : ""
+          kvkkRes.detail,
+          uncheckedKvkkTarget,
+          "⚠️ KVKK onay kutusunu işaretleyin (sonraki başvurularda otomatik hatırlanır)"
         );
       } else {
-        record("kvkk", "KVKK Onayı", "manual", true, "Kullanıcı onayı bekliyor");
+        record("kvkk", "KVKK Onayı", "manual", true, "KVKK onay kutusunu kendiniz işaretleyin");
       }
 
       // 11. Highlight Fotoğraf Yükle button ONLY if photos have not been uploaded yet
@@ -759,7 +1290,11 @@
 
       const photoEl = photosDone
         ? null
-        : highlightPhotoUploadButton(payload.photoCount || 0, false);
+        : highlightPhotoUploadButton(
+            payload.photoCount || 0,
+            false,
+            payload.requiresSmsOtp === true
+          );
 
       record(
         "photo",
@@ -770,8 +1305,12 @@
           ? "Fotoğraf eklendi"
           : (payload.photoCount || 0) > 0
           ? payload.photoCount + " fotoğraf hazır — mavi işaretli butona dokunun"
-          : "İsterseniz fotoğraf ekleyin"
+          : "İsterseniz fotoğraf ekleyin",
+        photoEl
       );
+      if (photoEl && fieldTargets.photo) {
+        fieldTargets.photo.kind = "photo";
+      }
 
       if (payload.requiresSmsOtp === true) {
         record(
@@ -794,22 +1333,46 @@
       );
 
       // Focus guidance:
-      // 1) If there is a problem field, highlight & scroll to it
-      // 2) Else if user has photos waiting, highlight & scroll to photo button (reCAPTCHA highlights after upload)
-      // 3) Else highlight & scroll straight to reCAPTCHA!
-      if (firstProblem && firstProblem.element) {
-        highlightField(firstProblem.element, firstProblem.message, "warn");
-        if (typeof firstProblem.element.scrollIntoView === "function") {
-          firstProblem.element.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
-      } else if (photoEl && typeof photoEl.scrollIntoView === "function") {
-        photoEl.scrollIntoView({ behavior: "smooth", block: "center" });
-      } else {
-        const captchaBox = highlightCaptchaBox(payload.requiresSmsOtp === true);
-        if (!captchaBox && descInput && typeof descInput.scrollIntoView === "function") {
-          descInput.scrollIntoView({ behavior: "smooth", block: "center" });
+      // 1) Highlight ALL problem fields and bind clear-on-fix listener; scroll to first problem
+      // 2) Else if KVKK checkbox is still unchecked, scroll straight to it
+      // 3) Else if user has photos waiting, highlight & scroll to photo button (reCAPTCHA highlights after upload)
+      // 4) Else highlight & scroll straight to reCAPTCHA!
+      for (const p of problemFields) {
+        highlightField(p.element, p.message, "warn");
+        if (p.input && typeof p.input.addEventListener === "function") {
+          const alreadyBound = p.input.dataset && p.input.dataset.sikayetProblemBound === "1";
+          if (!alreadyBound) {
+            if (p.input.dataset) p.input.dataset.sikayetProblemBound = "1";
+            const clearOnFix = () => {
+              const val = String(p.input.value === undefined || p.input.value === null ? "" : p.input.value).trim();
+              if (val.length > 0 || p.input.checked === true) {
+                clearElementGuide(p.element);
+                if (typeof p.input.removeEventListener === "function") {
+                  p.input.removeEventListener("input", clearOnFix);
+                  p.input.removeEventListener("change", clearOnFix);
+                }
+              }
+            };
+            p.input.addEventListener("input", clearOnFix);
+            p.input.addEventListener("change", clearOnFix);
+          }
         }
       }
+      if (firstProblem && firstProblem.element) {
+        scrollToElement(firstProblem.element);
+      } else if (uncheckedKvkkTarget) {
+        scrollToElement(uncheckedKvkkTarget);
+      } else if (photoEl) {
+        scrollToElement(photoEl);
+      } else {
+        const captchaBox = highlightCaptchaBox(payload.requiresSmsOtp === true);
+        if (!captchaBox && descInput) {
+          scrollToElement(descInput);
+        }
+      }
+
+      // Tag SMS/OTP inputs for keyboard one-time-code suggestion (no SMS permission).
+      enhanceOtpInputs();
 
       const mandatoryFailed = fields.some(
         (f) => f.mandatory && f.status !== "filled" && f.status !== "manual"
@@ -834,7 +1397,41 @@
     }
   }
 
+  function enhanceOtpInputs() {
+    if (typeof document === "undefined" || !document.querySelectorAll) return 0;
+    let count = 0;
+    for (const el of Array.from(document.querySelectorAll("input"))) {
+      const t = String(el.type || "text").toLowerCase();
+      if (t !== "text" && t !== "tel" && t !== "number" && t !== "") continue;
+      const sig = normAscii(
+        (el.name || "") + " " + (el.id || "") + " " + (el.placeholder || "") + " " + (el.className || "")
+      );
+      if (/(CAPTCHA|GUVENLIK|RESIM|\bTC\b|TCKIMLIK|TCKN|KIMLIK|TELEFON|GSM|\bCEP\b)/.test(sig)) continue;
+      if (/(OTP|SMS|ONAY.?KOD|DOGRULAMA.?KOD|VERIFY.?CODE|ONAYKODU)/.test(sig)) {
+        if (typeof el.setAttribute === "function") {
+          el.setAttribute("autocomplete", "one-time-code");
+          el.setAttribute("inputmode", "numeric");
+        }
+        count++;
+      }
+    }
+    if (typeof MutationObserver !== "undefined" && !globalScope.__sikayetOtpObserver && document.body) {
+      globalScope.__sikayetOtpObserver = new MutationObserver(() => enhanceOtpInputs());
+      globalScope.__sikayetOtpObserver.observe(document.body, { childList: true, subtree: true });
+    }
+    return count;
+  }
+
   globalScope.__sikayetAutofill = runAutofill;
+  globalScope.__sikayetFocusField = function (fieldKey) {
+    const entry =
+      globalScope.__sikayetFieldTargets &&
+      globalScope.__sikayetFieldTargets[fieldKey];
+    if (!entry || !entry.element) return false;
+    highlightField(entry.element, entry.message, entry.kind || "warn");
+    scrollToElement(entry.element);
+    return true;
+  };
   globalScope.__sikayetScrollToPhoto = function () {
     const fileInput =
       document.getElementById("webTicketImage") ||
@@ -852,9 +1449,19 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       normAscii,
+      normalizePhoneDigits,
       parseStreetCanonical,
       pickBestStreetOption,
       selectUiSelect,
+      hashConsentText,
+      isRememberableKvkkLabel,
+      enhanceOtpInputs,
+      setAngularInput,
+      isCaptchaSolved,
+      findSubmitButton,
+      findPageIssue,
+      highlightCaptchaBox,
+      stopCaptchaWatcher,
       runAutofill,
     };
   }

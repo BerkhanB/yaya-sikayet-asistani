@@ -122,20 +122,6 @@ class WhatsAppPortalAdapter extends PortalAdapter {
     );
   }
 
-  Uri buildLaunchUri({
-    required UserProfile profile,
-    required ComplaintDraft draft,
-    required ComplaintTemplate template,
-    bool includePrefilledText = true,
-  }) {
-    return prepareLaunch(
-      profile: profile,
-      draft: draft,
-      template: template,
-      includePrefilledText: includePrefilledText,
-    ).uri;
-  }
-
   @override
   Map<String, dynamic> buildFillPayload({
     required UserProfile profile,

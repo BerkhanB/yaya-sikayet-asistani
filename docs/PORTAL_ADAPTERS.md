@@ -99,9 +99,9 @@ Yeni portal eklemek için diğerlerinin K3 olması beklenmez; yeni portal kendi 
   - `Olay/Vaka Detaylarını Giriniz` (`#description`, **50–3000 karakter** aralığı DOM üzerinden doğrulanır)
   - `Görsel Yükle` (`.ant-upload.ant-upload-drag` → `<input type="file">`; JPG/PNG ve 15 MB sınırı + `.ant-upload-list-item-error` durumu doğrulanır, başarısız yükleme "yüklendi" olarak işaretlenmez)
 - **Adım 3 (`kisisel-bilgiler`):**
-  - `#name`, `#surname`, `#identityNumber`, `#phoneNumber`, `#email` (**zorunlu**, format kontrolü), `#address` (**şahsi adres** — `shareFullAddressWith112` kapalıysa yalnızca ilçe)
-  - Onay kutuları: `#kvkk1`, `#kvkk2`, `#kvkk3` (tümünün `.checked === true` olduğu doğrulanır)
-  - **hCaptcha:** `#h-captcha` (her zaman kullanıcıda) ve `İhbarı Gönder`
+  - `#name`, `#surname`, `#identityNumber`, `#phoneNumber`, `#email` (**zorunlu**, format kontrolü), `#address` (**şahsi adres**, en az 10 karakter — `shareFullAddressWith112` kapalıysa `İl İlçe` biçiminde doldurulur; 10 karakterin altındaki çok kısa değerlerde `' İLÇESİ'` eklenir)
+  - Onay kutuları: `#kvkk1`, `#kvkk2`, `#kvkk3` — KVKK ve Açık Rıza onayları S-33 metin hash'i ile bir kere onaylanınca hatırlanır; doğruluk beyanı kutusu her zaman kullanıcıya bırakılır ve vurgulanıp kaydırılır
+  - **hCaptcha:** `#h-captcha` (her zaman kullanıcıda); doğrulama tamamlansa bile sayfada görünür hata, eksik onay veya pasif gönderim butonu varsa **"İhbarı Gönder"**e yönlendirmez, önce ilgili sorunu gösterir
 - **JS Enjeksiyon Notu:** Next.js SPA adım geçişleri (`Devam Et`) tam sayfa yenileme yapmadığından `ihbar_112.js` adım geçişlerini otomatik algılayıp Adım 1 → Adım 2 → Adım 3'ü sırayla doldurur; alan adı `ihbar.ng112.gov.tr` dışına çıkarsa izleyiciyi durdurur.
 
 ### 3.3 Bridge 360 Ortak Adaptörü (21 İstanbul İlçesi) — **Eklendi**
@@ -135,12 +135,24 @@ Yeni portal eklemek için diğerlerinin K3 olması beklenmez; yeni portal kendi 
   - Girişsiz Quasar (`q-input`, `q-select`) formu; `TC Kimlik No`, `Email`, `Telefon`, `Mahalle` → kademeli `Yol`, `Dış Kapı No`, `Konu`, `Açıklama`, `Belge / Fotoğraf` rehberi ve reCAPTCHA (kullanıcıda).
   - İstanbul'da doğrudan WebView otomatik doldurma kapsamı **33 / 39 ilçeye** ulaştı.
 
-### 3.8 CİMER ve e-Devlet e-Belediye (`cimer`, `edevlet_ebelediye`) — **Eklendi (`feat/ulakbel-universal`)**
-- **`CimerPortalAdapter` (`cimer`):** `https://www.cimer.gov.tr/`, `authHostnames: giris.turkiye.gov.tr / www.turkiye.gov.tr` (yalnızca navigasyon, JS ve dosya yükleme kesinlikle kapalı). Kullanıcı e-Devlet girişini manuel tamamlar; başvuru ekranına gelindiğinde **1-dokunuş kopyala çipleri** (`Başvuru Metni`, `Kurum Adı`, `İBB`, `Adres`, `Plaka`) veya **"Metni Doldur"** (`assets/adapters/cimer_guided.js`) ile metin/tür hızlıca aktarılır.
-- **`EdevletEbelediyeAdapter` (`edevlet_ebelediye`):** İçişleri Bakanlığı e-Belediye Bilgi Sistemi — **`turkiye.gov.tr` üzerinde sıfır JS**, yalnızca manuel e-Devlet girişi + 1-dokunuş kopyala çipleri. Girişsiz formu olmayan kalan 6 İstanbul ilçesi ve tüm Türkiye için evrensel kapsama sağlar.
+### 3.8 CİMER ve e-Devlet e-Belediye (`cimer`, `edevlet_ebelediye`) — **Güncellendi (2026-12-27)**
+- **`CimerPortalAdapter` (`cimer`):** `https://www.cimer.gov.tr/`, `authHostnames: giris.turkiye.gov.tr / www.turkiye.gov.tr` (e-Devlet ekranında kesinlikle sıfır JS ve sıfır dosya yükleme). Maks. **`3000` karakter**. Tüm 5 canlı ekranın kişisel verisiz DOM iskeleti [CIMER_DOM_REFERENCE.md](CIMER_DOM_REFERENCE.md) içinde kayıtlıdır:
+  1. **Kimlik (`/`):** `#Vatandas_TcKimlikNo`..`#Vatandas_CepTelefonu`, biyometrik korumalı `#Vatandas_SeriSiraNo`, `#kvkkModal` / `#kvkkMetniOnay` (S-33) → hazır olunca **`#btnOnayKoduGonder`** vurgulanır.
+  2. **SMS Onayı (`#OnayKoduArea`):** `#Vatandas_OnayKodu` (`autocomplete="one-time-code"`) → 6 hane girilince **`#btnGirisYap`** (`"Devam Et"`) vurgulanır.
+  3. **Sihirbaz 1 (`1 Kimlik Bilgileri`):** `#rdBasvuruTipi5` (`Şikayet`) / `#rdBasvuruTipi1` (`İstek`) seçilir, salt okunur `#mernisAcikAdres` asla metin alanı sayılmaz → **`#btnIleri`** vurgulanır.
+  4. **Sihirbaz 2 (`2 Başvuru Detayı`):** `#Basvuru_Metin` doldurulur, `.bimer-upload-button` (`#Files`, `"Dosya Seçiniz..."`) vurgulanıp kaydırılır → dosya eklenince **`#btnIleri`** vurgulanır.
+  5. **Sihirbaz 3 (`3 Başvuruyu Tamamla`):** `#BasvuruVatandas_VatandasDefaultSevkKurumId` (`126` seçenek; `"<İL> VALİLİĞİ / <İL> [BÜYÜKŞEHİR] BELEDİYESİ"` dahil) seçilir; `#chkKullaniciSozlesmesi` ve `#sozlesmeModal` (`#btnYasalBilgilendirmeOnayla`) rehberlenir, kutucuk onaylanıp `#btnBasvuruyuTamamla` aktifleşince çerçeve temizlenip **`#btnBasvuruyuTamamla`** vurgulanır (asla otomatik tıklanmaz).
+- **`EdevletEbelediyeAdapter` (`edevlet_ebelediye`):** İçişleri Bakanlığı e-Belediye Bilgi Sistemi (`https://www.turkiye.gov.tr/icisleri-e-devlet-istek-sikayet-talebinde-bulunma-4696`) — tüm **`turkiye.gov.tr` sayfaları sıfır JS `authHostnames`** içindedir. Maks. **`500` karakter**. `"Uygulamaya Git"` sonrasında açılan `isteksikayet.belediye.gov.tr/EDevletTalep` Metronic 3 adımlı sihirbazının kişisel verisiz DOM iskeleti [EBELEDIYE_DOM_REFERENCE.md](EBELEDIYE_DOM_REFERENCE.md) içinde kayıtlıdır: liste sekmesinde `#btnYeniKayit` vurgulanır (`#ddlTalepTipFilter` ile karıştırılmaz); Adım 1'de `#ddlTalepTip`, `#m_maxlength_5`, **`#ddlBelediyeList`** (aynı adlı ilçeleri `#ddlIl` üzerinden otomatik deneyip doğrulayan eşleştirme; eşleşmezse sıfırlayıp uyarma), `#ddlIl`→`#ddlIlce`→`#ddlMahalle`, `Csbm` ve `DisKapiNo` doldurulur; Adım 2'de salt okunur kimlik alanlarına dokunulmadan `#txtKisiTel` tamamlanır; Adım 3'te `#m-dropzone-one` → `#btnEkle` → **`a[data-wizard-action="submit"]`** (`"Kaydet"`) rehberlenir (otomatik tıklama yok). Giriş sonrası e-Devlet ana sayfasına düşerse otomatik olarak `-4696` hizmet sayfasına döner. `PortalRegistry` bu seçeneği **yalnızca doğrudan web formu olmayan** ilçelerde ve İstanbul dışı illerde gösterir.
+- **SMS OTP, Profil Yakalama & Biyometrik Koruma:** Hiçbir adaptör `READ_SMS` izni istemez; tüm JS adaptörleri SMS/OTP input'larına `autocomplete="one-time-code"` ekler. Taslak fotoğrafları ilk dosya seçici tıklamasında doğrudan eklenir (ikinci tıklamada tekrar eklemez, galeriyi açar). 9 haneli `Kimlik Seri No` girildiğinde anlık şifreli + biyometrik kaydetme önerisi çıkar (`local_auth` / `PlatformBiometricAuth`).
 - **Kimlik / Doğrulama:** `PortalAuthMode.edevletManual` — e-Devlet girişi kesinlikle kullanıcı tarafından yapılır.
 - **Önerilen Akış:**
   1. Kullanıcı uygulamada şikayet metnini (şablon + adres + geçmiş atıf) hazırlar.
   2. Uygulama resmi portalı açar; kullanıcı e-Devlet girişini kendisi tamamlar.
   3. Form sayfasına gelindiğinde adaptör ya güvenli `guidedCopyPaste` çubuğu (başlık/metin/adres/ek dosya için 1-dokunuş kopyala butonları) sunar ya da sayfa izin veriyorsa yalnızca başvuru metni alanlarını doldurur.
   4. CAPTCHA/SMS ve son onay her zaman kullanıcıdadır.
+
+## Yayın sertleştirmesi (4b01ff2 sonrası)
+
+- JS ve dosya seçici yalnızca izinli HTTPS origin (host + port) için açılır. e-Belediye için tek JS origin `isteksikayet.belediye.gov.tr`; auth sayfaları JS dışıdır. Geçiş bazlı token (`_bridgeToken`) ve ana sayfa URL kontrolü iframe kaynaklı sahte mesaj riskini azaltır; native frame kimliği ayrı olarak sağlanmadığı için canlı cihaz testi gerekir.
+- Dosya seçicide taslak fotoğrafları alt menü çıkmadan ilk tıklamada tek tıkla doğrudan aktarılır; 2. tıklamada tekrar eklenmeden galeri açılır (`_draftPhotosSentForCurrentPortal`). 112 için JPG/JPEG/PNG ve 15 MB sınırı uygulanır.
+- KVKK, Açık Rıza ve Yasal Bilgilendirme onay hafızası tüm portallarda metin hash'i değişmediği sürece kullanılır; metin değiştiğinde yeniden kullanıcı onayı istenir. Doğruluk/sorumluluk beyanları, CAPTCHA, SMS ve son gönderim her zaman manuel kalır.

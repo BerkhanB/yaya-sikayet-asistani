@@ -31,6 +31,11 @@
     YOKUSU: "YOKUSU",
   };
 
+  function messageBridge() {
+    return globalScope.__sikayetBridge ||
+      (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
+  }
+
   function normAscii(str) {
     return String(str || "")
       .replace(/[ıİ]/g, "I")
@@ -126,7 +131,17 @@
     return null;
   }
 
+  let captchaWatcherId = null;
+
+  function stopCaptchaWatcher() {
+    if (captchaWatcherId !== null) {
+      clearInterval(captchaWatcherId);
+      captchaWatcherId = null;
+    }
+  }
+
   function clearGuides() {
+    stopCaptchaWatcher();
     if (typeof document === "undefined") return;
     document.querySelectorAll(".sikayet-guide-pill").forEach((el) => el.remove());
     document.querySelectorAll("[data-sikayet-highlighted]").forEach((el) => {
@@ -161,6 +176,18 @@
     }
   }
 
+  function scrollToElement(el) {
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (typeof window !== "undefined" && typeof setTimeout === "function") {
+      setTimeout(() => {
+        if (typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 350);
+    }
+  }
+
   function highlightField(el, message, kind) {
     if (!el || typeof document === "undefined" || !document.createElement) return;
     const palette =
@@ -191,7 +218,7 @@
     pill.className = "sikayet-guide-pill";
     pill.textContent = message;
     pill.style.cssText =
-      "display:block;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
+      "display:block;clear:both;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
       "background:" + palette.bg + ";color:#fff;font-size:13px;font-weight:600;" +
       "line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,0.20);z-index:9999;";
 
@@ -200,7 +227,141 @@
     }
   }
 
+  function isCaptchaSolved() {
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const responses = document.querySelectorAll(
+        'textarea[name="g-recaptcha-response"], #g-recaptcha-response'
+      );
+      for (const el of Array.from(responses)) {
+        if (String(el && el.value ? el.value : "").trim().length > 0) {
+          return true;
+        }
+      }
+    }
+    if (globalScope.grecaptcha && typeof globalScope.grecaptcha.getResponse === "function") {
+      try {
+        if (String(globalScope.grecaptcha.getResponse() || "").trim().length > 0) {
+          return true;
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  function findSubmitButton() {
+    if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") {
+      return null;
+    }
+    const candidates = Array.from(
+      document.querySelectorAll('button[type="submit"], button')
+    );
+    for (const el of candidates) {
+      if (el.offsetParent === null) continue;
+      const txt = normAscii(el.textContent || el.value || "");
+      if (!txt || /(GERI|IPTAL|TEMIZLE|SORGULA)/.test(txt)) continue;
+      if (/\b(BASVURU YAP|GONDER|KAYDET)\b/.test(txt)) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function isElementVisible(el) {
+    if (!el) return false;
+    if (el.style) {
+      if (el.style.display === "none" || el.style.visibility === "hidden") {
+        return false;
+      }
+    }
+    if (el.classList && typeof el.classList.contains === "function") {
+      if (el.classList.contains("hidden")) return false;
+    }
+    if ("offsetParent" in el && el.offsetParent === null) {
+      return false;
+    }
+    return true;
+  }
+
+  function findPageIssue() {
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const errNodes = Array.from(
+        document.querySelectorAll(
+          ".q-field--error .q-field__messages, .q-field--error, .q-banner.bg-negative"
+        )
+      );
+      for (const el of errNodes) {
+        if (!isElementVisible(el)) continue;
+        const txt = String(el.textContent || "").replace(/\s+/g, " ").trim();
+        if (!txt) continue;
+        const container =
+          (el.closest && el.closest(".q-field")) || el;
+        return { element: container, message: "⚠️ Sayfa uyarısı: " + txt };
+      }
+
+      const warned = Array.from(
+        document.querySelectorAll('[data-sikayet-highlighted="warn"]')
+      );
+      for (const el of warned) {
+        if (!isElementVisible(el)) continue;
+        const msg =
+          el.previousElementSibling && el.previousElementSibling.textContent
+            ? String(el.previousElementSibling.textContent).trim()
+            : "⚠️ İşaretli alandaki eksik veya hatalı bilgiyi düzeltin";
+        return { element: el, message: msg };
+      }
+    }
+
+    const submitBtn = findSubmitButton();
+    if (
+      submitBtn &&
+      (submitBtn.disabled === true ||
+        submitBtn.getAttribute?.("aria-disabled") === "true")
+    ) {
+      return {
+        element: submitBtn,
+        message:
+          "⚠️ Başvuru Yap butonu henüz aktif değil — sayfadaki eksik alanları tamamlayın",
+      };
+    }
+
+    return null;
+  }
+
+  let lastShownIssueEl = null;
+  let lastShownIssueMsg = "";
+
+  function transitionCaptchaToSubmit(captchaBox) {
+    if (!isCaptchaSolved()) return false;
+    clearElementGuide(captchaBox);
+    const issue = findPageIssue();
+    if (issue && issue.element) {
+      if (issue.element !== lastShownIssueEl || issue.message !== lastShownIssueMsg) {
+        lastShownIssueEl = issue.element;
+        lastShownIssueMsg = issue.message;
+        highlightField(issue.element, issue.message, "warn");
+        scrollToElement(issue.element);
+      }
+      return false;
+    }
+    lastShownIssueEl = null;
+    lastShownIssueMsg = "";
+    stopCaptchaWatcher();
+    const submitBtn = findSubmitButton();
+    if (submitBtn) {
+      highlightField(
+        submitBtn,
+        '✅ Doğrulama tamamlandı — "Başvuru Yap" butonuna basın',
+        "success"
+      );
+      scrollToElement(submitBtn);
+    }
+    return true;
+  }
+
   function highlightCaptchaBox() {
+    stopCaptchaWatcher();
+    lastShownIssueEl = null;
+    lastShownIssueMsg = "";
     if (typeof document === "undefined") return null;
     const iframe = document.querySelector('iframe[src*="recaptcha"]');
     const box =
@@ -209,16 +370,28 @@
       iframe?.parentElement ||
       iframe;
     if (!box) return null;
-    highlightField(
-      box,
-      '🤖 "Ben robot değilim" doğrulamasını işaretleyip Başvuru Yap\'a basın',
-      "success"
-    );
-    if (typeof box.scrollIntoView === "function") {
-      setTimeout(
-        () => box.scrollIntoView({ behavior: "smooth", block: "center" }),
-        250
+    if (transitionCaptchaToSubmit(box)) {
+      return findSubmitButton() || box;
+    }
+    if (!isCaptchaSolved()) {
+      highlightField(
+        box,
+        '🤖 "Ben robot değilim" doğrulamasını işaretleyip Başvuru Yap\'a basın',
+        "success"
       );
+      scrollToElement(box);
+    }
+    if (typeof setInterval === "function") {
+      let ticks = 0;
+      captchaWatcherId = setInterval(() => {
+        ticks++;
+        if (transitionCaptchaToSubmit(box) || ticks >= 750) {
+          stopCaptchaWatcher();
+        }
+      }, 400);
+      if (captchaWatcherId && typeof captchaWatcherId.unref === "function") {
+        captchaWatcherId.unref();
+      }
     }
     return box;
   }
@@ -252,8 +425,8 @@
           if (fileInput.dataset) fileInput.dataset.sikayetUploaded = "1";
           clearElementGuide(target);
           highlightCaptchaBox();
-          if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
-            globalScope.SikayetBridge.postMessage(
+          if (messageBridge() && messageBridge().postMessage) {
+            messageBridge().postMessage(
               JSON.stringify({
                 ok: true,
                 fields: [
@@ -419,6 +592,9 @@
     const warnings = [];
     const filled = [];
     const skipped = [];
+    const problemFields = [];
+    const fieldTargets = Object.create(null);
+    globalScope.__sikayetFieldTargets = fieldTargets;
     let firstProblem = null;
 
     function record(key, label, status, mandatory, detail, element, actionHint) {
@@ -426,17 +602,23 @@
       if (status === "filled") filled.push(key);
       else skipped.push(key);
 
+      const msg =
+        actionHint ||
+        "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : "");
+      if (element) {
+        fieldTargets[key] = {
+          element,
+          message: msg,
+          kind: status === "photo" ? "photo" : "warn",
+        };
+      }
+
       if (status === "missing" || status === "ambiguous") {
         warnings.push(label + (detail ? ": " + detail : " doldurulamadı"));
-        if (!firstProblem && element) {
-          firstProblem = {
-            key,
-            label,
-            element,
-            message:
-              actionHint ||
-              "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : ""),
-          };
+        if (element) {
+          const item = { key, label, element, message: msg };
+          problemFields.push(item);
+          if (!firstProblem) firstProblem = item;
         }
       }
     }
@@ -565,19 +747,21 @@
         "Doğrulamayı tamamlayıp Başvuru Yap'a basın"
       );
 
+      for (const p of problemFields) {
+        highlightField(p.element, p.message, "warn");
+      }
       if (firstProblem && firstProblem.element) {
-        highlightField(firstProblem.element, firstProblem.message, "warn");
-        if (typeof firstProblem.element.scrollIntoView === "function") {
-          firstProblem.element.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
-      } else if (photoEl && typeof photoEl.scrollIntoView === "function") {
-        photoEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        scrollToElement(firstProblem.element);
+      } else if (photoEl) {
+        scrollToElement(photoEl);
       } else {
         const capBox = highlightCaptchaBox();
-        if (!capBox && descField?.field && typeof descField.field.scrollIntoView === "function") {
-          descField.field.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (!capBox && descField?.field) {
+          scrollToElement(descField.field);
         }
       }
+
+      enhanceOtpInputs();
 
       const mandatoryFailed = fields.some(
         (f) => f.mandatory && f.status !== "filled" && f.status !== "manual"
@@ -602,7 +786,41 @@
     }
   }
 
+  function enhanceOtpInputs() {
+    if (typeof document === "undefined" || !document.querySelectorAll) return 0;
+    let count = 0;
+    for (const el of Array.from(document.querySelectorAll("input"))) {
+      const t = String(el.type || "text").toLowerCase();
+      if (t !== "text" && t !== "tel" && t !== "number" && t !== "") continue;
+      const sig = normAscii(
+        (el.name || "") + " " + (el.id || "") + " " + (el.placeholder || "") + " " + (el.className || "")
+      );
+      if (/(CAPTCHA|GUVENLIK|RESIM|\bTC\b|TCKIMLIK|TCKN|KIMLIK|TELEFON|GSM|\bCEP\b)/.test(sig)) continue;
+      if (/(OTP|SMS|ONAY.?KOD|DOGRULAMA.?KOD|VERIFY.?CODE|ONAYKODU)/.test(sig)) {
+        if (typeof el.setAttribute === "function") {
+          el.setAttribute("autocomplete", "one-time-code");
+          el.setAttribute("inputmode", "numeric");
+        }
+        count++;
+      }
+    }
+    if (typeof MutationObserver !== "undefined" && !globalScope.__sikayetOtpObserver && document.body) {
+      globalScope.__sikayetOtpObserver = new MutationObserver(() => enhanceOtpInputs());
+      globalScope.__sikayetOtpObserver.observe(document.body, { childList: true, subtree: true });
+    }
+    return count;
+  }
+
   globalScope.__sikayetAutofill = runAutofill;
+  globalScope.__sikayetFocusField = function (fieldKey) {
+    const entry =
+      globalScope.__sikayetFieldTargets &&
+      globalScope.__sikayetFieldTargets[fieldKey];
+    if (!entry || !entry.element) return false;
+    highlightField(entry.element, entry.message, entry.kind || "warn");
+    scrollToElement(entry.element);
+    return true;
+  };
   globalScope.__sikayetScrollToPhoto = function () {
     const fileInput = document.querySelector('input[type="file"]');
     const target =
@@ -620,6 +838,7 @@
       normalizeNeighborhood,
       parseStreetCanonical,
       pickBestStreetOption,
+      enhanceOtpInputs,
       runAutofill,
     };
   }

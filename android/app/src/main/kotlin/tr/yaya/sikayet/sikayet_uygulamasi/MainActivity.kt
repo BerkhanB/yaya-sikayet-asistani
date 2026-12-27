@@ -1,5 +1,5 @@
 package tr.yaya.sikayet.sikayet_uygulamasi
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterFragmentActivity()

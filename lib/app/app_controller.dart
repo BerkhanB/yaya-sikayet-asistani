@@ -2,17 +2,21 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/validators/turkish_validators.dart';
 import '../data/alpr/plate_recognition_factory.dart';
 import '../data/enhancers/passthrough_enhancer.dart';
 import '../data/geo/geocoding_service_impl.dart';
+import '../data/geo/istanbul_address_directory.dart';
 import '../data/history/history_matcher.dart';
 import '../data/share/share_intake_factory.dart';
 import '../data/storage/aes_gcm_cipher.dart';
+import '../data/storage/consent_memory_repository.dart';
 import '../data/storage/incident_photo_store_factory.dart';
 import '../data/storage/local_draft_repository.dart';
 import '../data/storage/local_history_repository.dart';
 import '../data/storage/local_profile_repository.dart';
 import '../data/storage/secure_kv_store.dart';
+import '../data/storage/webview_data_cleaner_factory.dart';
 import '../data/templates/keyword_template_matcher.dart';
 import '../data/templates/template_engine.dart';
 import '../domain/models/complaint_draft.dart';
@@ -29,26 +33,40 @@ class PhotoExifAnalysis {
   const PhotoExifAnalysis({this.takenAt, this.address});
 }
 
+class WipeLocalDataResult {
+  final List<String> failedSteps;
+
+  const WipeLocalDataResult({this.failedSteps = const []});
+
+  bool get isComplete => failedSteps.isEmpty;
+}
+
 class AppController extends ChangeNotifier {
   final SecureKeyValueStore secureStore;
   final AesGcmCipher? cipher;
   final ProfileRepository profileRepo;
   final HistoryRepository historyRepo;
   final LocalDraftRepository draftRepo;
+  final ConsentMemoryRepository consentRepo;
   final PlatformIncidentPhotoStore photoStore;
+  final Future<void> Function() webViewDataCleaner;
   final TemplateEngine templateEngine;
   final TemplateMatcherService templateMatcher;
   final TextEnhancerService textEnhancer;
   final PlateRecognitionService plateService;
   final GeocodingService geocodingService;
+  final IstanbulAddressDirectory addressDirectory;
   final ShareIntakeService shareIntakeService;
   final PortalRegistry portalRegistry;
 
   bool isInitialized = false;
+  String? initError;
+  String? lastPhotoPersistWarning;
   UserProfile profile = const UserProfile();
   List<ComplaintTemplate> templates = const [];
   List<String> besiktasNeighborhoods = const [];
   List<ComplaintRecord> history = const [];
+  List<ConsentApprovalRecord> consentApprovals = const [];
   SavedDraftEntry? pendingRecoveredDraft;
 
   List<String> pendingSharedPhotos = const [];
@@ -56,6 +74,7 @@ class AppController extends ChangeNotifier {
   int _draftSaveGeneration = 0;
   int _draftClearGeneration = 0;
   int _dataWipeEpoch = 0;
+  int _profileUpdateEpoch = 0;
   bool _isWipingLocalData = false;
   bool _draftQueueBusy = false;
   final List<Completer<void>> _draftQueueWaiters = <Completer<void>>[];
@@ -64,10 +83,14 @@ class AppController extends ChangeNotifier {
   /// (e.g. ComposerScreen inside IndexedStack) immediately reset in-memory UI state.
   int get dataWipeEpoch => _dataWipeEpoch;
 
+  /// Monotonically increments on every successful [saveProfile] so untouched
+  /// drafts can pick up updated defaults (S-12).
+  int get profileUpdateEpoch => _profileUpdateEpoch;
+
   /// True while [wipeAllLocalData] is running; blocks new autosaves until complete.
   bool get isWipingLocalData => _isWipingLocalData;
 
-  Future<void> _enqueueDraftOp(Future<void> Function() op) async {
+  Future<T> _enqueueDraftOp<T>(Future<T> Function() op) async {
     if (_draftQueueBusy) {
       final waiter = Completer<void>();
       _draftQueueWaiters.add(waiter);
@@ -75,7 +98,7 @@ class AppController extends ChangeNotifier {
     }
     _draftQueueBusy = true;
     try {
-      await op();
+      return await op();
     } finally {
       if (_draftQueueWaiters.isNotEmpty) {
         _draftQueueWaiters.removeAt(0).complete();
@@ -99,6 +122,8 @@ class AppController extends ChangeNotifier {
     }
     final draftErr = draftRepo.lastError;
     if (draftErr != null && draftErr.isNotEmpty) warnings.add(draftErr);
+    final consentErr = consentRepo.lastError;
+    if (consentErr != null && consentErr.isNotEmpty) warnings.add(consentErr);
     if (warnings.isEmpty) return null;
     return warnings.join('\n');
   }
@@ -109,12 +134,15 @@ class AppController extends ChangeNotifier {
     required this.profileRepo,
     required this.historyRepo,
     required this.draftRepo,
+    required this.consentRepo,
     required this.photoStore,
+    required this.webViewDataCleaner,
     required this.templateEngine,
     required this.templateMatcher,
     required this.textEnhancer,
     required this.plateService,
     required this.geocodingService,
+    required this.addressDirectory,
     required this.shareIntakeService,
     required this.portalRegistry,
   });
@@ -124,12 +152,15 @@ class AppController extends ChangeNotifier {
     ProfileRepository? profileRepo,
     HistoryRepository? historyRepo,
     LocalDraftRepository? draftRepo,
+    ConsentMemoryRepository? consentRepo,
     PlatformIncidentPhotoStore? photoStore,
+    Future<void> Function()? webViewDataCleaner,
     TemplateEngine? templateEngine,
     TemplateMatcherService? templateMatcher,
     TextEnhancerService? textEnhancer,
     PlateRecognitionService? plateService,
     GeocodingService? geocodingService,
+    IstanbulAddressDirectory? addressDirectory,
     ShareIntakeService? shareIntakeService,
     PortalRegistry? portalRegistry,
   }) {
@@ -144,48 +175,68 @@ class AppController extends ChangeNotifier {
           historyRepo ?? LocalHistoryRepository(secureStore: store, cipher: cipher),
       draftRepo:
           draftRepo ?? LocalDraftRepository(secureStore: store, cipher: cipher),
+      consentRepo: consentRepo ??
+          ConsentMemoryRepository(secureStore: store, cipher: cipher),
       photoStore: photoStore ?? PlatformIncidentPhotoStore(),
+      webViewDataCleaner:
+          webViewDataCleaner ?? (() => PlatformWebViewDataCleaner().clearAll()),
       templateEngine: templateEngine ?? TemplateEngine(),
       templateMatcher: templateMatcher ?? KeywordTemplateMatcher(),
       textEnhancer: textEnhancer ?? const PassthroughEnhancer(),
       plateService: plateService ?? PlatformPlateRecognitionService(),
       geocodingService: geocodingService ?? FreeGeocodingService(),
+      addressDirectory: addressDirectory ?? IstanbulAddressDirectory(),
       shareIntakeService: shareIntakeService ?? PlatformShareIntakeService(),
       portalRegistry: portalRegistry ?? PortalRegistry(),
     );
   }
 
   Future<void> initialize() async {
-    final results = await Future.wait([
-      profileRepo.load(),
-      templateEngine.loadTemplates(),
-      templateEngine.loadBesiktasNeighborhoods(),
-      historyRepo.loadAll(),
-      draftRepo.loadIfFresh(),
-    ]);
+    initError = null;
+    try {
+      final results = await Future.wait([
+        profileRepo.load(),
+        templateEngine.loadTemplates(),
+        templateEngine.loadBesiktasNeighborhoods(),
+        historyRepo.loadAll(),
+        draftRepo.loadIfFresh(),
+        addressDirectory.loadNeighborhoods(),
+        consentRepo.loadAll(),
+      ]);
 
-    profile = results[0] as UserProfile;
-    templates = results[1] as List<ComplaintTemplate>;
-    besiktasNeighborhoods = results[2] as List<String>;
-    history = results[3] as List<ComplaintRecord>;
-    pendingRecoveredDraft = results[4] as SavedDraftEntry?;
+      profile = results[0] as UserProfile;
+      templates = results[1] as List<ComplaintTemplate>;
+      besiktasNeighborhoods = results[2] as List<String>;
+      history = results[3] as List<ComplaintRecord>;
+      pendingRecoveredDraft = results[4] as SavedDraftEntry?;
+      consentApprovals = results[6] as List<ConsentApprovalRecord>;
 
-    if (shareIntakeService.isSupported) {
-      final initialPhotos =
-          await shareIntakeService.getInitialSharedPhotoPaths();
-      if (initialPhotos.isNotEmpty) {
-        pendingSharedPhotos = initialPhotos;
-      }
-      _shareSub = shareIntakeService.sharedPhotoPathsStream.listen((paths) {
-        if (paths.isNotEmpty) {
-          pendingSharedPhotos = paths;
-          notifyListeners();
+      final defaultDist = profile.defaultDistrict.trim().isNotEmpty
+          ? profile.defaultDistrict
+          : 'BEŞİKTAŞ';
+      await addressDirectory.loadDistrictStreets(defaultDist);
+
+      if (shareIntakeService.isSupported) {
+        final initialPhotos =
+            await shareIntakeService.getInitialSharedPhotoPaths();
+        if (initialPhotos.isNotEmpty) {
+          pendingSharedPhotos = initialPhotos;
         }
-      });
-    }
+        _shareSub?.cancel();
+        _shareSub = shareIntakeService.sharedPhotoPathsStream.listen((paths) {
+          if (paths.isNotEmpty) {
+            pendingSharedPhotos = paths;
+            notifyListeners();
+          }
+        });
+      }
 
-    isInitialized = true;
-    notifyListeners();
+      isInitialized = true;
+      notifyListeners();
+    } catch (e) {
+      initError = 'Uygulama başlatılamadı: $e';
+      notifyListeners();
+    }
   }
 
   List<String> consumePendingSharedPhotos() {
@@ -194,11 +245,47 @@ class AppController extends ChangeNotifier {
     return photos;
   }
 
-  Future<void> saveProfile(UserProfile updated) async {
-    profile = updated;
-    await profileRepo.save(updated);
-    notifyListeners();
+  Map<String, Map<String, String>> rememberedConsentsFor({
+    required String portalId,
+    required String formType,
+  }) {
+    if (!profile.autoCheckConsents) return const {};
+    final result = <String, Map<String, String>>{};
+    for (final rec in consentApprovals) {
+      if (rec.portalId == portalId && rec.formType == formType) {
+        result[rec.checkboxKey] = {
+          'textHash': rec.textHash,
+          'approvedDate': rec.formattedDate,
+        };
+      }
+    }
+    return result;
   }
+
+  Future<T> _mutateLocalData<T>(Future<T> Function() action) {
+    if (_isWipingLocalData) return Future<T>.error(StateError('Local data wipe in progress'));
+    return _enqueueDraftOp(() async {
+      if (_isWipingLocalData) throw StateError('Local data wipe in progress');
+      return await action();
+    });
+  }
+
+  Future<void> recordConsentApproval(ConsentApprovalRecord record) => _mutateLocalData(() async {
+    consentApprovals = await consentRepo.recordApproval(record);
+    notifyListeners();
+  });
+
+  Future<void> revokeConsentApproval(String compositeKey) => _mutateLocalData(() async {
+    consentApprovals = await consentRepo.revokeApproval(compositeKey);
+    notifyListeners();
+  });
+
+  Future<void> saveProfile(UserProfile updated) => _mutateLocalData(() async {
+    await profileRepo.save(updated);
+    profile = updated;
+    _profileUpdateEpoch++;
+    notifyListeners();
+  });
 
   Future<void> autosaveDraft(
     ComplaintDraft draft, {
@@ -253,27 +340,57 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Wipes all encrypted local profile data, incident history, keys, drafts, and photos.
-  /// Blocks any new [autosaveDraft] calls until the full wipe completes.
-  Future<void> wipeAllLocalData() async {
+  /// Wipes all encrypted local profile data, incident history, keys, drafts,
+  /// saved/temporary photos, and WebView cookies/storage.
+  /// Each step runs independently so one failure does not block the rest.
+  Future<WipeLocalDataResult>? _wipeInFlight;
+
+  Future<WipeLocalDataResult> wipeAllLocalData() {
+    return _wipeInFlight ??= _performWipe().whenComplete(() { _wipeInFlight = null; });
+  }
+
+  Future<WipeLocalDataResult> _performWipe() async {
     _isWipingLocalData = true;
     _draftClearGeneration++;
     _draftSaveGeneration++;
+    final failedSteps = <String>[];
+    var profileCleared = false;
+    var historyCleared = false;
+
     try {
       await _enqueueDraftOp(() async {
-        await draftRepo.clearSaved();
-        await profileRepo.clear();
-        await historyRepo.clearAll();
-        await photoStore.clearAll();
-        await secureStore.deleteAll();
+        Future<bool> runStep(String label, Future<void> Function() action) async {
+          try {
+            await action();
+            return true;
+          } catch (_) {
+            failedSteps.add(label);
+            return false;
+          }
+        }
+
+        await runStep('Taslak deposu', draftRepo.clearSaved);
+        profileCleared = await runStep('Profil deposu', profileRepo.clear);
+        historyCleared = await runStep('Geçmiş deposu', historyRepo.clearAll);
+        await runStep('KVKK onay kayıtları', consentRepo.clearAll);
+        await runStep('Kayıtlı fotoğraflar', photoStore.clearAll);
+        await runStep('Geçici fotoğraflar', photoStore.clearTemporaryPhotos);
+        await runStep('WebView oturum ve çerez verileri', webViewDataCleaner);
+        await runStep('Güvenli anahtar deposu', secureStore.deleteAll);
         cipher?.clearCachedKey();
       });
-      profile = const UserProfile();
-      history = const [];
+      if (profileCleared) {
+        profile = const UserProfile();
+      }
+      if (historyCleared) {
+        history = const [];
+      }
+      consentApprovals = const [];
       pendingRecoveredDraft = null;
       pendingSharedPhotos = const [];
       _dataWipeEpoch++;
       notifyListeners();
+      return WipeLocalDataResult(failedSteps: failedSteps);
     } finally {
       _isWipingLocalData = false;
     }
@@ -358,6 +475,37 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  ({bool plateOnly, String? plate}) _citationMatchInfo(
+    ComplaintDraft draft,
+    ComplaintTemplate template,
+    List<ComplaintRecord> refs,
+  ) {
+    if (refs.isEmpty) return (plateOnly: false, plate: null);
+    final matches = HistoryMatcher.findRelated(
+      draft: draft,
+      templateCategory: template.category,
+      history: refs,
+    );
+    final allPlateOnly = matches.isNotEmpty &&
+        matches.every((m) => m.reason == MatchReason.samePlate);
+    String? matchedPlate;
+    if (allPlateOnly) {
+      final draftPlates = draft.detectedPlates
+          .map(TurkishValidators.canonicalPlate)
+          .toSet();
+      for (final r in refs) {
+        for (final p in r.plates) {
+          if (draftPlates.contains(TurkishValidators.canonicalPlate(p))) {
+            matchedPlate = p;
+            break;
+          }
+        }
+        if (matchedPlate != null) break;
+      }
+    }
+    return (plateOnly: allPlateOnly, plate: matchedPlate);
+  }
+
   String renderDescription(
     ComplaintDraft draft,
     ComplaintTemplate template, {
@@ -366,11 +514,14 @@ class AppController extends ChangeNotifier {
     final refs = history
         .where((r) => draft.referencedRecordIds.contains(r.id))
         .toList();
+    final info = _citationMatchInfo(draft, template, refs);
     return templateEngine.render(
       template: template,
       draft: draft,
       referencedRecords: refs,
       portalId: portalId,
+      plateOnlyMatch: info.plateOnly,
+      matchedPlate: info.plate,
     );
   }
 
@@ -381,11 +532,61 @@ class AppController extends ChangeNotifier {
     final refs = history
         .where((r) => draft.referencedRecordIds.contains(r.id))
         .toList();
+    final info = _citationMatchInfo(draft, template, refs);
     return templateEngine.renderAllPortals(
       template: template,
       draft: draft,
       referencedRecords: refs,
+      plateOnlyMatch: info.plateOnly,
+      matchedPlate: info.plate,
     );
+  }
+
+  List<String> neighborhoodsForDistrict(String district) {
+    final items = addressDirectory.neighborhoodsForDistrict(district);
+    if (items.isNotEmpty) return items;
+    if (TurkishValidators.foldToAsciiUpper(district) == 'BESIKTAS') {
+      return besiktasNeighborhoods;
+    }
+    return const [];
+  }
+
+  Future<List<String>> loadStreetsFor({
+    required String district,
+    required String neighborhood,
+  }) {
+    return addressDirectory.streetsFor(
+      district: district,
+      neighborhood: neighborhood,
+    );
+  }
+
+  /// Unique streets previously submitted in local history, most recent first.
+  List<String> recentStreetsFor({
+    required String district,
+    String neighborhood = '',
+  }) {
+    final dFold = TurkishValidators.foldToAsciiUpper(district);
+    final mFold = TurkishValidators.foldToAsciiUpper(neighborhood);
+    final seen = <String>{};
+    final result = <String>[];
+    for (final rec in history) {
+      final s = rec.street.trim();
+      if (s.isEmpty) continue;
+      if (dFold.isNotEmpty &&
+          TurkishValidators.foldToAsciiUpper(rec.district) != dFold) {
+        continue;
+      }
+      if (mFold.isNotEmpty &&
+          TurkishValidators.foldToAsciiUpper(rec.neighborhood) != mFold) {
+        continue;
+      }
+      final key = TurkishValidators.foldToAsciiUpper(s);
+      if (seen.add(key)) {
+        result.add(s);
+      }
+    }
+    return result;
   }
 
   Future<PhotoExifAnalysis> analyzePhotoExif(Uint8List bytes) async {
@@ -431,7 +632,7 @@ class AppController extends ChangeNotifier {
     required String portalId,
     required String trackingNumber,
     ComplaintStatus status = ComplaintStatus.submitted,
-  }) async {
+  }) => _mutateLocalData(() async {
     final now = DateTime.now();
     final portalSubmittedText = draft.descriptionForPortal(portalId).trim();
     final submission = PortalSubmission(
@@ -451,10 +652,16 @@ class AppController extends ChangeNotifier {
       return updated;
     }
 
-    final persistedPhotos = await photoStore.persistPhotos(
+    lastPhotoPersistWarning = null;
+    final persistRes = await photoStore.persistPhotosWithReport(
       incidentId: incidentId,
       sourcePaths: draft.photoPaths,
     );
+    if (persistRes.failedCount > 0) {
+      lastPhotoPersistWarning =
+          '${persistRes.failedCount} fotoğraf kalıcı depoya kopyalanamadı${persistRes.error != null ? ' (${persistRes.error})' : ''}.';
+    }
+    final persistedPhotos = persistRes.savedPaths;
 
     final created = ComplaintRecord(
       id: incidentId,
@@ -484,29 +691,29 @@ class AppController extends ChangeNotifier {
     history = await historyRepo.loadAll();
     notifyListeners();
     return created;
-  }
+  });
 
-  Future<void> updateHistoryRecord(ComplaintRecord record) async {
+  Future<void> updateHistoryRecord(ComplaintRecord record) => _mutateLocalData(() async {
     await historyRepo.update(record);
     history = await historyRepo.loadAll();
     notifyListeners();
-  }
+  });
 
-  Future<void> deleteHistoryRecord(String id) async {
+  Future<void> deleteHistoryRecord(String id) => _mutateLocalData(() async {
     await historyRepo.delete(id);
     await photoStore.deleteIncidentPhotos(id);
     history = await historyRepo.loadAll();
     notifyListeners();
-  }
+  });
 
   Future<String> exportHistoryJson() => historyRepo.exportJson();
 
-  Future<int> importHistoryJson(String rawJson) async {
+  Future<int> importHistoryJson(String rawJson) => _mutateLocalData(() async {
     final count = await historyRepo.importJson(rawJson);
     history = await historyRepo.loadAll();
     notifyListeners();
     return count;
-  }
+  });
 
   @override
   void dispose() {

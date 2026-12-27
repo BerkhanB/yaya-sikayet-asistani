@@ -45,7 +45,7 @@
     "portalBodyTemplates": {
       "ihbar_112": "{konum_satiri} adresinde, {tarih_saat} tarihinde {arac_ifadesi} {alt_secenek} park ederek yaya geçişini engellemektedir. {kullanici_notu_inline}Gerekli trafik işleminin yapılmasını arz ederim."
     },
-    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {arac_ifadesi} {alt_secenek} park ederek yaya geçişini kapatmış; bebek arabası, yaşlı ve engelli yayaları taşıt yoluna inmeye zorlamıştır.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 61/n ve Karayolları Trafik Yön. m. 115, 119 (yaya yoluna park yasağı ve çekiciyle kaldırma); (2) Belediye Zabıta Yön. m. 10/1-ç-6 ve 5326 s. K. m. 38 (kaldırım işgaline işlem); (3) Yaya Yolları Yön. m. 4/6, m. 15/2 (TS 12716 koruyucu önlem).\n\n{plakalar_satiri}{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ekiplerince idari işlem yapılıp aracın kaldırılmasını, kronikse duba planlanmasını ve 3071 s. K. m. 7 uyarınca bilgi verilmesini talep ederim.",
+    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {arac_ifadesi} {alt_secenek} park ederek yaya geçişini kapatmış; yayaların taşıt yoluna inme riski oluşturmuştur.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 61/n ve Karayolları Trafik Yön. m. 115, 119 (yaya yoluna park yasağı ve çekiciyle kaldırma); (2) Belediye Zabıta Yön. m. 10/1-ç-6 ve 5326 s. K. m. 38 (kaldırım işgaline işlem); (3) Yaya Yolları Yön. m. 4/6, m. 15/2 (TS 12716 koruyucu önlem).\n\n{plakalar_satiri}{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ekiplerince idari işlem yapılıp aracın kaldırılmasını, kronikse duba planlanmasını ve 3071 s. K. m. 7 uyarınca bilgi verilmesini talep ederim.",
     "optionalPromptHint": "Kaldırıma veya yaya yoluna park eden araç için 112 kısa ihbarı ve belediye/zabıta başvurusu."
   },
   {
@@ -227,7 +227,7 @@
         "text": "altyapı ve yol kazı çalışması"
       }
     ],
-    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {alt_secenek} nedeniyle kaldırımın kapatıldığı ve güvenli yaya geçiş koridoru bırakılmadığı görülmüştür. Yayalar taşıt yoluna inmek zorunda kalmaktadır.\n\nHUKUKİ DAYANAK: (1) 3194 s. İmar K. m. 34 ve 2918 s. KTK m. 13/d (kaldırım işgali yasağı, perde, gece aydınlatma ve güvenli geçiş); (2) Yaya Yolları Yön. m. 16 (net yürüme <150 cm ise alternatif güzergâh; uygun koşullarda ≥150 cm aydınlatılmış korumalı geçit); (3) 5326 s. K. m. 38/2 ve Binaların Yıkılması Yön. m. 9.\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ve yapı kontrol ekiplerince denetimle korumalı geçit tesisini, yaptırımı ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {alt_secenek} nedeniyle kaldırım kapatılmış ve güvenli yaya geçiş koridoru bırakılmamıştır; taşıt yoluna inme riski oluşmaktadır.\n\nHUKUKİ DAYANAK: (1) 3194 s. İmar K. m. 34 ve 2918 s. KTK m. 13/d (kaldırım işgali yasağı, perde, gece aydınlatma ve güvenli geçiş); (2) Yaya Yolları Yön. m. 16 (net yürüme <150 cm ise alternatif güzergâh; uygun koşullarda ≥150 cm aydınlatılmış korumalı geçit); (3) 5326 s. K. m. 38/2 ve Binaların Yıkılması Yön. m. 9.\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ve yapı kontrol ekiplerince denetimle korumalı geçit tesisini, yaptırımı ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
     "optionalPromptHint": "İnşaat, yıkım veya kazı şantiyesi önünde güvenli yaya geçidi eksikliği için acil zabıta ve yapı kontrol başvurusu."
   },
   {

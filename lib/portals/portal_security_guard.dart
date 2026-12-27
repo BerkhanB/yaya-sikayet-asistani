@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import '../domain/models/complaint_draft.dart';
 import 'portal_adapter.dart';
@@ -45,13 +46,16 @@ class PortalSecurityGuard {
     return isAllowedOrigin(uri, portal);
   }
 
+  static int _allowedPort(String host, PortalAdapter portal) {
+    final entry = Uri.parse(portal.entryUrl);
+    return entry.host.toLowerCase() == host ? entry.port : 443;
+  }
+
   static bool isAllowedOrigin(Uri? uri, PortalAdapter portal) {
-    if (uri == null) return false;
-    if (uri.scheme.toLowerCase() != 'https') return false;
+    if (uri == null || uri.scheme != 'https' || uri.userInfo.isNotEmpty) return false;
     final host = uri.host.toLowerCase();
-    if (host.isEmpty) return false;
-    return portal.allowedHostnames
-        .any((allowed) => allowed.toLowerCase() == host);
+    return portal.allowedHostnames.contains(host) &&
+        uri.port == _allowedPort(host, portal);
   }
 
   /// Verifies that the WebView remained on the same verified official origin
@@ -64,8 +68,8 @@ class PortalSecurityGuard {
     required PortalAdapter portal,
   }) {
     if (preEpoch != postEpoch) return false;
-    return isAllowedUrlString(preUrl, portal) &&
-        isAllowedUrlString(postUrl, portal);
+    if (!isAllowedUrlString(preUrl, portal) || !isAllowedUrlString(postUrl, portal)) return false;
+    return Uri.parse(preUrl!).origin == Uri.parse(postUrl!).origin;
   }
 
   /// Returns true only for HTTPS hosts declared in [portal.authHostnames].
@@ -75,8 +79,7 @@ class PortalSecurityGuard {
     if (uri.scheme.toLowerCase() != 'https') return false;
     final host = uri.host.toLowerCase();
     if (host.isEmpty) return false;
-    return portal.authHostnames
-        .any((allowed) => allowed.toLowerCase() == host);
+    return uri.userInfo.isEmpty && uri.port == 443 && portal.authHostnames.contains(host);
   }
 
   /// Validates WebView navigation requests for both main-frame and subframes.
@@ -97,8 +100,22 @@ class PortalSecurityGuard {
     if (host.isEmpty) return false;
     if (isAllowedOrigin(uri, portal)) return true;
     if (isMainFrame && isAllowedAuthOrigin(uri, portal)) return true;
-    if (!isMainFrame && captchaSubframeHosts.contains(host)) return true;
+    if (!isMainFrame && uri.port == 443 && uri.userInfo.isEmpty && captchaSubframeHosts.contains(host)) return true;
     return false;
+  }
+
+  /// A per-navigation capability: cross-origin frames cannot read the top-frame closure.
+  static String newBridgeToken() => base64UrlEncode(
+      List<int>.generate(32, (_) => Random.secure().nextInt(256)));
+
+  static String? unwrapBridgeMessage(String raw, String token) {
+    try {
+      final data = jsonDecode(raw);
+      if (data is Map && data['token'] == token && data['message'] is String) {
+        return data['message'] as String;
+      }
+    } catch (_) {}
+    return null;
   }
 
   /// Builds a single atomic JavaScript invocation that re-verifies
@@ -110,40 +127,50 @@ class PortalSecurityGuard {
     required String adapterScript,
     required Map<String, dynamic> payload,
     required PortalAdapter portal,
+    String? bridgeToken,
   }) {
     final allowedHostsJson = jsonEncode(
       portal.allowedHostnames.map((h) => h.toLowerCase()).toList(),
     );
     final payloadJson = jsonEncode(payload);
+    final allowedOriginsJson = jsonEncode(portal.allowedHostnames.map((h) {
+      final port = _allowedPort(h, portal);
+      return 'https://$h${port == 443 ? '' : ':$port'}';
+    }).toList());
+    final tokenJson = jsonEncode(bridgeToken);
     return '''
 (async function() {
   try {
     const __allowedHosts = $allowedHostsJson;
     const __proto = String((window.location && window.location.protocol) || '').toLowerCase();
     const __host = String((window.location && window.location.hostname) || '').toLowerCase();
-    if (__proto !== 'https:' || !__allowedHosts.includes(__host)) {
-      if (typeof SikayetBridge !== 'undefined' && SikayetBridge.postMessage) {
-        SikayetBridge.postMessage(JSON.stringify({
-          ok: false,
-          error: 'Güvenlik engeli: Sayfa alan adı (' + __host + ') doğrulanamadığı için veri enjeksiyonu durduruldu.',
-          fields: [],
-          warnings: ['Yetkisiz alan adı engellendi']
-        }));
-      }
+    const __hostOk = __allowedHosts.includes(__host) && $allowedOriginsJson.includes(window.location.origin);
+    if (__proto !== 'https:' || !__hostOk || window.top !== window) {
       return;
+    }
+    if ($tokenJson !== null) {
+      const token = $tokenJson;
+      const nativeBridge = window.SikayetBridge;
+      Object.defineProperty(window, '__sikayetBridge', {
+        configurable: true,
+        value: Object.freeze({postMessage: function(raw) {
+          if (window.top !== window || !$allowedOriginsJson.includes(window.location.origin)) return;
+          nativeBridge.postMessage(JSON.stringify({token, message: String(raw)}));
+        }})
+      });
     }
     $adapterScript
     if (typeof window.__sikayetAutofill === 'function') {
       const __res = await window.__sikayetAutofill($payloadJson);
-      if (typeof SikayetBridge !== 'undefined' && SikayetBridge.postMessage) {
-        SikayetBridge.postMessage(typeof __res === 'string' ? __res : JSON.stringify(__res));
+      if (window.__sikayetBridge) {
+        window.__sikayetBridge.postMessage(typeof __res === 'string' ? __res : JSON.stringify(__res));
       }
-    } else if (typeof SikayetBridge !== 'undefined' && SikayetBridge.postMessage) {
-      SikayetBridge.postMessage(JSON.stringify({ ok: false, error: 'Doldurma giriş noktası bulunamadı', fields: [], warnings: [] }));
+    } else if (window.__sikayetBridge) {
+      window.__sikayetBridge.postMessage(JSON.stringify({ ok: false, error: 'Doldurma giriş noktası bulunamadı', fields: [], warnings: [] }));
     }
   } catch (e) {
-    if (typeof SikayetBridge !== 'undefined' && SikayetBridge.postMessage) {
-      SikayetBridge.postMessage(JSON.stringify({ ok: false, error: String(e), fields: [], warnings: [String(e)] }));
+    if (window.__sikayetBridge) {
+      window.__sikayetBridge.postMessage(JSON.stringify({ ok: false, error: String(e), fields: [], warnings: [String(e)] }));
     }
   }
 })();

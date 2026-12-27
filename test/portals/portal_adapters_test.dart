@@ -128,8 +128,30 @@ void main() {
       template: sampleTemplate,
     );
 
-    expect(pPrivate['personalAddress'], 'BEŞİKTAŞ');
+    expect(pPrivate['personalAddress'], 'İSTANBUL BEŞİKTAŞ');
+    expect((pPrivate['personalAddress'] as String).length, greaterThanOrEqualTo(10));
+    expect(pPrivate['personalAddress'], isNot(contains('Nisbetiye')));
+    expect(pPrivate['personalAddress'], isNot(contains('Gizli')));
     expect(pOpen['personalAddress'], 'Nisbetiye Mah Gizli Ev Sk No:5');
+  });
+
+  test('Ihbar112PortalAdapter pads very short city+district to at least 10 chars', () {
+    const adapter112 = Ihbar112PortalAdapter();
+    final shortProfile = sampleProfile.copyWith(
+      defaultCity: 'VAN',
+      defaultDistrict: 'TUŞBA',
+      defaultAddress: '',
+      shareFullAddressWith112: false,
+    );
+    final payload = adapter112.buildFillPayload(
+      profile: shortProfile,
+      draft: sampleDraft,
+      template: sampleTemplate,
+    );
+    final addr = payload['personalAddress'] as String;
+    expect(addr.length, greaterThanOrEqualTo(10));
+    expect(addr, contains('VAN'));
+    expect(addr, contains('TUŞBA'));
   });
 
   test('PortalCoverage.matchesLocation handles Turkish case and diacritics', () {
@@ -206,7 +228,7 @@ void main() {
       ),
       ['kadikoy_bel'],
     );
-    // National e-Devlet portals (cimer, edevlet_ebelediye) are appended as nationwide options.
+    // e-Devlet e-Belediye is shown only when no direct web district portal exists.
     expect(
       registry
           .availablePortalsFor(
@@ -216,7 +238,7 @@ void main() {
           )
           .map((p) => p.id)
           .toList(),
-      ['kadikoy_bel', 'ibb_whatsapp', 'cimer', 'edevlet_ebelediye'],
+      ['kadikoy_bel', 'ibb_whatsapp', 'cimer'],
     );
 
     expect(
@@ -236,7 +258,7 @@ void main() {
           )
           .map((p) => p.id)
           .toList(),
-      ['ihbar_112', 'besiktas_bel', 'ibb_whatsapp', 'cimer', 'edevlet_ebelediye'],
+      ['ihbar_112', 'besiktas_bel', 'ibb_whatsapp', 'cimer'],
     );
 
     expect(
@@ -296,23 +318,28 @@ void main() {
     final registry = PortalRegistry();
     final ibb = registry.byId('ibb_whatsapp') as WhatsAppPortalAdapter;
 
-    final withText = ibb.buildLaunchUri(
-      profile: sampleProfile,
-      draft: sampleDraft,
-      template: sampleTemplate,
-      includePrefilledText: true,
-    );
+    // S-31: unified WhatsApp URI creation through prepareLaunch
+    final withText = ibb
+        .prepareLaunch(
+          profile: sampleProfile,
+          draft: sampleDraft,
+          template: sampleTemplate,
+          includePrefilledText: true,
+        )
+        .uri;
     expect(withText.scheme, 'https');
     expect(withText.host, 'wa.me');
     expect(withText.path, '/905521530034');
     expect(withText.queryParameters['text'], 'Test şikayet açıklaması');
 
-    final empty = ibb.buildLaunchUri(
-      profile: sampleProfile,
-      draft: sampleDraft,
-      template: sampleTemplate,
-      includePrefilledText: false,
-    );
+    final empty = ibb
+        .prepareLaunch(
+          profile: sampleProfile,
+          draft: sampleDraft,
+          template: sampleTemplate,
+          includePrefilledText: false,
+        )
+        .uri;
     expect(empty.toString(), 'https://wa.me/905521530034');
 
     // Long description (>1500 chars) must NOT be silently truncated in wa.me ?text=
@@ -373,7 +400,7 @@ void main() {
       ),
       ['kagithane_bel'],
     );
-    // National e-Devlet portals (cimer, edevlet_ebelediye) are appended as nationwide options.
+    // e-Devlet e-Belediye is shown only when no direct web district portal exists.
     expect(
       registry
           .availablePortalsFor(
@@ -383,7 +410,7 @@ void main() {
           )
           .map((p) => p.id)
           .toList(),
-      ['kagithane_bel', 'ibb_whatsapp', 'cimer', 'edevlet_ebelediye'],
+      ['kagithane_bel', 'ibb_whatsapp', 'cimer'],
     );
 
     expect(
@@ -408,7 +435,6 @@ void main() {
         'esenyurt_whatsapp',
         'ibb_whatsapp',
         'cimer',
-        'edevlet_ebelediye',
       ],
     );
 
@@ -508,8 +534,9 @@ void main() {
 
   test('CimerPortalAdapter requires manual e-Devlet auth and builds copy snippets', () {
     const cimer = CimerPortalAdapter();
+    // CİMER now auto-runs on cimer.gov.tr direct form while staying zero-JS on turkiye.gov.tr.
     expect(cimer.authMode, PortalAuthMode.edevletManual);
-    expect(cimer.autoRunAutofillOnLoad, isFalse);
+    expect(cimer.autoRunAutofillOnLoad, isTrue);
     expect(cimer.supportsAssistedJsFill, isTrue);
 
     final snippets = cimer.buildCopySnippets(
@@ -529,11 +556,14 @@ void main() {
     );
   });
 
-  test('EdevletEbelediyeAdapter injects zero JS and serves non-Istanbul fallback', () {
+  test('EdevletEbelediyeAdapter injects zero JS on turkiye.gov.tr and runs guided fill on belediye.gov.tr', () {
     final registry = PortalRegistry();
     const ebelediye = EdevletEbelediyeAdapter();
-    expect(ebelediye.supportsAssistedJsFill, isFalse);
-    expect(ebelediye.autofillScriptAsset, isEmpty);
+    // turkiye.gov.tr moved to strictly zero-JS authHostnames; guided JS runs only on isteksikayet.belediye.gov.tr.
+    expect(ebelediye.supportsAssistedJsFill, isTrue);
+    expect(ebelediye.autofillScriptAsset, 'assets/adapters/edevlet_ebelediye.js');
+    expect(ebelediye.authHostnames, contains('www.turkiye.gov.tr'));
+    expect(ebelediye.allowedHostnames, contains('isteksikayet.belediye.gov.tr'));
     expect(ebelediye.authMode, PortalAuthMode.edevletManual);
 
     final snippets = ebelediye.buildCopySnippets(
@@ -602,7 +632,7 @@ void main() {
       expect(p['neighborhood'], '');
       expect(p['street'], '');
       expect(p['address'], '');
-      expect(p['personalAddress'], 'BEŞİKTAŞ');
+      expect(p['personalAddress'], 'İSTANBUL BEŞİKTAŞ');
 
       final blankCityDistrict = emptyLocationDraft.copyWith(
         city: '',

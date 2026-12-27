@@ -135,7 +135,7 @@ class _PlateVerificationDialogState extends State<PlateVerificationDialog> {
     }
   }
 
-  void _submitPlateText(String raw) {
+  Future<void> _submitPlateText(String raw) async {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -145,11 +145,48 @@ class _PlateVerificationDialogState extends State<PlateVerificationDialog> {
       );
       return;
     }
-    final formatted =
-        TurkishValidators.formatTurkishPlate(trimmed) ?? trimmed.toUpperCase();
-    Navigator.of(context).pop(
-      PlateVerificationResult(confirmedPlate: formatted),
+    final formatted = TurkishValidators.formatTurkishPlate(trimmed);
+    if (formatted != null) {
+      Navigator.of(context).pop(
+        PlateVerificationResult(confirmedPlate: formatted),
+      );
+      return;
+    }
+    if (!TurkishValidators.isPlausibleForeignOrSpecialPlate(trimmed)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Geçersiz plaka biçimi (ör. 34 ABC 123 veya 34 A 12345).',
+          ),
+        ),
+      );
+      return;
+    }
+    final upper = trimmed.toUpperCase();
+    final confirmForeign = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Yabancı / Özel Plaka Olarak Ekle'),
+        content: Text(
+          '"$upper" standart Türkiye plaka biçimine uymuyor. Yabancı veya özel plaka olarak eklemek istiyor musunuz?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Düzenle'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Evet, Ekle'),
+          ),
+        ],
+      ),
     );
+    if (confirmForeign == true && mounted) {
+      Navigator.of(context).pop(
+        PlateVerificationResult(confirmedPlate: upper),
+      );
+    }
   }
 
   @override
@@ -339,7 +376,7 @@ class _PlateVerificationDialogState extends State<PlateVerificationDialog> {
               textCapitalization: TextCapitalization.characters,
               decoration: const InputDecoration(
                 labelText: 'Plakayı düzeltin (fotoğraf yukarıda yakınlaştırılmış)',
-                hintText: 'Örn: 34 ABC 1234',
+                hintText: 'Örn: 34 ABC 123',
                 border: OutlineInputBorder(),
               ),
               onSubmitted: _submitPlateText,
@@ -442,7 +479,7 @@ class _PlateVerificationDialogState extends State<PlateVerificationDialog> {
           textCapitalization: TextCapitalization.characters,
           decoration: const InputDecoration(
             labelText: 'Plaka',
-            hintText: 'Örn: 34 ABC 1234',
+            hintText: 'Örn: 34 ABC 123',
             border: OutlineInputBorder(),
           ),
           onSubmitted: _submitPlateText,

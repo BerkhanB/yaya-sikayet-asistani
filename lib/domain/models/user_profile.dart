@@ -1,9 +1,13 @@
 import '../../core/validators/turkish_validators.dart';
+import '../../portals/portal_adapter.dart';
+import 'complaint_draft.dart';
 
 class UserProfile {
   final String firstName;
   final String lastName;
   final String identityNumber;
+  final String idSerialNumber;
+  final bool requireBiometricForSensitive;
   final String birthDay;
   final String birthMonth;
   final String birthYear;
@@ -22,6 +26,8 @@ class UserProfile {
     this.firstName = '',
     this.lastName = '',
     this.identityNumber = '',
+    this.idSerialNumber = '',
+    this.requireBiometricForSensitive = true,
     this.birthDay = '',
     this.birthMonth = '',
     this.birthYear = '',
@@ -44,6 +50,11 @@ class UserProfile {
 
   bool get hasValidTc => TurkishValidators.isValidTcKimlik(identityNumber);
 
+  bool get hasValidIdSerial =>
+      TurkishValidators.isValidTurkishIdSerial(idSerialNumber);
+
+  bool get hasValidEmail => TurkishValidators.isValidEmail(email);
+
   bool get isReadyForBesiktas =>
       hasValidTc &&
       fullName.isNotEmpty &&
@@ -56,12 +67,55 @@ class UserProfile {
       hasValidTc &&
       firstName.trim().isNotEmpty &&
       lastName.trim().isNotEmpty &&
-      normalizedPhone != null;
+      normalizedPhone != null &&
+      hasValidEmail;
+
+  /// Returns user-facing Turkish labels for mandatory profile/draft fields
+  /// missing before launching [portals].
+  List<String> missingFieldsFor({
+    required List<PortalAdapter> portals,
+    required ComplaintDraft draft,
+    required bool isWeb,
+  }) {
+    final missing = <String>[];
+    void addUnique(String label) {
+      if (!missing.contains(label)) missing.add(label);
+    }
+
+    final needsNeighborhood = portals.any(
+      (p) => p.fillCapability == PortalFillCapability.webViewAutofill,
+    );
+    if (needsNeighborhood && draft.neighborhood.trim().isEmpty) {
+      addUnique('Olay Mahallesi');
+    }
+    if (isWeb) return missing;
+
+    for (final p in portals) {
+      if (p.fillCapability != PortalFillCapability.webViewAutofill) continue;
+      if (p.id == 'ihbar_112') {
+        if (!hasValidTc) addUnique('Geçerli T.C. Kimlik No (112)');
+        if (firstName.trim().isEmpty) addUnique('Ad (112)');
+        if (lastName.trim().isEmpty) addUnique('Soyad (112)');
+        if (normalizedPhone == null) addUnique('Cep Telefonu (112)');
+        if (!hasValidEmail) addUnique('Geçerli E-Posta (112)');
+      } else {
+        if (!hasValidTc) addUnique('Geçerli T.C. Kimlik No (${p.shortName})');
+        if (fullName.isEmpty) addUnique('Ad Soyad (${p.shortName})');
+        if (normalizedPhone == null) addUnique('Cep Telefonu (${p.shortName})');
+        if (birthDay.isEmpty || birthMonth.isEmpty || birthYear.isEmpty) {
+          addUnique('Doğum Tarihi (${p.shortName})');
+        }
+      }
+    }
+    return missing;
+  }
 
   UserProfile copyWith({
     String? firstName,
     String? lastName,
     String? identityNumber,
+    String? idSerialNumber,
+    bool? requireBiometricForSensitive,
     String? birthDay,
     String? birthMonth,
     String? birthYear,
@@ -80,6 +134,9 @@ class UserProfile {
       firstName: firstName ?? this.firstName,
       lastName: lastName ?? this.lastName,
       identityNumber: identityNumber ?? this.identityNumber,
+      idSerialNumber: idSerialNumber ?? this.idSerialNumber,
+      requireBiometricForSensitive:
+          requireBiometricForSensitive ?? this.requireBiometricForSensitive,
       birthDay: birthDay ?? this.birthDay,
       birthMonth: birthMonth ?? this.birthMonth,
       birthYear: birthYear ?? this.birthYear,
@@ -102,6 +159,8 @@ class UserProfile {
         'firstName': firstName,
         'lastName': lastName,
         'identityNumber': identityNumber,
+        'idSerialNumber': idSerialNumber,
+        'requireBiometricForSensitive': requireBiometricForSensitive,
         'birthDay': birthDay,
         'birthMonth': birthMonth,
         'birthYear': birthYear,
@@ -121,6 +180,9 @@ class UserProfile {
         firstName: (json['firstName'] ?? '') as String,
         lastName: (json['lastName'] ?? '') as String,
         identityNumber: (json['identityNumber'] ?? '') as String,
+        idSerialNumber: (json['idSerialNumber'] ?? '') as String,
+        requireBiometricForSensitive:
+            (json['requireBiometricForSensitive'] ?? true) as bool,
         birthDay: (json['birthDay'] ?? '') as String,
         birthMonth: (json['birthMonth'] ?? '') as String,
         birthYear: (json['birthYear'] ?? '') as String,

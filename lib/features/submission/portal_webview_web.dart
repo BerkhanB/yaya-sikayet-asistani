@@ -8,6 +8,7 @@ import '../../domain/models/complaint_record.dart';
 import '../../domain/models/complaint_template.dart';
 import '../../portals/portal_adapter.dart';
 import '../../portals/whatsapp_adapter.dart';
+import 'portal_submission_result.dart';
 
 /// Web lightweight mode fallback screen (Copy Text & Open Official Portal).
 class PortalSubmissionScreen extends StatefulWidget {
@@ -15,6 +16,7 @@ class PortalSubmissionScreen extends StatefulWidget {
   final List<PortalAdapter> portals;
   final ComplaintDraft draft;
   final ComplaintTemplate template;
+  final String? existingIncidentId;
 
   const PortalSubmissionScreen({
     super.key,
@@ -22,6 +24,7 @@ class PortalSubmissionScreen extends StatefulWidget {
     required this.portals,
     required this.draft,
     required this.template,
+    this.existingIncidentId,
   });
 
   @override
@@ -30,16 +33,23 @@ class PortalSubmissionScreen extends StatefulWidget {
 
 class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   late final String _incidentId;
+  final List<String> _completedPortalIds = [];
   int _index = 0;
-  bool _savedAny = false;
+  String? _saveError;
   final _trackingCtrl = TextEditingController();
 
   PortalAdapter get _currentPortal => widget.portals[_index];
 
+  List<String> get _remainingPortalIds => widget.portals
+      .map((p) => p.id)
+      .where((id) => !_completedPortalIds.contains(id))
+      .toList(growable: false);
+
   @override
   void initState() {
     super.initState();
-    _incidentId = 'inc_${DateTime.now().millisecondsSinceEpoch}';
+    _incidentId = widget.existingIncidentId ??
+        'inc_${DateTime.now().millisecondsSinceEpoch}';
   }
 
   @override
@@ -89,19 +99,76 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     );
   }
 
-  Future<void> _saveToHistory(ComplaintStatus status) async {
-    await widget.controller.recordIncidentSubmission(
-      incidentId: _incidentId,
-      draft: widget.draft,
-      template: widget.template,
-      portalId: _currentPortal.id,
-      trackingNumber: _trackingCtrl.text.trim(),
-      status: status,
+  Future<void> _confirmExit() async {
+    final hasPartial =
+        _completedPortalIds.isNotEmpty && _remainingPortalIds.isNotEmpty;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          hasPartial
+              ? 'Gönderimden Çıkılsın mı?'
+              : 'Portal Ekranından Çıkılsın mı?',
+        ),
+        content: Text(
+          hasPartial
+              ? 'Kalan kurum(lar) henüz kaydedilmedi. Çıkarsanız taslağınız ve fotoğraflarınız kalan kurum(lar) için korunacak ve aynı olayla devam edebileceksiniz.'
+              : 'Bu başvuru henüz geçmişe kaydedilmedi. Çıkmak istediğinize emin misiniz?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Kal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(hasPartial ? 'Taslağı Koruyarak Çık' : 'Çık'),
+          ),
+        ],
+      ),
     );
-    _savedAny = true;
+    if (confirmed != true || !mounted) return;
+    Navigator.of(context).pop(
+      PortalSubmissionResult(
+        incidentId: _incidentId,
+        completedPortalIds: List.unmodifiable(_completedPortalIds),
+        remainingPortalIds: _remainingPortalIds,
+      ),
+    );
+  }
+
+  Future<void> _saveToHistory(ComplaintStatus status) async {
+    try {
+      await widget.controller.recordIncidentSubmission(
+        incidentId: _incidentId,
+        draft: widget.draft,
+        template: widget.template,
+        portalId: _currentPortal.id,
+        trackingNumber: _trackingCtrl.text.trim(),
+        status: status,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saveError = 'Başvuru geçmişe kaydedilemedi: $e';
+      });
+      return;
+    }
+
+    _saveError = null;
+    if (!_completedPortalIds.contains(_currentPortal.id)) {
+      _completedPortalIds.add(_currentPortal.id);
+    }
     _trackingCtrl.clear();
 
     if (!mounted) return;
+    final photoWarn = widget.controller.lastPhotoPersistWarning;
+    if (photoWarn != null && photoWarn.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(photoWarn)),
+      );
+      widget.controller.lastPhotoPersistWarning = null;
+    }
     if (_index + 1 < widget.portals.length) {
       setState(() => _index++);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -115,7 +182,13 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Olay ve başvuru geçmişinize kaydedildi.')),
       );
-      Navigator.of(context).pop(true);
+      Navigator.of(context).pop(
+        PortalSubmissionResult(
+          incidentId: _incidentId,
+          completedPortalIds: List.unmodifiable(_completedPortalIds),
+          remainingPortalIds: const [],
+        ),
+      );
     }
   }
 
@@ -129,8 +202,8 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     );
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) Navigator.of(context).pop(_savedAny);
+      onPopInvokedWithResult: (didPop, _) async {
+        if (!didPop) await _confirmExit();
       },
       child: Scaffold(
         appBar: AppBar(
@@ -141,6 +214,21 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (_saveError != null)
+              Card(
+                color: Theme.of(context).colorScheme.errorContainer,
+                margin: const EdgeInsets.only(bottom: 12),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                    _saveError!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onErrorContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
             Card(
               color: Theme.of(context).colorScheme.secondaryContainer,
               child: Padding(
