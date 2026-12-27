@@ -8,7 +8,6 @@ import 'quick_photo.dart';
 Future<QuickPhoto?> captureQuickPhoto(BuildContext context) async {
   final file = await ImagePicker().pickImage(
     source: ImageSource.gallery,
-    imageQuality: 88,
   );
   if (file == null) return null;
   return QuickPhoto(path: file.path, bytes: await file.readAsBytes());

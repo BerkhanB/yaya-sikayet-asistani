@@ -14,7 +14,7 @@ class Bridge360PortalConfig {
   final String city;
   final String district;
   final String entryUrl;
-  final String trackingUrl;
+  final String? trackingUrl;
   final String hostname;
   final bool isV2;
   final bool requiresSmsOtp;
@@ -26,11 +26,11 @@ class Bridge360PortalConfig {
     this.city = 'İSTANBUL',
     required this.district,
     required this.entryUrl,
-    String? trackingUrl,
+    this.trackingUrl,
     required this.hostname,
     this.isV2 = false,
     this.requiresSmsOtp = false,
-  }) : trackingUrl = trackingUrl ?? entryUrl;
+  });
 }
 
 /// Shared parameterized adapter for all Bridge 360 municipalities (v1 & v2).

@@ -163,6 +163,118 @@ class TurkishValidators {
         RegExp(r'\d').hasMatch(compact);
   }
 
+  static final RegExp _ocrPlateRegex = RegExp(
+    r'(?:^|[\s\-])(?:(?:TR|IR|FR|[TRI1])[\s\-]*)?([0-9OQDILZSGB]{2})[\s\-]*([A-Z0125684]{1,3})[\s\-]*([0-9OQDILZSGBAT]{2,5})(?=$|[\s\-])',
+  );
+
+  static const Map<String, String> _ocrCityDigitMap = {
+    'O': '0',
+    'Q': '0',
+    'D': '0',
+    'I': '1',
+    'L': '1',
+    'Z': '2',
+    'S': '5',
+    'G': '6',
+    'B': '8',
+  };
+
+  static const Map<String, String> _ocrLetterMap = {
+    '0': 'O',
+    '1': 'I',
+    '2': 'Z',
+    '5': 'S',
+    '6': 'G',
+    '8': 'B',
+    '4': 'A',
+  };
+
+  static const Map<String, String> _ocrSuffixDigitMap = {
+    'O': '0',
+    'Q': '0',
+    'D': '0',
+    'I': '1',
+    'L': '1',
+    'Z': '2',
+    'S': '5',
+    'G': '6',
+    'B': '8',
+    'A': '4',
+    'T': '7',
+  };
+
+  static (String, int) _mapChars(String raw, Map<String, String> table) {
+    final buf = StringBuffer();
+    var subs = 0;
+    for (var i = 0; i < raw.length; i++) {
+      final ch = raw[i];
+      final mapped = table[ch];
+      if (mapped != null) {
+        buf.write(mapped);
+        subs++;
+      } else {
+        buf.write(ch);
+      }
+    }
+    return (buf.toString(), subs);
+  }
+
+  /// Extracts unique, formatted Turkish plates from noisy OCR output.
+  /// Handles glued EU/TR blue-band prefixes (e.g. `TR34`, `IR34`, `|34`, `134`)
+  /// and up to 2 positional OCR character confusions (e.g. `O<->0`, `S<->5`,
+  /// `Z<->2`, `B<->8`, `A<->4`, `T<->7`), while rejecting pure numbers and
+  /// non-Turkish letter sets (`Q`, `W`, `X`).
+  static List<String> extractTurkishPlatesFromOcr(String rawText) {
+    if (rawText.trim().isEmpty) return const [];
+
+    final seen = <String>{};
+    final results = <String>[];
+
+    // 1. Keep exact strict matches first (excluding non-Turkish letters Q/W/X).
+    for (final p in extractTurkishPlates(rawText)) {
+      if (RegExp(r'[QWX]').hasMatch(p)) continue;
+      final key = canonicalPlate(p);
+      if (seen.add(key)) {
+        results.add(p);
+      }
+    }
+
+    // 2. Normalized OCR scan for glued TR/border prefixes and positional repairs.
+    final cleaned = foldToAsciiUpper(rawText)
+        .replaceAll(RegExp(r'[^A-Z0-9\s\-\.\|:/\[\]\(\)]'), ' ')
+        .replaceAll(RegExp(r'[\.\|:/\[\]\(\)]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (cleaned.isEmpty) return results;
+
+    for (final m in _ocrPlateRegex.allMatches(cleaned)) {
+      final rawCity = m.group(1)!;
+      final rawLetters = m.group(2)!;
+      final rawDigits = m.group(3)!;
+
+      // Require at least one genuine ASCII letter before substitution so pure
+      // numeric strings (phone numbers, dates) cannot turn into plates.
+      if (!RegExp(r'[A-Z]').hasMatch(rawLetters)) continue;
+
+      final (city, citySubs) = _mapChars(rawCity, _ocrCityDigitMap);
+      final (letters, letterSubs) = _mapChars(rawLetters, _ocrLetterMap);
+      final (digits, digitSubs) = _mapChars(rawDigits, _ocrSuffixDigitMap);
+
+      if (citySubs + letterSubs + digitSubs > 2) continue;
+      if (RegExp(r'[QWX]').hasMatch(letters)) continue;
+
+      final formatted = formatTurkishPlate('$city $letters $digits');
+      if (formatted != null) {
+        final key = canonicalPlate(formatted);
+        if (seen.add(key)) {
+          results.add(formatted);
+        }
+      }
+    }
+
+    return results;
+  }
+
   /// Extracts unique, formatted Turkish license plates from raw OCR or free text.
   static List<String> extractTurkishPlates(String rawText) {
     if (rawText.trim().isEmpty) return const [];

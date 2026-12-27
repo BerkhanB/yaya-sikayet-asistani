@@ -64,4 +64,79 @@ void main() {
       );
     });
   });
+
+  group('TurkishValidators.extractTurkishPlatesFromOcr', () {
+    test('handles glued TR/border prefixes', () {
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('TR34 KAE 566'),
+        ['34 KAE 566'],
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('IR34 KT 0834'),
+        ['34 KT 0834'],
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('|34 KSR 324'),
+        ['34 KSR 324'],
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('R34 KAE 566'),
+        ['34 KAE 566'],
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('134 KAE 566'),
+        ['34 KAE 566'],
+      );
+    });
+
+    test('repairs positional OCR confusions up to 2 substitutions', () {
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('34 KT O834'),
+        ['34 KT 0834'],
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('34 KSR 3Z4'),
+        ['34 KSR 324'],
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('34 K5R 324'),
+        ['34 KSR 324'],
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('34 KAE S66'),
+        ['34 KAE 566'],
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('TR34 KT 0B34'),
+        ['34 KT 0834'],
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('34 KT O83A'),
+        ['34 KT 0834'],
+      );
+    });
+
+    test('rejects false positives and invalid Turkish plates', () {
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('34 05 1234'),
+        isEmpty,
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('0532 123 45 67'),
+        isEmpty,
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('00 AA 1234'),
+        isEmpty,
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('82 BB 123'),
+        isEmpty,
+      );
+      expect(
+        TurkishValidators.extractTurkishPlatesFromOcr('34 QWX 123'),
+        isEmpty,
+      );
+    });
+  });
 }

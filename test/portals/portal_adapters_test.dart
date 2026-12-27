@@ -707,4 +707,23 @@ void main() {
       expect(p['street'], '');
     });
   });
+
+  test('trackingUrl is null when municipality portal has no dedicated tracking page',
+      () {
+    expect(const BesiktasPortalAdapter().trackingUrl, isNull);
+    for (final adapter in [
+      ...kIstanbulBridge360Adapters,
+      ...kIstanbulUlakbelAdapters,
+      ...kIstanbulUniversalAdapters,
+    ]) {
+      expect(
+        adapter.trackingUrl,
+        isNull,
+        reason: '${adapter.id} must not fall back to entryUrl for trackingUrl',
+      );
+    }
+    expect(const CimerPortalAdapter().trackingUrl, isNotNull);
+    expect(const EsenlerPortalAdapter().trackingUrl, isNotNull);
+    expect(const EdevletEbelediyeAdapter().trackingUrl, isNotNull);
+  });
 }

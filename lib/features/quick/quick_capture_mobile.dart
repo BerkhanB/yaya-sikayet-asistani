@@ -136,8 +136,7 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
       });
 
   Future<void> _pickFromGallery() => _guarded(() async {
-        final file = await ImagePicker()
-            .pickImage(source: ImageSource.gallery, imageQuality: 88);
+        final file = await ImagePicker().pickImage(source: ImageSource.gallery);
         if (file != null) await _finishWith(file.path);
       });
 
