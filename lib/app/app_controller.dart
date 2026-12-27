@@ -13,6 +13,7 @@ import '../data/storage/local_draft_repository.dart';
 import '../data/storage/local_history_repository.dart';
 import '../data/storage/local_profile_repository.dart';
 import '../data/storage/secure_kv_store.dart';
+import '../data/storage/webview_data_cleaner_factory.dart';
 import '../data/templates/keyword_template_matcher.dart';
 import '../data/templates/template_engine.dart';
 import '../domain/models/complaint_draft.dart';
@@ -29,6 +30,14 @@ class PhotoExifAnalysis {
   const PhotoExifAnalysis({this.takenAt, this.address});
 }
 
+class WipeLocalDataResult {
+  final List<String> failedSteps;
+
+  const WipeLocalDataResult({this.failedSteps = const []});
+
+  bool get isComplete => failedSteps.isEmpty;
+}
+
 class AppController extends ChangeNotifier {
   final SecureKeyValueStore secureStore;
   final AesGcmCipher? cipher;
@@ -36,6 +45,7 @@ class AppController extends ChangeNotifier {
   final HistoryRepository historyRepo;
   final LocalDraftRepository draftRepo;
   final PlatformIncidentPhotoStore photoStore;
+  final Future<void> Function() webViewDataCleaner;
   final TemplateEngine templateEngine;
   final TemplateMatcherService templateMatcher;
   final TextEnhancerService textEnhancer;
@@ -110,6 +120,7 @@ class AppController extends ChangeNotifier {
     required this.historyRepo,
     required this.draftRepo,
     required this.photoStore,
+    required this.webViewDataCleaner,
     required this.templateEngine,
     required this.templateMatcher,
     required this.textEnhancer,
@@ -125,6 +136,7 @@ class AppController extends ChangeNotifier {
     HistoryRepository? historyRepo,
     LocalDraftRepository? draftRepo,
     PlatformIncidentPhotoStore? photoStore,
+    Future<void> Function()? webViewDataCleaner,
     TemplateEngine? templateEngine,
     TemplateMatcherService? templateMatcher,
     TextEnhancerService? textEnhancer,
@@ -145,6 +157,8 @@ class AppController extends ChangeNotifier {
       draftRepo:
           draftRepo ?? LocalDraftRepository(secureStore: store, cipher: cipher),
       photoStore: photoStore ?? PlatformIncidentPhotoStore(),
+      webViewDataCleaner:
+          webViewDataCleaner ?? (() => PlatformWebViewDataCleaner().clearAll()),
       templateEngine: templateEngine ?? TemplateEngine(),
       templateMatcher: templateMatcher ?? KeywordTemplateMatcher(),
       textEnhancer: textEnhancer ?? const PassthroughEnhancer(),
@@ -195,8 +209,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> saveProfile(UserProfile updated) async {
-    profile = updated;
     await profileRepo.save(updated);
+    profile = updated;
     notifyListeners();
   }
 
@@ -253,27 +267,49 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Wipes all encrypted local profile data, incident history, keys, drafts, and photos.
-  /// Blocks any new [autosaveDraft] calls until the full wipe completes.
-  Future<void> wipeAllLocalData() async {
+  /// Wipes all encrypted local profile data, incident history, keys, drafts,
+  /// saved/temporary photos, and WebView cookies/storage.
+  /// Each step runs independently so one failure does not block the rest.
+  Future<WipeLocalDataResult> wipeAllLocalData() async {
     _isWipingLocalData = true;
     _draftClearGeneration++;
     _draftSaveGeneration++;
+    final failedSteps = <String>[];
+    var profileCleared = false;
+    var historyCleared = false;
+
     try {
       await _enqueueDraftOp(() async {
-        await draftRepo.clearSaved();
-        await profileRepo.clear();
-        await historyRepo.clearAll();
-        await photoStore.clearAll();
-        await secureStore.deleteAll();
+        Future<bool> runStep(String label, Future<void> Function() action) async {
+          try {
+            await action();
+            return true;
+          } catch (_) {
+            failedSteps.add(label);
+            return false;
+          }
+        }
+
+        await runStep('Taslak deposu', draftRepo.clearSaved);
+        profileCleared = await runStep('Profil deposu', profileRepo.clear);
+        historyCleared = await runStep('Geçmiş deposu', historyRepo.clearAll);
+        await runStep('Kayıtlı fotoğraflar', photoStore.clearAll);
+        await runStep('Geçici fotoğraflar', photoStore.clearTemporaryPhotos);
+        await runStep('WebView oturum ve çerez verileri', webViewDataCleaner);
+        await runStep('Güvenli anahtar deposu', secureStore.deleteAll);
         cipher?.clearCachedKey();
       });
-      profile = const UserProfile();
-      history = const [];
+      if (profileCleared) {
+        profile = const UserProfile();
+      }
+      if (historyCleared) {
+        history = const [];
+      }
       pendingRecoveredDraft = null;
       pendingSharedPhotos = const [];
       _dataWipeEpoch++;
       notifyListeners();
+      return WipeLocalDataResult(failedSteps: failedSteps);
     } finally {
       _isWipingLocalData = false;
     }

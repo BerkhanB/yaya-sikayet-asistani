@@ -15,6 +15,7 @@ import '../../domain/models/complaint_template.dart';
 import '../../portals/portal_adapter.dart';
 import '../../portals/portal_security_guard.dart';
 import '../../portals/whatsapp_adapter.dart';
+import 'portal_submission_result.dart';
 
 /// Native Android/iOS embedded WebView screen with strict HTTPS origin guard
 /// and per-field autofill verification panel.
@@ -24,6 +25,7 @@ class PortalSubmissionScreen extends StatefulWidget {
   final List<PortalAdapter> portals;
   final ComplaintDraft draft;
   final ComplaintTemplate template;
+  final String? existingIncidentId;
 
   const PortalSubmissionScreen({
     super.key,
@@ -31,6 +33,7 @@ class PortalSubmissionScreen extends StatefulWidget {
     required this.portals,
     required this.draft,
     required this.template,
+    this.existingIncidentId,
   });
 
   @override
@@ -39,35 +42,56 @@ class PortalSubmissionScreen extends StatefulWidget {
 
 class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   final _picker = ImagePicker();
-  late final WebViewController _webController;
+  WebViewController? _webController;
   late final String _incidentId;
 
+  final List<String> _completedPortalIds = [];
   int _portalIndex = 0;
   int _navigationEpoch = 0;
   bool _isLoading = true;
   bool _isOnAuthOrigin = false;
   bool _hasAutoFilledForCurrent = false;
   bool _photosAttachedForCurrentPortal = false;
-  bool _savedAnySubmission = false;
   bool _showFieldDetails = false;
+  String _pendingTrackingNumber = '';
+  String? _saveError;
   String? _statusMessage;
   String? _securityError;
   AutofillExecutionReport? _lastReport;
 
   PortalAdapter get _currentPortal => widget.portals[_portalIndex];
 
+  List<String> get _remainingPortalIds => widget.portals
+      .map((p) => p.id)
+      .where((id) => !_completedPortalIds.contains(id))
+      .toList(growable: false);
+
   @override
   void initState() {
     super.initState();
-    _incidentId = 'inc_${DateTime.now().millisecondsSinceEpoch}';
-    _webController = WebViewController()
+    _incidentId = widget.existingIncidentId ??
+        'inc_${DateTime.now().millisecondsSinceEpoch}';
+
+    if (!_currentPortal.isWhatsAppChannel) {
+      final ctrl = _ensureWebController();
+      ctrl.loadRequest(Uri.parse(_currentPortal.entryUrl));
+    } else {
+      _isLoading = false;
+    }
+  }
+
+  WebViewController _ensureWebController() {
+    final existing = _webController;
+    if (existing != null) return existing;
+
+    final ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..addJavaScriptChannel(
         'SikayetBridge',
         onMessageReceived: (JavaScriptMessage msg) async {
           final expectedPortal = _currentPortal;
           final expectedEpoch = _navigationEpoch;
-          final currentUrl = await _webController.currentUrl();
+          final currentUrl = await _webController?.currentUrl();
           if (!mounted ||
               expectedEpoch != _navigationEpoch ||
               _currentPortal.id != expectedPortal.id) {
@@ -151,24 +175,20 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         ),
       );
 
-    if (!_currentPortal.isWhatsAppChannel) {
-      _webController.loadRequest(Uri.parse(_currentPortal.entryUrl));
-    } else {
-      _isLoading = false;
-    }
-
-    _configureAndroidFileSelector();
+    _webController = ctrl;
+    _configureAndroidFileSelector(ctrl);
+    return ctrl;
   }
 
-  void _configureAndroidFileSelector() {
-    final platform = _webController.platform;
+  void _configureAndroidFileSelector(WebViewController controller) {
+    final platform = controller.platform;
     if (platform is AndroidWebViewController) {
       platform.setOnShowFileSelector((FileSelectorParams params) async {
         final expectedPortal = _currentPortal;
         final preEpoch = _navigationEpoch;
 
         // Pre-pick security check: only open/attach photos on verified official origin.
-        final preUrl = await _webController.currentUrl();
+        final preUrl = await controller.currentUrl();
         if (!mounted ||
             preEpoch != _navigationEpoch ||
             _currentPortal.id != expectedPortal.id ||
@@ -204,7 +224,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
 
         // Post-pick security check: re-verify live URL & navigation epoch AFTER
         // gallery selection completes so a background redirect cannot steal files.
-        final postUrl = await _webController.currentUrl();
+        final postUrl = await controller.currentUrl();
         final stillValid = mounted &&
             _currentPortal.id == expectedPortal.id &&
             PortalSecurityGuard.isFileSelectorOriginStillValid(
@@ -262,7 +282,8 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
 
   Future<void> _runAutofill() async {
     final portal = _currentPortal;
-    if (!portal.supportsAssistedJsFill) return;
+    final webController = _webController;
+    if (!portal.supportsAssistedJsFill || webController == null) return;
     final navEpoch = _navigationEpoch;
 
     if (mounted) {
@@ -282,7 +303,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         return;
       }
 
-      final currentUrl = await _webController.currentUrl();
+      final currentUrl = await webController.currentUrl();
       if (!mounted ||
           navEpoch != _navigationEpoch ||
           _currentPortal.id != portal.id) {
@@ -313,7 +334,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         payload: payload,
         portal: portal,
       );
-      await _webController.runJavaScript(guardedInvocation);
+      await webController.runJavaScript(guardedInvocation);
     } catch (e) {
       if (mounted) {
         setState(() => _statusMessage = 'Doldurma sırasında hata: $e');
@@ -334,64 +355,143 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     );
   }
 
-  Future<void> _promptSaveAndContinue() async {
-    final trackingCtrl = TextEditingController();
-    final choice = await showDialog<String>(
+  Future<void> _confirmExit() async {
+    final hasPartial =
+        _completedPortalIds.isNotEmpty && _remainingPortalIds.isNotEmpty;
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('${_currentPortal.shortName} — Başvuru Kaydı'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Formu resmi sitede başarıyla gönderdiyseniz takip numarasını (varsa) girip kaydedin:',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: trackingCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Takip Numarası (Opsiyonel)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
+        title: Text(
+          hasPartial
+              ? 'Gönderimden Çıkılsın mı?'
+              : 'Portal Ekranından Çıkılsın mı?',
+        ),
+        content: Text(
+          hasPartial
+              ? 'Kalan kurum(lar) henüz kaydedilmedi. Çıkarsanız taslağınız ve fotoğraflarınız kalan kurum(lar) için korunacak ve aynı olayla devam edebileceksiniz.'
+              : 'Bu başvuru henüz geçmişe kaydedilmedi. Çıkmak istediğinize emin misiniz?',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop('cancel'),
-            child: const Text('Geri Dön'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop('draft'),
-            child: const Text('Taslak Olarak Kaydet'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Kal'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop('submitted'),
-            child: const Text('Gönderdim / Kaydet'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(hasPartial ? 'Taslağı Koruyarak Çık' : 'Çık'),
           ),
         ],
       ),
     );
+    if (confirmed != true || !mounted) return;
+    Navigator.of(context).pop(
+      PortalSubmissionResult(
+        incidentId: _incidentId,
+        completedPortalIds: List.unmodifiable(_completedPortalIds),
+        remainingPortalIds: _remainingPortalIds,
+      ),
+    );
+  }
 
-    if (choice == null || choice == 'cancel') {
-      trackingCtrl.dispose();
+  Widget _buildSaveErrorBanner() {
+    final error = _saveError;
+    if (error == null) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      color: Theme.of(context).colorScheme.errorContainer,
+      padding: const EdgeInsets.all(10),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            error,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onErrorContainer,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (_pendingTrackingNumber.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: SelectableText(
+                    'Takip Numarası: $_pendingTrackingNumber',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onErrorContainer,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Takip Numarasını Kopyala',
+                  icon: Icon(
+                    Icons.copy,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.onErrorContainer,
+                  ),
+                  onPressed: () async {
+                    await Clipboard.setData(
+                      ClipboardData(text: _pendingTrackingNumber),
+                    );
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Takip numarası panoya kopyalandı.'),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _promptSaveAndContinue() async {
+    final result = await showDialog<({String choice, String tracking})>(
+      context: context,
+      builder: (ctx) => _SaveSubmissionDialog(
+        portalShortName: _currentPortal.shortName,
+        initialTrackingNumber: _pendingTrackingNumber,
+      ),
+    );
+
+    if (result == null || result.choice == 'cancel') {
       return;
     }
 
-    final status = choice == 'submitted'
+    final status = result.choice == 'submitted'
         ? ComplaintStatus.submitted
         : ComplaintStatus.draft;
-    await widget.controller.recordIncidentSubmission(
-      incidentId: _incidentId,
-      draft: widget.draft,
-      template: widget.template,
-      portalId: _currentPortal.id,
-      trackingNumber: trackingCtrl.text.trim(),
-      status: status,
-    );
-    trackingCtrl.dispose();
-    _savedAnySubmission = true;
+    _pendingTrackingNumber = result.tracking;
+    try {
+      await widget.controller.recordIncidentSubmission(
+        incidentId: _incidentId,
+        draft: widget.draft,
+        template: widget.template,
+        portalId: _currentPortal.id,
+        trackingNumber: result.tracking,
+        status: status,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saveError = 'Başvuru geçmişe kaydedilemedi: $e';
+      });
+      return;
+    }
+
+    _pendingTrackingNumber = '';
+    _saveError = null;
+    if (!_completedPortalIds.contains(_currentPortal.id)) {
+      _completedPortalIds.add(_currentPortal.id);
+    }
 
     if (!mounted) return;
     if (_portalIndex + 1 < widget.portals.length) {
@@ -408,13 +508,20 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         _showFieldDetails = false;
       });
       if (!_currentPortal.isWhatsAppChannel) {
-        await _webController.loadRequest(Uri.parse(_currentPortal.entryUrl));
+        final ctrl = _ensureWebController();
+        await ctrl.loadRequest(Uri.parse(_currentPortal.entryUrl));
       }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Olay ve başvuru geçmişinize kaydedildi.')),
       );
-      Navigator.of(context).pop(true);
+      Navigator.of(context).pop(
+        PortalSubmissionResult(
+          incidentId: _incidentId,
+          completedPortalIds: List.unmodifiable(_completedPortalIds),
+          remainingPortalIds: const [],
+        ),
+      );
     }
   }
 
@@ -454,6 +561,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        _buildSaveErrorBanner(),
         Card(
           color: Theme.of(context).colorScheme.secondaryContainer,
           child: Padding(
@@ -584,8 +692,8 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
 
     return PopScope(
       canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) Navigator.of(context).pop(_savedAnySubmission);
+      onPopInvokedWithResult: (didPop, _) async {
+        if (!didPop) await _confirmExit();
       },
       child: Scaffold(
         appBar: AppBar(
@@ -612,6 +720,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
             ? _buildWhatsAppHandoffBody(portal)
             : Column(
           children: [
+            _buildSaveErrorBanner(),
             if (_securityError != null)
               Container(
                 width: double.infinity,
@@ -728,14 +837,16 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                         const SizedBox(width: 6),
                         FilledButton.tonalIcon(
                           onPressed: () async {
-                            final currentUrl = await _webController.currentUrl();
+                            final webController = _webController;
+                            if (webController == null) return;
+                            final currentUrl = await webController.currentUrl();
                             if (!PortalSecurityGuard.isAllowedUrlString(
                               currentUrl,
                               _currentPortal,
                             )) {
                               return;
                             }
-                            await _webController.runJavaScript(
+                            await webController.runJavaScript(
                               'if (window.__sikayetScrollToPhoto) window.__sikayetScrollToPhoto();',
                             );
                           },
@@ -763,11 +874,81 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
             ),
             if (_isLoading) const LinearProgressIndicator(minHeight: 2),
             Expanded(
-              child: WebViewWidget(controller: _webController),
+              child: WebViewWidget(controller: _ensureWebController()),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SaveSubmissionDialog extends StatefulWidget {
+  final String portalShortName;
+  final String initialTrackingNumber;
+
+  const _SaveSubmissionDialog({
+    required this.portalShortName,
+    required this.initialTrackingNumber,
+  });
+
+  @override
+  State<_SaveSubmissionDialog> createState() => _SaveSubmissionDialogState();
+}
+
+class _SaveSubmissionDialogState extends State<_SaveSubmissionDialog> {
+  late final TextEditingController _trackingCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _trackingCtrl = TextEditingController(text: widget.initialTrackingNumber);
+  }
+
+  @override
+  void dispose() {
+    _trackingCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('${widget.portalShortName} — Başvuru Kaydı'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Formu resmi sitede başarıyla gönderdiyseniz takip numarasını (varsa) girip kaydedin:',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _trackingCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Takip Numarası (Opsiyonel)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () =>
+              Navigator.of(context).pop((choice: 'cancel', tracking: '')),
+          child: const Text('Geri Dön'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context)
+              .pop((choice: 'draft', tracking: _trackingCtrl.text.trim())),
+          child: const Text('Taslak Olarak Kaydet'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context)
+              .pop((choice: 'submitted', tracking: _trackingCtrl.text.trim())),
+          child: const Text('Gönderdim / Kaydet'),
+        ),
+      ],
     );
   }
 }

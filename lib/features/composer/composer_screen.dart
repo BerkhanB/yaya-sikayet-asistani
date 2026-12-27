@@ -19,6 +19,7 @@ import '../../portals/istanbul_portals.dart';
 import '../../portals/portal_adapter.dart';
 import '../../portals/portal_security_guard.dart';
 import '../submission/portal_submission_factory.dart';
+import '../submission/portal_submission_result.dart';
 import 'plate_verification_dialog.dart';
 
 class _AttachedPhoto {
@@ -67,6 +68,11 @@ class _ComposerScreenState extends State<ComposerScreen>
   String _selectedGroupId = kTemplateGroups.first.id;
   bool _manualDescriptionEdited = false;
   bool _manual112Edited = false;
+  bool _addressFromProfileDefault = false;
+  bool _observedAtManuallyEdited = false;
+  bool _observedAtFromExif = false;
+  bool _observedAtFromPhotoAdd = false;
+  String? _activeIncidentId;
   bool _isBusyLocation = false;
   bool _isBusyPlate = false;
   Timer? _autosaveTimer;
@@ -209,6 +215,11 @@ class _ComposerScreenState extends State<ComposerScreen>
       _extraAddressCtrl.text = saved.extraAddress;
       _manualDescriptionEdited = entry.manualDescriptionEdited;
       _manual112Edited = entry.manual112Edited;
+      _addressFromProfileDefault = false;
+      _observedAtManuallyEdited = false;
+      _observedAtFromExif = false;
+      _observedAtFromPhotoAdd = false;
+      _activeIncidentId = null;
       if (entry.manualDescriptionEdited &&
           saved.renderedDescription.isNotEmpty) {
         _descriptionCtrl.text = saved.renderedDescription;
@@ -218,7 +229,7 @@ class _ComposerScreenState extends State<ComposerScreen>
         _ihbar112Ctrl.text = saved112;
       }
     });
-    _refreshDerivedState(forceDescription: false);
+    _refreshDerivedState();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Yarım kalan şikayet taslağı geri yüklendi.')),
     );
@@ -266,6 +277,12 @@ class _ComposerScreenState extends State<ComposerScreen>
         : kTemplateGroups.first.id;
     _manualDescriptionEdited = false;
     _manual112Edited = false;
+    _addressFromProfileDefault = fresh.neighborhood.trim().isNotEmpty ||
+        fresh.street.trim().isNotEmpty;
+    _observedAtManuallyEdited = false;
+    _observedAtFromExif = false;
+    _observedAtFromPhotoAdd = false;
+    _activeIncidentId = null;
     _isBusyLocation = false;
     _isBusyPlate = false;
     _suggestedTemplate = null;
@@ -273,7 +290,12 @@ class _ComposerScreenState extends State<ComposerScreen>
     if (clearAutosave) {
       widget.controller.clearSavedDraft();
     }
-    _refreshDerivedState(forceDescription: true, notify: notify, autosave: false);
+    _refreshDerivedState(
+      forceMunicipal: true,
+      force112: true,
+      notify: notify,
+      autosave: false,
+    );
   }
 
   Future<void> _loadFromRecord(ComplaintRecord rec) async {
@@ -297,6 +319,11 @@ class _ComposerScreenState extends State<ComposerScreen>
       }
       _manualDescriptionEdited = false;
       _manual112Edited = false;
+      _addressFromProfileDefault = false;
+      _observedAtManuallyEdited = false;
+      _observedAtFromExif = false;
+      _observedAtFromPhotoAdd = false;
+      _activeIncidentId = null;
       _isBusyLocation = false;
       _isBusyPlate = false;
       _suggestedTemplate = null;
@@ -327,7 +354,7 @@ class _ComposerScreenState extends State<ComposerScreen>
         observedAt: DateTime.now(),
       );
     });
-    _refreshDerivedState(forceDescription: true);
+    _refreshDerivedState(forceMunicipal: true, force112: true);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
@@ -382,13 +409,24 @@ class _ComposerScreenState extends State<ComposerScreen>
     required Uint8List? bytes,
   }) async {
     final epoch = _draftEpoch;
+    final isFirstPhoto = _photos.isEmpty;
+    final shouldStampPhotoAddTime =
+        isFirstPhoto && !_observedAtManuallyEdited && !_observedAtFromExif;
     setState(() {
       _photos.add(_AttachedPhoto(path: path, bytes: bytes));
+      if (shouldStampPhotoAddTime) {
+        _observedAtFromPhotoAdd = true;
+      }
       _draft = _draft.copyWith(
         photoPaths: [..._draft.photoPaths, path],
+        observedAt: shouldStampPhotoAddTime ? DateTime.now() : _draft.observedAt,
       );
     });
-    _scheduleAutosave();
+    if (shouldStampPhotoAddTime) {
+      _refreshDerivedState();
+    } else {
+      _scheduleAutosave();
+    }
 
     // 1. Read EXIF timestamp + GPS.
     // Guard against async race conditions (draft cleared/switched or photo removed).
@@ -407,14 +445,18 @@ class _ComposerScreenState extends State<ComposerScreen>
       if (exif.takenAt != null) {
         isOldPhoto =
             DateTime.now().difference(exif.takenAt!).abs() > _oldPhotoThreshold;
-        setState(() {
-          _draft = _draft.copyWith(observedAt: exif.takenAt);
-        });
-        _refreshDerivedState(forceDescription: !_manualDescriptionEdited);
+        if (!_observedAtManuallyEdited && !_observedAtFromExif) {
+          setState(() {
+            _observedAtFromExif = true;
+            _observedAtFromPhotoAdd = false;
+            _draft = _draft.copyWith(observedAt: exif.takenAt);
+          });
+          _refreshDerivedState();
+        }
       }
       if (exif.address != null) {
         foundExifLocation = true;
-        _applyResolvedAddress(exif.address!);
+        final clearedProfileDefault = _applyResolvedAddress(exif.address!);
         final hasAddrText = exif.address!.neighborhood.isNotEmpty ||
             exif.address!.street.isNotEmpty;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -422,7 +464,9 @@ class _ComposerScreenState extends State<ComposerScreen>
             content: Text(
               hasAddrText
                   ? 'Fotoğraf EXIF konumundan adres bulundu: ${exif.address!.neighborhood}'
-                  : 'Fotoğraf EXIF koordinatı kaydedildi (harici adres çözme kapalı; mahalleyi elle seçebilirsiniz).',
+                  : (clearedProfileDefault
+                      ? 'Fotoğraf EXIF koordinatı kaydedildi; profilden gelen varsayılan ev adresi temizlendi. Lütfen olayın mahalle/sokağını girin.'
+                      : 'Fotoğraf EXIF koordinatı kaydedildi (harici adres çözme kapalı; mahalleyi elle seçebilirsiniz).'),
             ),
           ),
         );
@@ -541,8 +585,38 @@ class _ComposerScreenState extends State<ComposerScreen>
         _draft = _draft.copyWith(plateCandidates: next);
       });
       await _updateTemplateSuggestion();
-      _refreshDerivedState(forceDescription: !_manualDescriptionEdited);
+      _refreshDerivedState();
     }
+  }
+
+  Future<void> _pickObservedAt() async {
+    final current = _draft.observedAt;
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    if (pickedDate == null || !mounted) return;
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(current),
+    );
+    if (pickedTime == null || !mounted) return;
+    final combined = DateTime(
+      pickedDate.year,
+      pickedDate.month,
+      pickedDate.day,
+      pickedTime.hour,
+      pickedTime.minute,
+    );
+    setState(() {
+      _observedAtManuallyEdited = true;
+      _observedAtFromExif = false;
+      _observedAtFromPhotoAdd = false;
+      _draft = _draft.copyWith(observedAt: combined);
+    });
+    _refreshDerivedState();
   }
 
   String? _resolveIstanbulDistrict(String raw) {
@@ -557,9 +631,14 @@ class _ComposerScreenState extends State<ComposerScreen>
   bool _isBesiktasDistrict(String district) =>
       TurkishValidators.foldToAsciiUpper(district) == 'BESIKTAS';
 
-  void _applyResolvedAddress(ResolvedAddress addr) {
+  bool _applyResolvedAddress(ResolvedAddress addr) {
     final hasResolvedText =
         addr.neighborhood.trim().isNotEmpty || addr.street.trim().isNotEmpty;
+    final clearProfileHomeAddress =
+        !hasResolvedText && _addressFromProfileDefault;
+    final shouldApplyExifTime = addr.takenAt != null &&
+        !_observedAtManuallyEdited &&
+        !_observedAtFromExif;
     final nextCity =
         hasResolvedText && addr.city.isNotEmpty ? addr.city : _draft.city;
     final nextDistrict = hasResolvedText && addr.district.isNotEmpty
@@ -578,25 +657,44 @@ class _ComposerScreenState extends State<ComposerScreen>
         : _draft.selectedPortals;
 
     setState(() {
+      if (hasResolvedText || clearProfileHomeAddress) {
+        _addressFromProfileDefault = false;
+      }
+      if (shouldApplyExifTime) {
+        _observedAtFromExif = true;
+        _observedAtFromPhotoAdd = false;
+      }
       _draft = _draft.copyWith(
         latitude: addr.latitude,
         longitude: addr.longitude,
         locationSource: addr.source,
-        observedAt: addr.takenAt ?? _draft.observedAt,
+        observedAt: shouldApplyExifTime ? addr.takenAt : _draft.observedAt,
         city: nextCity,
         district: nextDistrict,
-        neighborhood: hasResolvedText ? addr.neighborhood : _draft.neighborhood,
-        street: hasResolvedText ? addr.street : _draft.street,
-        doorNo: hasResolvedText ? addr.doorNo : _draft.doorNo,
+        neighborhood: hasResolvedText
+            ? addr.neighborhood
+            : (clearProfileHomeAddress ? '' : _draft.neighborhood),
+        street: hasResolvedText
+            ? addr.street
+            : (clearProfileHomeAddress ? '' : _draft.street),
+        doorNo: hasResolvedText
+            ? addr.doorNo
+            : (clearProfileHomeAddress ? '' : _draft.doorNo),
+        extraAddress:
+            clearProfileHomeAddress ? '' : _draft.extraAddress,
         selectedPortals: nextPortals,
       );
-      if (hasResolvedText) {
+      if (hasResolvedText || clearProfileHomeAddress) {
         _neighborhoodCtrl.text = _draft.neighborhood;
         _streetCtrl.text = _draft.street;
         _doorCtrl.text = _draft.doorNo;
+        if (clearProfileHomeAddress) {
+          _extraAddressCtrl.clear();
+        }
       }
     });
-    _refreshDerivedState(forceDescription: !_manualDescriptionEdited);
+    _refreshDerivedState();
+    return clearProfileHomeAddress;
   }
 
   Future<void> _detectGpsLocation({
@@ -619,7 +717,7 @@ class _ComposerScreenState extends State<ComposerScreen>
           );
         }
       } else {
-        _applyResolvedAddress(addr);
+        final clearedProfileDefault = _applyResolvedAddress(addr);
         if (!silentIfUnavailable) {
           final resolvedText = '${addr.neighborhood} ${addr.street}'.trim();
           ScaffoldMessenger.of(context).showSnackBar(
@@ -627,7 +725,9 @@ class _ComposerScreenState extends State<ComposerScreen>
               content: Text(
                 resolvedText.isNotEmpty
                     ? 'GPS konumu bulundu: $resolvedText'
-                    : 'GPS koordinatı cihazda kaydedildi (harici adres çözümleme Profil ayarından açılabilir).',
+                    : (clearedProfileDefault
+                        ? 'GPS koordinatı alındı; profilden gelen varsayılan ev adresi temizlendi. Lütfen olayın mahalle/sokağını girin.'
+                        : 'GPS koordinatı cihazda kaydedildi (harici adres çözümleme Profil ayarından açılabilir).'),
               ),
             ),
           );
@@ -684,11 +784,12 @@ class _ComposerScreenState extends State<ComposerScreen>
       );
       _suggestedTemplate = null;
     });
-    _refreshDerivedState(forceDescription: true);
+    _refreshDerivedState(forceMunicipal: true, force112: true);
   }
 
   void _refreshDerivedState({
-    required bool forceDescription,
+    bool forceMunicipal = false,
+    bool force112 = false,
     bool notify = true,
     bool autosave = true,
   }) {
@@ -708,7 +809,7 @@ class _ComposerScreenState extends State<ComposerScreen>
 
     final nextPortalDescs = Map<String, String>.from(renderedMap);
 
-    if (forceDescription || !_manualDescriptionEdited) {
+    if (forceMunicipal || !_manualDescriptionEdited) {
       nextDraft = nextDraft.copyWith(renderedDescription: renderedMunicipal);
       _descriptionCtrl.text = renderedMunicipal;
       nextPortalDescs['besiktas_bel'] = renderedMunicipal;
@@ -719,7 +820,7 @@ class _ComposerScreenState extends State<ComposerScreen>
 
     if (tpl.portalBodyTemplates.containsKey('ihbar_112')) {
       final rendered112 = renderedMap['ihbar_112'] ?? renderedMunicipal;
-      if (forceDescription || !_manual112Edited) {
+      if (force112 || !_manual112Edited) {
         _ihbar112Ctrl.text = rendered112;
         nextPortalDescs['ihbar_112'] = rendered112;
       } else {
@@ -782,7 +883,7 @@ class _ComposerScreenState extends State<ComposerScreen>
       _draft = _draft.addManualVerifiedPlate(formatted);
     });
     await _updateTemplateSuggestion();
-    _refreshDerivedState(forceDescription: !_manualDescriptionEdited);
+    _refreshDerivedState();
   }
 
   Future<void> _openSubmission() async {
@@ -964,24 +1065,38 @@ class _ComposerScreenState extends State<ComposerScreen>
     }
 
     if (!mounted) return;
-    final saved = await Navigator.of(context).push<bool>(
+    final result = await Navigator.of(context).push<PortalSubmissionResult>(
       MaterialPageRoute(
         builder: (_) => PortalSubmissionScreen(
           controller: widget.controller,
           portals: portals,
           draft: finalDraft,
           template: tpl,
+          existingIncidentId: _activeIncidentId,
         ),
       ),
     );
 
-    // P0 Fix: Always reset composer draft cleanly after a saved submission so
-    // previous photos/plates/addresses never leak into the next complaint!
-    if (saved == true && mounted) {
+    if (!mounted || result == null) return;
+    if (result.allCompleted) {
+      _activeIncidentId = null;
       _initFreshDraft();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Yeni şikayet için temiz taslak hazırlandı.'),
+        ),
+      );
+    } else if (result.completedPortalIds.isNotEmpty && result.hasRemaining) {
+      setState(() {
+        _activeIncidentId = result.incidentId;
+        _draft = _draft.copyWith(selectedPortals: result.remainingPortalIds);
+      });
+      _scheduleAutosave();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'İlk kurum kaydedildi. Kalan kurum(lar) için taslağınız ve fotoğraflarınız korundu — aynı olayla devam edebilirsiniz.',
+          ),
         ),
       );
     }
@@ -1276,7 +1391,10 @@ class _ComposerScreenState extends State<ComposerScreen>
                                 _manualDescriptionEdited = false;
                                 _manual112Edited = false;
                               });
-                              _refreshDerivedState(forceDescription: true);
+                              _refreshDerivedState(
+                                forceMunicipal: true,
+                                force112: true,
+                              );
                             },
                           );
                         }).toList(),
@@ -1299,9 +1417,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                 onChanged: (val) {
                   _draft = _draft.copyWith(userNote: val);
                   _updateTemplateSuggestion();
-                  _refreshDerivedState(
-                    forceDescription: !_manualDescriptionEdited,
-                  );
+                  _refreshDerivedState();
                 },
               ),
               if (_suggestedTemplate != null) ...[
@@ -1436,9 +1552,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                                   _photos.removeAt(idx);
                                   _draft = _draft.removePhotoPath(removedPath);
                                 });
-                                _refreshDerivedState(
-                                  forceDescription: !_manualDescriptionEdited,
-                                );
+                                _refreshDerivedState();
                               },
                               child: const CircleAvatar(
                                 radius: 10,
@@ -1479,9 +1593,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                         setState(() {
                           _draft = _draft.verifyPlate(cand.canonical);
                         });
-                        _refreshDerivedState(
-                          forceDescription: !_manualDescriptionEdited,
-                        );
+                        _refreshDerivedState();
                       },
                       onDeleted: () {
                         setState(() {
@@ -1500,9 +1612,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                             setState(() {
                               _draft = _draft.removePlate(cand.canonical);
                             });
-                            _refreshDerivedState(
-                              forceDescription: !_manualDescriptionEdited,
-                            );
+                            _refreshDerivedState();
                           },
                         ),
                       ),
@@ -1525,17 +1635,28 @@ class _ComposerScreenState extends State<ComposerScreen>
                   ),
                   onChanged: (val) {
                     _draft = _draft.copyWith(vehicleDescription: val);
-                    _refreshDerivedState(
-                      forceDescription: !_manualDescriptionEdited,
-                    );
+                    _refreshDerivedState();
                   },
                 ),
               ],
               Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  'Olay zamanı: $obsText${!PlatformCapabilities.supportsOnDeviceAlpr ? ' • Web modunda plaka manuel eklenir' : ''}',
-                  style: Theme.of(context).textTheme.bodySmall,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Olay zamanı: $obsText (${_observedAtManuallyEdited ? 'Elle seçildi' : (_observedAtFromExif ? 'EXIF' : (_observedAtFromPhotoAdd ? 'Fotoğraf ekleme anı' : 'Taslak açılışı'))})'
+                        '${!PlatformCapabilities.supportsOnDeviceAlpr ? ' • Web modunda plaka manuel eklenir' : ''}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: const ValueKey('edit_observed_at_btn'),
+                      onPressed: _pickObservedAt,
+                      icon: const Icon(Icons.edit_calendar_outlined, size: 16),
+                      label: const Text('Değiştir'),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -1599,6 +1720,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                         )
                       : _draft.selectedPortals;
                   setState(() {
+                    _addressFromProfileDefault = false;
                     if (prevWasBesiktas != nextIsBesiktas) {
                       _neighborhoodCtrl.clear();
                     }
@@ -1611,9 +1733,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                       locationSource: LocationSource.manual,
                     );
                   });
-                  _refreshDerivedState(
-                    forceDescription: !_manualDescriptionEdited,
-                  );
+                  _refreshDerivedState();
                 },
               ),
               const SizedBox(height: 10),
@@ -1634,6 +1754,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                   onChanged: (val) {
                     if (val == null) return;
                     setState(() {
+                      _addressFromProfileDefault = false;
                       // Clear stale GPS coordinates on manual neighborhood change.
                       _draft = _draft.copyWith(
                         neighborhood: val,
@@ -1643,9 +1764,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                       );
                       _neighborhoodCtrl.text = val;
                     });
-                    _refreshDerivedState(
-                      forceDescription: !_manualDescriptionEdited,
-                    );
+                    _refreshDerivedState();
                   },
                 )
               else
@@ -1658,15 +1777,14 @@ class _ComposerScreenState extends State<ComposerScreen>
                   ),
                   onChanged: (val) {
                     setState(() {
+                      _addressFromProfileDefault = false;
                       _draft = _draft.copyWith(
                         neighborhood: val,
                         clearCoordinates: true,
                         locationSource: LocationSource.manual,
                       );
                     });
-                    _refreshDerivedState(
-                      forceDescription: !_manualDescriptionEdited,
-                    );
+                    _refreshDerivedState();
                   },
                 ),
               const SizedBox(height: 10),
@@ -1682,6 +1800,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                 ),
                 onChanged: (val) {
                   setState(() {
+                    _addressFromProfileDefault = false;
                     // Clear stale GPS coordinates on manual street edit.
                     _draft = _draft.copyWith(
                       street: val,
@@ -1689,9 +1808,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                       locationSource: LocationSource.manual,
                     );
                   });
-                  _refreshDerivedState(
-                    forceDescription: !_manualDescriptionEdited,
-                  );
+                  _refreshDerivedState();
                 },
               ),
               const SizedBox(height: 10),
@@ -1706,10 +1823,9 @@ class _ComposerScreenState extends State<ComposerScreen>
                         border: OutlineInputBorder(),
                       ),
                       onChanged: (val) {
+                        _addressFromProfileDefault = false;
                         _draft = _draft.copyWith(doorNo: val);
-                        _refreshDerivedState(
-                          forceDescription: !_manualDescriptionEdited,
-                        );
+                        _refreshDerivedState();
                       },
                     ),
                   ),
@@ -1723,10 +1839,9 @@ class _ComposerScreenState extends State<ComposerScreen>
                         border: OutlineInputBorder(),
                       ),
                       onChanged: (val) {
+                        _addressFromProfileDefault = false;
                         _draft = _draft.copyWith(extraAddress: val);
-                        _refreshDerivedState(
-                          forceDescription: !_manualDescriptionEdited,
-                        );
+                        _refreshDerivedState();
                       },
                     ),
                   ),
@@ -1754,9 +1869,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                             includeCoordinatesInText: val,
                           );
                         });
-                        _refreshDerivedState(
-                          forceDescription: !_manualDescriptionEdited,
-                        );
+                        _refreshDerivedState();
                       },
                     ),
                   ],
@@ -1806,7 +1919,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                         _draft = _draft.copyWith(referencedRecordIds: next);
                         _manualDescriptionEdited = false;
                       });
-                      _refreshDerivedState(forceDescription: true);
+                      _refreshDerivedState(forceMunicipal: true);
                     },
                   );
                 }),
@@ -1819,7 +1932,7 @@ class _ComposerScreenState extends State<ComposerScreen>
           title: '5. Dilekçe Metni & Hedef Kurumlar',
           trailing: TextButton.icon(
             onPressed: () async {
-              if (_manualDescriptionEdited) {
+              if (_manualDescriptionEdited || _manual112Edited) {
                 final ok = await showDialog<bool>(
                   context: context,
                   builder: (ctx) => AlertDialog(
@@ -1845,7 +1958,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                 _manualDescriptionEdited = false;
                 _manual112Edited = false;
               });
-              _refreshDerivedState(forceDescription: true);
+              _refreshDerivedState(forceMunicipal: true, force112: true);
             },
             icon: const Icon(Icons.refresh, size: 18),
             label: const Text('Yenile'),

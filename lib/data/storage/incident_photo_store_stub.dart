@@ -9,4 +9,6 @@ class PlatformIncidentPhotoStore {
   Future<void> deleteIncidentPhotos(String incidentId) async {}
 
   Future<void> clearAll() async {}
+
+  Future<void> clearTemporaryPhotos() async {}
 }

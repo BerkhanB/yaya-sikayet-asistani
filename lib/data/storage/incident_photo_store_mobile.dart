@@ -64,11 +64,32 @@ class PlatformIncidentPhotoStore {
   }
 
   Future<void> clearAll() async {
-    try {
-      final root = await _rootDir();
-      if (await root.exists()) {
-        await root.delete(recursive: true);
+    final root = await _rootDir();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  }
+
+  /// Removes temporary image copies created by camera/gallery/share intents
+  /// inside the mobile app's private temporary cache directory.
+  Future<void> clearTemporaryPhotos() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    final tempDir = await getTemporaryDirectory();
+    if (!await tempDir.exists()) return;
+    final entries = await tempDir.list(recursive: true, followLinks: false).toList();
+    for (final entity in entries) {
+      if (entity is! File) continue;
+      final lower = entity.path.toLowerCase();
+      final isImage = lower.endsWith('.jpg') ||
+          lower.endsWith('.jpeg') ||
+          lower.endsWith('.png') ||
+          lower.endsWith('.webp') ||
+          lower.endsWith('.heic') ||
+          lower.endsWith('.heif') ||
+          lower.contains('image_picker');
+      if (isImage) {
+        await entity.delete();
       }
-    } catch (_) {}
+    }
   }
 }

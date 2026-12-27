@@ -157,7 +157,16 @@ class ProfileScreenState extends State<ProfileScreen> {
       allowExternalGeocoding: _allowExternalGeocoding,
       shareFullAddressWith112: _shareFullAddressWith112,
     );
-    await widget.controller.saveProfile(updated);
+    try {
+      await widget.controller.saveProfile(updated);
+    } catch (e) {
+      _notifyDirty();
+      if (!mounted) return false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Profil kaydedilemedi: $e')),
+      );
+      return false;
+    }
     _notifyDirty();
     if (!mounted) return true;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -190,29 +199,49 @@ class ProfileScreenState extends State<ProfileScreen> {
     );
     if (confirmed != true) return;
 
-    await widget.controller.wipeAllLocalData();
+    final result = await widget.controller.wipeAllLocalData();
     if (!mounted) return;
+    final p = widget.controller.profile;
     setState(() {
-      _firstNameCtrl.clear();
-      _lastNameCtrl.clear();
-      _tcCtrl.clear();
-      _phoneCtrl.clear();
-      _emailCtrl.clear();
-      _neighborhoodCtrl.clear();
-      _streetCtrl.clear();
-      _addressCtrl.clear();
-      _birthDay = '';
-      _birthMonth = '';
-      _birthYear = '';
-      _district = 'BEŞİKTAŞ';
-      _neighborhood = '';
-      _autoCheckConsents = true;
-      _allowExternalGeocoding = false;
-      _shareFullAddressWith112 = false;
+      _firstNameCtrl.text = p.firstName;
+      _lastNameCtrl.text = p.lastName;
+      _tcCtrl.text = p.identityNumber;
+      _phoneCtrl.text = p.phoneNumber;
+      _emailCtrl.text = p.email;
+      _neighborhoodCtrl.text = p.defaultNeighborhood;
+      _streetCtrl.text = p.defaultStreet;
+      _addressCtrl.text = p.defaultAddress;
+      _birthDay = p.birthDay;
+      _birthMonth = p.birthMonth;
+      _birthYear = p.birthYear;
+      _district = _resolveIstanbulDistrict(p.defaultDistrict) ?? 'BEŞİKTAŞ';
+      _neighborhood = p.defaultNeighborhood;
+      _autoCheckConsents = p.autoCheckConsents;
+      _allowExternalGeocoding = p.allowExternalGeocoding;
+      _shareFullAddressWith112 = p.shareFullAddressWith112;
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Tüm yerel veriler kalıcı olarak silindi.')),
-    );
+    _notifyDirty();
+    if (result.isComplete) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tüm yerel veriler kalıcı olarak silindi.')),
+      );
+    } else {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Silme Kısmen Tamamlandı'),
+          content: Text(
+            'Aşağıdaki adımlar silinemedi:\n${result.failedSteps.map((s) => '• $s').join('\n')}',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Tamam'),
+            ),
+          ],
+        ),
+      );
+    }
   }
 
   @override

@@ -145,21 +145,25 @@ class FreeGeocodingService implements GeocodingService {
     }
 
     final city = raw.city.trim().isEmpty
-        ? 'İSTANBUL'
+        ? ''
         : TurkishValidators.toTurkishUpper(raw.city.trim());
     final district = raw.district.trim().isEmpty
-        ? 'BEŞİKTAŞ'
+        ? ''
         : TurkishValidators.toTurkishUpper(raw.district.trim());
 
-    final matchedMahalle = GeoUtils.matchOfficialNeighborhood(
-          raw.neighborhood,
-          officialNeighborhoods,
-        ) ??
-        GeoUtils.matchOfficialNeighborhood(
-          raw.displayAddress,
-          officialNeighborhoods,
-        ) ??
-        TurkishValidators.toTurkishUpper(raw.neighborhood.trim());
+    final isBesiktas =
+        TurkishValidators.foldToAsciiUpper(district) == 'BESIKTAS';
+    final matchedMahalle = isBesiktas
+        ? (GeoUtils.matchOfficialNeighborhood(
+              raw.neighborhood,
+              officialNeighborhoods,
+            ) ??
+            GeoUtils.matchOfficialNeighborhood(
+              raw.displayAddress,
+              officialNeighborhoods,
+            ) ??
+            TurkishValidators.toTurkishUpper(raw.neighborhood.trim()))
+        : TurkishValidators.toTurkishUpper(raw.neighborhood.trim());
 
     final expandedStreet =
         GeoUtils.expandTurkishStreetAbbreviations(raw.street);

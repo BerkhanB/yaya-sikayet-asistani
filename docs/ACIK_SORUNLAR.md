@@ -12,40 +12,7 @@ Kanıt: 🔬 çalıştırılarak doğrulandı · 📖 kod okumasıyla bulundu ·
 
 ## P0 — Yanlış resmi başvuru veya veri kaybı
 
-**S-01 · GPS bulununca adres profildeki ev adresi olarak kalıyor 🔬**
-- Yer: `lib/features/composer/composer_screen.dart:560`
-- Adres çözme kapalıyken (varsayılan) yalnızca koordinat değişiyor. Metin "Levent, ev sokağı (GPS: Kadıköy)" oluyor.
-- Beklenen: Koordinat adres olmadan gelirse, profilden gelmiş mahalle/sokak olay adresi sayılmaz; kullanıcıdan adres istenir. Kullanıcının elle yazdığı adres korunur.
-
-**S-03 · Beşiktaş dışındaki mahalleler Beşiktaş mahallesine dönüşüyor 🔬**
-- Yer: `lib/data/geo/geocoding_service_impl.dart:147`
-- Şişli/Mecidiyeköy → "MECİDİYE", Arnavutköy/Boğazköy → "ARNAVUTKÖY". İlçe bulunamazsa da "BEŞİKTAŞ" yazılıyor.
-- Beklenen: Beşiktaş listesi yalnızca ilçe Beşiktaş ise kullanılır; bilinmeyen il/ilçe uydurulmaz.
-
-**S-04 · Elle düzenlenen 112 metni siliniyor 🔬**
-- Yer: `lib/features/composer/composer_screen.dart:722`
-- `forceDescription: !_manualDescriptionEdited` çağrıları 112 alanını da zorla yeniliyor. Yalnızca 112 metni düzenlenip kapı no değişince düzenleme kayboluyor.
-- Beklenen: İki metnin "elle düzenlendi" durumu birbirinden bağımsız korunur.
-
-**S-05 · İki kurumlu başvuruda ikincisi kayboluyor 📖**
-- Yer: `lib/features/submission/portal_webview_mobile.dart:565`, `lib/features/composer/composer_screen.dart:980`; aynı desen `lib/features/submission/portal_webview_web.dart` içinde
-- İlk kurum kaydedilip geri basılınca taslak ve fotoğraflar temizleniyor. Kaydetmeden geri basınca da onay sorulmuyor.
-- Beklenen: Kalan kurum varsa taslak korunur ve aynı olayla sürdürülebilir; formdan çıkarken onay istenir.
-
-**S-06 · Olay saati yanlış olabiliyor 📖**
-- Yer: `lib/features/composer/composer_screen.dart:254`
-- EXIF tarihi yoksa taslağın açıldığı an yazılıyor (uygulama dünden açıksa dünün saati). Düzenleme alanı yok; birden çok fotoğrafta sonuncunun saati geçerli oluyor.
-- Beklenen: Olay saati düzenlenebilir; EXIF yoksa ilk fotoğraf ekleme anı kullanılır ve kullanıcıya gösterilir.
-
-**S-07 · "Tüm Yerel Verileri Sil" yarıda kalabiliyor 🔬**
-- Yer: `lib/app/app_controller.dart:258`, `lib/features/profile/profile_screen.dart:193`
-- Anahtar deposu silmede hata verirse geçmiş silinmiyor, kullanıcı hata görmüyor. WebView çerezleri/depolaması ile geçici fotoğraf kopyaları hiç temizlenmiyor.
-- Beklenen: Her adım ayrı denenir, kalanlar kullanıcıya bildirilir; WebView verisi ve uygulamanın geçici fotoğrafları da silinir.
-
-**S-08 · Kayıt hataları gizleniyor 🔬**
-- Yer: `lib/app/app_controller.dart:197`, `lib/features/submission/portal_webview_mobile.dart:373`
-- Profil kaydı başarısız olsa da bellekte kaydedilmiş görünüyor (🔬). Başvuru kaydında hata yakalanmıyor (📖); takip numarası kaybolabilir.
-- Beklenen: Bellek yalnızca başarılı yazmadan sonra değişir; hata gösterilir, takip numarası ekranda kalır.
+Açık P0 maddesi yok (S-01 – S-08 kapatıldı).
 
 ## P1 — Önemli işlev sorunları
 
@@ -66,6 +33,19 @@ Kanıt: 🔬 çalıştırılarak doğrulandı · 📖 kod okumasıyla bulundu ·
 - **S-23 · Fotoğraf kopyalama hatası gizleniyor 📖** Hata olursa olay fotoğrafsız kaydediliyor, kullanıcı bilmiyor (`lib/data/storage/incident_photo_store_mobile.dart:50`).
 - **S-24 · 112 açılış penceresi kapatıcısı fazla geniş 📖📱** Her "Doldur"da açık olan herhangi bir pencerede kutu işaretleyip "Devam Et"e basabiliyor (`assets/adapters/ihbar_112.js:235`). Yalnızca bilinen duyuru penceresine sınırlanmalı; onay pencerelerine dokunmamalı.
 
+**S-33 · KVKK kutuları kullanıcı hiç onaylamadan işaretleniyor 📖** (çözüm yönü kullanıcı kararı, 2026-12-27)
+- Yer: `lib/domain/models/user_profile.dart:35` (`autoCheckConsents = true`), `assets/adapters/bridge360.js:725`, `assets/adapters/ihbar_112.js:781`, `assets/adapters/ulakbel.js:553`, `assets/adapters/universal_ebelediye.js:574` (satırlar commit `04e6e05`)
+- **İstenen akış (kullanıcı):** Aynı form ilk açıldığında KVKK kutusu diğer alanlar gibi gösterilir ve kullanıcı kendisi işaretler. Bu seçim uygulamada saklanır; aynı belediyenin aynı arayüzüne yeniden girildiğinde kutu otomatik işaretlenir.
+- **Koşullar (inceleme önerisi):**
+  1. Kayıt portal + form türü + kutu bazında tutulur; bir kurumun onayı başka kuruma veya kutuya taşınmaz.
+  2. Yalnızca kullanıcının gerçek dokunuşu kaydedilir (`event.isTrusted`); betiğin tıklaması onay sayılmaz. Kullanıcı kutuyu kaldırırsa kayıt silinir.
+  3. Tarihle birlikte kutu metninin ve bağlantılı aydınlatma metninin özeti (hash) saklanır. Metin değişmişse veya okunamıyorsa kutu boş kalır, yeniden sorulur.
+  4. Otomatik işaretlenince "Daha önce <tarih> tarihinde onayladığınız için işaretlendi" gösterilir.
+  5. Yalnızca KVKK/aydınlatma kutuları hatırlanır. "Bilgilerim doğrudur" veya "sorumluluk bana aittir" gibi beyanlar her başvuruda kullanıcıya bırakılır. 112'nin üç kutusunun metni formda doğrulanana kadar hiçbiri hatırlanmaz.
+  6. Kayıtlar cihazda şifreli durur, Profil'den tek tek silinebilir ve "Tüm Yerel Verileri Sil" ile temizlenir.
+- **Geçiş:** Eski `autoCheckConsents: true` değeri onay yerine geçmez; mevcut kullanıcı da her formda bir kez kendisi işaretler. Profildeki anahtar "onaylarımı hatırla" anlamına çevrilir.
+- **Testler:** ilk açılışta boş kalma; ikinci açılışta işaretlenme; metin değişince, başka belediyede ve başka kutuda boş kalma; betik tıklamasının kaydedilmemesi; beyan kutusuna dokunmama; silme sonrası yeniden sorma.
+
 ## P2 — Yayın hazırlığı ve bakım
 
 - **S-25 · Android yayını 📖** Release derlemesi debug anahtarıyla imzalı, simge Flutter varsayılanı, `pubspec.yaml` açıklaması şablon metni, uygulama içinde gizlilik metni yok.
@@ -79,7 +59,6 @@ Kanıt: 🔬 çalıştırılarak doğrulandı · 📖 kod okumasıyla bulundu ·
 
 ## Kullanıcının karar vereceği konular (ajan kendiliğinden yapmaz)
 
-- Projeyi OneDrive dışına taşımak (`.git`, worktree ve büyük `build/` klasörü eşitleniyor).
 - Üst klasördeki `personal_info.json` dosyasını kaldırmak ve OneDrive paylaşım ayarını kontrol etmek.
-- Uygulama başkalarına açılırsa KVKK/açık rıza kutularının otomatik işaretlenmesini varsayılan kapalı yapmak.
+- Uygulama başkalarına açılmadan önce S-33 akışını ve gizlilik metnini bir KVKK uzmanına kontrol ettirmek.
 - Lisans seçimi ve yaklaşık 84 MB'lık mevzuat PDF'lerinin depoda kalıp kalmayacağı.
