@@ -266,14 +266,15 @@
 
   function setAngularInput(el, value) {
     if (!el || value === undefined || value === null || value === "") return false;
+    const expected = String(value);
     el.focus();
     const proto =
       el.tagName === "TEXTAREA"
         ? globalScope.HTMLTextAreaElement?.prototype
         : globalScope.HTMLInputElement?.prototype;
     const setter = proto && Object.getOwnPropertyDescriptor(proto, "value")?.set;
-    if (setter) setter.call(el, String(value));
-    else el.value = String(value);
+    if (setter) setter.call(el, expected);
+    else el.value = expected;
 
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -285,7 +286,154 @@
       } catch (_) {}
     }
     el.dispatchEvent(new Event("blur", { bubbles: true }));
-    return true;
+    // S-15: verify DOM actually accepted the value before reporting filled.
+    const actual = String(el.value === undefined || el.value === null ? "" : el.value);
+    return actual === expected || normAscii(actual) === normAscii(expected);
+  }
+
+  // --- S-33: Per-portal KVKK consent memory helpers ---
+  function hashConsentText(raw) {
+    const clean = normAscii(raw || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < clean.length; i++) {
+      const c = clean.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 ^= c + i;
+      h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+    }
+    return (
+      h1.toString(16).padStart(8, "0") +
+      "-" +
+      h2.toString(16).padStart(8, "0") +
+      "-" +
+      clean.length
+    );
+  }
+
+  function isRememberableKvkkLabel(text) {
+    const norm = normAscii(text || "");
+    if (!norm) return false;
+    const hasKvkk =
+      norm.includes("KVKK") ||
+      norm.includes("AYDINLATMA") ||
+      norm.includes("KISISEL VERI") ||
+      norm.includes("6698") ||
+      norm.includes("ACIK RIZA") ||
+      norm.includes("GIZLILIK");
+    if (!hasKvkk) return false;
+    const hasDeclaration =
+      norm.includes("BILGILERIM DOGRUDUR") ||
+      norm.includes("DOGRU OLDUGUNU") ||
+      norm.includes("SORUMLULUK") ||
+      norm.includes("SORUMLULUGU") ||
+      norm.includes("BEYAN EDERIM") ||
+      norm.includes("TAAHHUT");
+    return !hasDeclaration;
+  }
+
+  function extractCheckboxConsentMeta(box, fallbackKey) {
+    const container =
+      (box.closest && box.closest("label, .checkbox, .form-group")) ||
+      box.parentElement ||
+      box;
+    const labelText = String(container?.textContent || "").replace(/\s+/g, " ").trim();
+    const links = container?.querySelectorAll
+      ? Array.from(container.querySelectorAll("a[href]"))
+          .map((a) => String(a.getAttribute?.("href") || a.href || "").trim())
+          .filter(Boolean)
+          .join("|")
+      : "";
+    const combined = links ? labelText + " | " + links : labelText;
+    const textHash = hashConsentText(combined);
+    const key = box.id || box.name || fallbackKey || "kvkk";
+    return {
+      key: String(key),
+      labelText,
+      labelPreview: labelText.slice(0, 80),
+      textHash,
+      rememberable: Boolean(textHash && isRememberableKvkkLabel(labelText)),
+    };
+  }
+
+  function bindConsentListener(box, meta, payload) {
+    if (!box || !meta.rememberable || !meta.textHash) return;
+    if (box.dataset && box.dataset.sikayetConsentBound === "1") return;
+    if (typeof box.addEventListener !== "function") return;
+    if (box.dataset) box.dataset.sikayetConsentBound = "1";
+    box.addEventListener("change", (ev) => {
+      if (!ev || ev.isTrusted !== true || box.__sikayetScriptClick === true) {
+        return;
+      }
+      if (!globalScope.SikayetBridge || !globalScope.SikayetBridge.postMessage) {
+        return;
+      }
+      globalScope.SikayetBridge.postMessage(
+        JSON.stringify({
+          type: "consentEvent",
+          action: box.checked ? "approve" : "revoke",
+          portalId: payload.portalId || "",
+          formType: payload.formType || (payload.isV2 ? "bridge360_v2" : "bridge360_v1"),
+          checkboxKey: meta.key,
+          textHash: meta.textHash,
+          labelPreview: meta.labelPreview,
+        })
+      );
+    });
+  }
+
+  function handleKvkkCheckboxesWithMemory(boxes, payload) {
+    const rememberedMap =
+      payload.autoCheckConsents === true &&
+      payload.rememberedConsents &&
+      typeof payload.rememberedConsents === "object"
+        ? payload.rememberedConsents
+        : {};
+    let autoCheckedCount = 0;
+    let failedReadback = 0;
+    let approvedDate = "";
+    boxes.forEach((box, idx) => {
+      const meta = extractCheckboxConsentMeta(box, "kvkk_" + idx);
+      bindConsentListener(box, meta, payload);
+      if (!meta.rememberable || !meta.textHash) return;
+      const saved = rememberedMap[meta.key];
+      if (saved && saved.textHash && saved.textHash === meta.textHash) {
+        if (!box.checked) {
+          box.__sikayetScriptClick = true;
+          try {
+            box.click();
+          } finally {
+            box.__sikayetScriptClick = false;
+          }
+        }
+        if (box.checked === true) {
+          autoCheckedCount++;
+          approvedDate = approvedDate || String(saved.approvedDate || "");
+        } else {
+          failedReadback++;
+        }
+      }
+    });
+    if (failedReadback > 0) {
+      return {
+        status: "missing",
+        detail: "KVKK kutusu otomatik işaretlenemedi; kendiniz işaretleyin",
+      };
+    }
+    if (autoCheckedCount > 0) {
+      return {
+        status: "filled",
+        detail: approvedDate
+          ? "Daha önce " + approvedDate + " tarihinde onayladığınız için işaretlendi"
+          : "Daha önce onayladığınız için işaretlendi",
+      };
+    }
+    return {
+      status: "manual",
+      detail: "KVKK onay kutusunu kendiniz işaretleyin",
+    };
   }
 
   function setNativeSelectByText(selectEl, text) {
@@ -483,7 +631,8 @@
         currentVal &&
         currentVal !== initialVal &&
         !currentVal.includes("SECINIZ") &&
-        !currentVal.includes("MAHALLE")
+        currentVal !== "MAHALLE" &&
+        currentVal !== "MAHALLE SECINIZ"
       ) {
         obs.disconnect();
         activeManualWatcher = null;
@@ -552,20 +701,37 @@
         });
       }
 
-      // 1. İçerik Türü
+      // 1. İçerik Türü (S-15: only click single-radio wrappers, exact match before includes)
       const targetContent = normAscii(payload.contentType || "ŞİKAYET");
       const wrappers = Array.from(document.querySelectorAll("span, label"));
-      let radioSelected = false;
+      let exactRadio = null;
+      let partialRadio = null;
       for (const sp of wrappers) {
-        const txt = normAscii(sp.textContent);
-        if (txt === targetContent || txt.includes(targetContent)) {
-          const radio = sp.querySelector('input[type="radio"]');
-          if (radio) {
-            radio.click();
-            radioSelected = true;
-            break;
-          }
+        const radios = sp.querySelectorAll
+          ? Array.from(sp.querySelectorAll('input[type="radio"]'))
+          : [];
+        if (radios.length === 0) {
+          const single = sp.querySelector ? sp.querySelector('input[type="radio"]') : null;
+          if (single) radios.push(single);
         }
+        if (radios.length !== 1) continue;
+        const txt = normAscii(sp.textContent);
+        if (txt === targetContent && !exactRadio) {
+          exactRadio = radios[0];
+          break;
+        }
+        if (txt.includes(targetContent) && !partialRadio) {
+          partialRadio = radios[0];
+        }
+      }
+      const chosenRadio = exactRadio || partialRadio;
+      let radioSelected = false;
+      if (chosenRadio) {
+        if (!chosenRadio.checked && typeof chosenRadio.click === "function") {
+          chosenRadio.click();
+        }
+        radioSelected =
+          chosenRadio.checked === undefined ? true : chosenRadio.checked === true;
       }
       record(
         "contentType",
@@ -722,8 +888,7 @@
         "⚠️ Açıklama metnini yapıştırın"
       );
 
-      // 10. KVKK onayları (v2'de ng-repeat ile birden fazla onay kutusu olabilir)
-      const autoCheckConsents = payload.autoCheckConsents !== false;
+      // 10. KVKK onayları (S-33: ilk açılışta kullanıcı işaretler; aynı portal+form+metin hash'i ile hatırlanır)
       const kvkkNodes = Array.from(
         document.querySelectorAll(
           'input#isKvkk, input[ng-model="kvkk.isKvkk"], input[ng-change="kvkkChanged()"]'
@@ -733,19 +898,11 @@
       for (const el of kvkkNodes) {
         if (!uniqueKvkk.includes(el)) uniqueKvkk.push(el);
       }
-      if (autoCheckConsents && uniqueKvkk.length > 0) {
-        uniqueKvkk.forEach((box) => {
-          if (!box.checked) box.click();
-        });
-        record(
-          "kvkk",
-          "KVKK Onayı",
-          "filled",
-          true,
-          uniqueKvkk.length > 1 ? uniqueKvkk.length + " onay işaretlendi" : ""
-        );
+      if (uniqueKvkk.length > 0) {
+        const kvkkRes = handleKvkkCheckboxesWithMemory(uniqueKvkk, payload);
+        record("kvkk", "KVKK Onayı", kvkkRes.status, true, kvkkRes.detail);
       } else {
-        record("kvkk", "KVKK Onayı", "manual", true, "Kullanıcı onayı bekliyor");
+        record("kvkk", "KVKK Onayı", "manual", true, "KVKK onay kutusunu kendiniz işaretleyin");
       }
 
       // 11. Highlight Fotoğraf Yükle button ONLY if photos have not been uploaded yet
@@ -855,6 +1012,9 @@
       parseStreetCanonical,
       pickBestStreetOption,
       selectUiSelect,
+      hashConsentText,
+      isRememberableKvkkLabel,
+      setAngularInput,
       runAutofill,
     };
   }

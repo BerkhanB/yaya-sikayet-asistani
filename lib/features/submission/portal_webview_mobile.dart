@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -9,11 +10,14 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../app/app_controller.dart';
 import '../../core/validators/safe_path_validator.dart';
+import '../../data/storage/consent_memory_repository.dart';
 import '../../domain/models/complaint_draft.dart';
 import '../../domain/models/complaint_record.dart';
 import '../../domain/models/complaint_template.dart';
+import '../../portals/bridge360_adapter.dart';
 import '../../portals/portal_adapter.dart';
 import '../../portals/portal_security_guard.dart';
+import '../../portals/ulakbel_adapter.dart';
 import '../../portals/whatsapp_adapter.dart';
 import 'portal_submission_result.dart';
 
@@ -66,6 +70,63 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       .where((id) => !_completedPortalIds.contains(id))
       .toList(growable: false);
 
+  String _formTypeFor(PortalAdapter portal) {
+    if (portal is Bridge360PortalAdapter) {
+      return portal.config.isV2 ? 'bridge360_v2' : 'bridge360_v1';
+    }
+    if (portal is UlakbelPortalAdapter) {
+      return portal.config.isWebForm ? 'ulakbel_webform' : 'ulakbel_webbasvuru';
+    }
+    if (portal.autofillScriptAsset.contains('universal_ebelediye')) {
+      return 'universal_ebelediye';
+    }
+    return portal.id;
+  }
+
+  Future<void> _handleBridgeMessage(
+    String rawMessage,
+    PortalAdapter expectedPortal,
+  ) async {
+    try {
+      final decoded = jsonDecode(rawMessage);
+      if (decoded is Map<String, dynamic> &&
+          decoded['type'] == 'consentEvent') {
+        final portalId = (decoded['portalId'] ?? '').toString();
+        final formType = (decoded['formType'] ?? '').toString();
+        final checkboxKey = (decoded['checkboxKey'] ?? '').toString();
+        final textHash = (decoded['textHash'] ?? '').toString();
+        final action = (decoded['action'] ?? '').toString();
+        final labelPreview = (decoded['labelPreview'] ?? '').toString();
+        if (portalId != expectedPortal.id ||
+            formType.isEmpty ||
+            checkboxKey.isEmpty ||
+            textHash.isEmpty) {
+          return;
+        }
+        if (action == 'approve' && widget.controller.profile.autoCheckConsents) {
+          await widget.controller.recordConsentApproval(
+            ConsentApprovalRecord(
+              portalId: portalId,
+              formType: formType,
+              checkboxKey: checkboxKey,
+              textHash: textHash,
+              approvedAt: DateTime.now(),
+              labelPreview: labelPreview,
+            ),
+          );
+        } else if (action == 'revoke') {
+          await widget.controller.revokeConsentApproval(
+            '$portalId|$formType|$checkboxKey',
+          );
+        }
+        return;
+      }
+    } catch (_) {
+      // Fall through to report parser
+    }
+    _handleAutofillResult(rawMessage);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -109,7 +170,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
             }
             return;
           }
-          _handleAutofillResult(msg.message);
+          await _handleBridgeMessage(msg.message, expectedPortal);
         },
       )
       ..setNavigationDelegate(
@@ -324,6 +385,13 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
           draft: widget.draft,
           template: widget.template,
         ),
+      );
+      final formType = _formTypeFor(portal);
+      payload['portalId'] = portal.id;
+      payload['formType'] = formType;
+      payload['rememberedConsents'] = widget.controller.rememberedConsentsFor(
+        portalId: portal.id,
+        formType: formType,
       );
       payload['photosAlreadyUploaded'] = _photosAttachedForCurrentPortal;
 

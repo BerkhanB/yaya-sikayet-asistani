@@ -21,8 +21,6 @@ Açık P0 maddesi yok (S-01 – S-08 kapatıldı).
 - **S-11 · Geçersiz plaka onaylı ekleniyor 🔬** `formatTurkishPlate` "asdf" için `null` dönüyor ama ekranlar ham metni kabul ediyor (`lib/features/composer/composer_screen.dart:780`, `lib/features/composer/plate_verification_dialog.dart:149`). Ekrandaki örnek "34 ABC 1234" ve "34 A 12345" de reddediliyor; geçerli harf/rakam gruplarını resmi kaynaktan doğrula. Yabancı/özel plaka için açık onay iste.
 - **S-12 · Kaydedilen profil açık taslağa yansımıyor 🔬** İlk kullanımda ilçe Beşiktaş kalıyor. Yalnızca dokunulmamış taslak güncellenmeli.
 - **S-13 · Aynı plaka için yanlış atıf 🔬** Olay başka yerdeyken "bu konu/konum hakkında… sorun devam etmektedir" yazılıyor (`lib/data/history/history_matcher.dart:241`). Plaka eşleşmesi için ayrı cümle gerekir.
-- **S-14 · 112 adım izleyicisi çoğalıyor 🔬** Her "Doldur" yeni bir `setInterval` başlatıyor; önceki adıma dönünce elle düzeltilen alanlar da yeniden doldurulabiliyor (`assets/adapters/ihbar_112.js:817`).
-- **S-15 · Bridge360 "dolduruldu" bilgisi doğrulanmıyor 📖📱** Değer, seçim ve KVKK kutusu geri okunmuyor. İçerik türünde dış kapsayıcı eşleşirse ilk seçenek işaretlenebilir (`assets/adapters/bridge360.js:562`). Adında "MAHALLE" geçen seçimde devam izleyicisi çalışmıyor (`:486`).
 - **S-16 · Gönderim öncesi zorunlu alan denetimi yok 📖** Mahalle ve profil eksikken portal açılıyor. `isReadyForBesiktas` ve `isReadyFor112` hiç kullanılmıyor; ikincisi zorunlu e-postayı da denetlemiyor (`lib/domain/models/user_profile.dart:47`).
 - **S-17 · WebView bağlantı hatası ekranı yok 📖** Ağ/HTTP hatasında yeniden dene seçeneği gösterilmeli, doldurma çalışmamalı.
 - **S-18 · Portal fotoğraf aktarımı 📖📱** HEIC, 112 için JPG/PNG'ye çevrilmiyor. Taslakta fotoğraf varsa dosya seçici hep onları veriyor, başka dosya seçilemiyor; tek dosya kabul eden alanlar dikkate alınmıyor (`lib/features/submission/portal_webview_mobile.dart:155`).
@@ -31,20 +29,6 @@ Açık P0 maddesi yok (S-01 – S-08 kapatıldı).
 - **S-21 · İstanbul dışı konumda il düzeltilemiyor 📖** GPS başka il bulursa ekranda ili değiştirecek alan yok, ilçe listesi yalnızca İstanbul.
 - **S-22 · Açılış hatasında sonsuz bekleme 📖** `initialize` içinde hata olursa yükleme simgesi kalıyor (`lib/app/app_controller.dart:158`).
 - **S-23 · Fotoğraf kopyalama hatası gizleniyor 📖** Hata olursa olay fotoğrafsız kaydediliyor, kullanıcı bilmiyor (`lib/data/storage/incident_photo_store_mobile.dart:50`).
-- **S-24 · 112 açılış penceresi kapatıcısı fazla geniş 📖📱** Her "Doldur"da açık olan herhangi bir pencerede kutu işaretleyip "Devam Et"e basabiliyor (`assets/adapters/ihbar_112.js:235`). Yalnızca bilinen duyuru penceresine sınırlanmalı; onay pencerelerine dokunmamalı.
-
-**S-33 · KVKK kutuları kullanıcı hiç onaylamadan işaretleniyor 📖** (çözüm yönü kullanıcı kararı, 2026-12-27)
-- Yer: `lib/domain/models/user_profile.dart:35` (`autoCheckConsents = true`), `assets/adapters/bridge360.js:725`, `assets/adapters/ihbar_112.js:781`, `assets/adapters/ulakbel.js:553`, `assets/adapters/universal_ebelediye.js:574` (satırlar commit `04e6e05`)
-- **İstenen akış (kullanıcı):** Aynı form ilk açıldığında KVKK kutusu diğer alanlar gibi gösterilir ve kullanıcı kendisi işaretler. Bu seçim uygulamada saklanır; aynı belediyenin aynı arayüzüne yeniden girildiğinde kutu otomatik işaretlenir.
-- **Koşullar (inceleme önerisi):**
-  1. Kayıt portal + form türü + kutu bazında tutulur; bir kurumun onayı başka kuruma veya kutuya taşınmaz.
-  2. Yalnızca kullanıcının gerçek dokunuşu kaydedilir (`event.isTrusted`); betiğin tıklaması onay sayılmaz. Kullanıcı kutuyu kaldırırsa kayıt silinir.
-  3. Tarihle birlikte kutu metninin ve bağlantılı aydınlatma metninin özeti (hash) saklanır. Metin değişmişse veya okunamıyorsa kutu boş kalır, yeniden sorulur.
-  4. Otomatik işaretlenince "Daha önce <tarih> tarihinde onayladığınız için işaretlendi" gösterilir.
-  5. Yalnızca KVKK/aydınlatma kutuları hatırlanır. "Bilgilerim doğrudur" veya "sorumluluk bana aittir" gibi beyanlar her başvuruda kullanıcıya bırakılır. 112'nin üç kutusunun metni formda doğrulanana kadar hiçbiri hatırlanmaz.
-  6. Kayıtlar cihazda şifreli durur, Profil'den tek tek silinebilir ve "Tüm Yerel Verileri Sil" ile temizlenir.
-- **Geçiş:** Eski `autoCheckConsents: true` değeri onay yerine geçmez; mevcut kullanıcı da her formda bir kez kendisi işaretler. Profildeki anahtar "onaylarımı hatırla" anlamına çevrilir.
-- **Testler:** ilk açılışta boş kalma; ikinci açılışta işaretlenme; metin değişince, başka belediyede ve başka kutuda boş kalma; betik tıklamasının kaydedilmemesi; beyan kutusuna dokunmama; silme sonrası yeniden sorma.
 
 ## P2 — Yayın hazırlığı ve bakım
 

@@ -518,9 +518,9 @@ class ProfileScreenState extends State<ProfileScreen> {
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('KVKK ve onay kutularını otomatik işaretle'),
+            title: const Text('Onayladığım KVKK kutularını hatırla'),
             subtitle: const Text(
-              'Kapatırsanız KVKK / açık rıza kutularını formda kendiniz işaretlersiniz.',
+              'İlk başvuruda KVKK kutusunu kendiniz işaretlersiniz; aynı belediyede metin değişmedikçe sonraki başvurularda tarih bilgisiyle otomatik işaretlenir.',
             ),
             value: _autoCheckConsents,
             onChanged: (v) {
@@ -528,6 +528,36 @@ class ProfileScreenState extends State<ProfileScreen> {
               _notifyDirty();
             },
           ),
+          if (widget.controller.consentApprovals.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Hatırlanan KVKK Onayları (${widget.controller.consentApprovals.length})',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            ...widget.controller.consentApprovals.map(
+              (rec) => ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.verified_user_outlined, size: 18),
+                title: Text(
+                  '${widget.controller.portalRegistry.displayNameFor(rec.portalId)} • ${rec.formattedDate}',
+                ),
+                subtitle: Text(
+                  rec.labelPreview.isNotEmpty ? rec.labelPreview : rec.checkboxKey,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: IconButton(
+                  tooltip: 'Onayı unut',
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  onPressed: () async {
+                    await widget.controller.revokeConsentApproval(rec.compositeKey);
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ),
+            ),
+          ],
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('GPS koordinatından otomatik adres çöz'),

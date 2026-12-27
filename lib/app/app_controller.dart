@@ -10,6 +10,7 @@ import '../data/geo/istanbul_address_directory.dart';
 import '../data/history/history_matcher.dart';
 import '../data/share/share_intake_factory.dart';
 import '../data/storage/aes_gcm_cipher.dart';
+import '../data/storage/consent_memory_repository.dart';
 import '../data/storage/incident_photo_store_factory.dart';
 import '../data/storage/local_draft_repository.dart';
 import '../data/storage/local_history_repository.dart';
@@ -46,6 +47,7 @@ class AppController extends ChangeNotifier {
   final ProfileRepository profileRepo;
   final HistoryRepository historyRepo;
   final LocalDraftRepository draftRepo;
+  final ConsentMemoryRepository consentRepo;
   final PlatformIncidentPhotoStore photoStore;
   final Future<void> Function() webViewDataCleaner;
   final TemplateEngine templateEngine;
@@ -62,6 +64,7 @@ class AppController extends ChangeNotifier {
   List<ComplaintTemplate> templates = const [];
   List<String> besiktasNeighborhoods = const [];
   List<ComplaintRecord> history = const [];
+  List<ConsentApprovalRecord> consentApprovals = const [];
   SavedDraftEntry? pendingRecoveredDraft;
 
   List<String> pendingSharedPhotos = const [];
@@ -112,6 +115,8 @@ class AppController extends ChangeNotifier {
     }
     final draftErr = draftRepo.lastError;
     if (draftErr != null && draftErr.isNotEmpty) warnings.add(draftErr);
+    final consentErr = consentRepo.lastError;
+    if (consentErr != null && consentErr.isNotEmpty) warnings.add(consentErr);
     if (warnings.isEmpty) return null;
     return warnings.join('\n');
   }
@@ -122,6 +127,7 @@ class AppController extends ChangeNotifier {
     required this.profileRepo,
     required this.historyRepo,
     required this.draftRepo,
+    required this.consentRepo,
     required this.photoStore,
     required this.webViewDataCleaner,
     required this.templateEngine,
@@ -139,6 +145,7 @@ class AppController extends ChangeNotifier {
     ProfileRepository? profileRepo,
     HistoryRepository? historyRepo,
     LocalDraftRepository? draftRepo,
+    ConsentMemoryRepository? consentRepo,
     PlatformIncidentPhotoStore? photoStore,
     Future<void> Function()? webViewDataCleaner,
     TemplateEngine? templateEngine,
@@ -161,6 +168,8 @@ class AppController extends ChangeNotifier {
           historyRepo ?? LocalHistoryRepository(secureStore: store, cipher: cipher),
       draftRepo:
           draftRepo ?? LocalDraftRepository(secureStore: store, cipher: cipher),
+      consentRepo: consentRepo ??
+          ConsentMemoryRepository(secureStore: store, cipher: cipher),
       photoStore: photoStore ?? PlatformIncidentPhotoStore(),
       webViewDataCleaner:
           webViewDataCleaner ?? (() => PlatformWebViewDataCleaner().clearAll()),
@@ -183,6 +192,7 @@ class AppController extends ChangeNotifier {
       historyRepo.loadAll(),
       draftRepo.loadIfFresh(),
       addressDirectory.loadNeighborhoods(),
+      consentRepo.loadAll(),
     ]);
 
     profile = results[0] as UserProfile;
@@ -190,6 +200,7 @@ class AppController extends ChangeNotifier {
     besiktasNeighborhoods = results[2] as List<String>;
     history = results[3] as List<ComplaintRecord>;
     pendingRecoveredDraft = results[4] as SavedDraftEntry?;
+    consentApprovals = results[6] as List<ConsentApprovalRecord>;
 
     final defaultDist = profile.defaultDistrict.trim().isNotEmpty
         ? profile.defaultDistrict
@@ -218,6 +229,33 @@ class AppController extends ChangeNotifier {
     final photos = List<String>.from(pendingSharedPhotos);
     pendingSharedPhotos = const [];
     return photos;
+  }
+
+  Map<String, Map<String, String>> rememberedConsentsFor({
+    required String portalId,
+    required String formType,
+  }) {
+    if (!profile.autoCheckConsents) return const {};
+    final result = <String, Map<String, String>>{};
+    for (final rec in consentApprovals) {
+      if (rec.portalId == portalId && rec.formType == formType) {
+        result[rec.checkboxKey] = {
+          'textHash': rec.textHash,
+          'approvedDate': rec.formattedDate,
+        };
+      }
+    }
+    return result;
+  }
+
+  Future<void> recordConsentApproval(ConsentApprovalRecord record) async {
+    consentApprovals = await consentRepo.recordApproval(record);
+    notifyListeners();
+  }
+
+  Future<void> revokeConsentApproval(String compositeKey) async {
+    consentApprovals = await consentRepo.revokeApproval(compositeKey);
+    notifyListeners();
   }
 
   Future<void> saveProfile(UserProfile updated) async {
@@ -305,6 +343,7 @@ class AppController extends ChangeNotifier {
         await runStep('Taslak deposu', draftRepo.clearSaved);
         profileCleared = await runStep('Profil deposu', profileRepo.clear);
         historyCleared = await runStep('Geçmiş deposu', historyRepo.clearAll);
+        await runStep('KVKK onay kayıtları', consentRepo.clearAll);
         await runStep('Kayıtlı fotoğraflar', photoStore.clearAll);
         await runStep('Geçici fotoğraflar', photoStore.clearTemporaryPhotos);
         await runStep('WebView oturum ve çerez verileri', webViewDataCleaner);
@@ -317,6 +356,7 @@ class AppController extends ChangeNotifier {
       if (historyCleared) {
         history = const [];
       }
+      consentApprovals = const [];
       pendingRecoveredDraft = null;
       pendingSharedPhotos = const [];
       _dataWipeEpoch++;

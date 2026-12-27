@@ -571,8 +571,48 @@
         descEl
       );
 
-      // 5. Yalnızca açık KVKK onay kutularını işaretle (#uyrukCheckbox ve #GizliSikayet'e ASLA dokunma!)
-      const autoCheckConsents = payload.autoCheckConsents !== false;
+      // 5. S-33: Yalnızca açık KVKK onay kutularını hatırla ve sonraki açılışlarda işaretle
+      // (#uyrukCheckbox ve #GizliSikayet'e ASLA dokunma!)
+      function hashConsentTextLocal(raw) {
+        const clean = normAscii(raw || "").replace(/\s+/g, " ").trim();
+        if (!clean) return "";
+        let h1 = 0x811c9dc5;
+        let h2 = 0x01000193;
+        for (let i = 0; i < clean.length; i++) {
+          const c = clean.charCodeAt(i);
+          h1 ^= c;
+          h1 = Math.imul(h1, 0x01000193) >>> 0;
+          h2 ^= c + i;
+          h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+        }
+        return (
+          h1.toString(16).padStart(8, "0") +
+          "-" +
+          h2.toString(16).padStart(8, "0") +
+          "-" +
+          clean.length
+        );
+      }
+      function isRememberableKvkkLocal(text) {
+        const norm = normAscii(text || "");
+        if (!norm) return false;
+        const hasKvkk =
+          norm.includes("KVKK") ||
+          norm.includes("AYDINLATMA") ||
+          norm.includes("KISISEL VERI") ||
+          norm.includes("6698") ||
+          norm.includes("ACIK RIZA") ||
+          norm.includes("GIZLILIK");
+        if (!hasKvkk) return false;
+        return !(
+          norm.includes("BILGILERIM DOGRUDUR") ||
+          norm.includes("DOGRU OLDUGUNU") ||
+          norm.includes("SORUMLULUK") ||
+          norm.includes("SORUMLULUGU") ||
+          norm.includes("BEYAN EDERIM") ||
+          norm.includes("TAAHHUT")
+        );
+      }
       const kvkkBoxes = Array.from(
         document.querySelectorAll(
           'input[type="checkbox"][id*="kvkk" i], input[type="checkbox"][name*="kvkk" i]'
@@ -581,13 +621,104 @@
         (el) => el.id !== "uyrukCheckbox" && el.id !== "GizliSikayet"
       );
       if (kvkkBoxes.length > 0) {
-        if (autoCheckConsents) {
-          kvkkBoxes.forEach((box) => {
-            if (!box.checked) box.click();
-          });
-          record("kvkk", "KVKK Onayı", "filled", true);
+        const rememberedMap =
+          payload.autoCheckConsents === true &&
+          payload.rememberedConsents &&
+          typeof payload.rememberedConsents === "object"
+            ? payload.rememberedConsents
+            : {};
+        let autoChecked = 0;
+        let approvedDate = "";
+        let failedReadback = 0;
+        kvkkBoxes.forEach((box, idx) => {
+          const container =
+            (box.closest && box.closest("label, .form-group, .checkbox, div")) ||
+            box.parentElement ||
+            box;
+          const labelText = String(container?.textContent || "")
+            .replace(/\s+/g, " ")
+            .trim();
+          const links = container?.querySelectorAll
+            ? Array.from(container.querySelectorAll("a[href]"))
+                .map((a) => String(a.getAttribute?.("href") || a.href || "").trim())
+                .filter(Boolean)
+                .join("|")
+            : "";
+          const textHash = hashConsentTextLocal(
+            links ? labelText + " | " + links : labelText
+          );
+          const key = String(box.id || box.name || "kvkk_" + idx);
+          const rememberable = Boolean(textHash && isRememberableKvkkLocal(labelText));
+          if (
+            rememberable &&
+            typeof box.addEventListener === "function" &&
+            !(box.dataset && box.dataset.sikayetConsentBound === "1")
+          ) {
+            if (box.dataset) box.dataset.sikayetConsentBound = "1";
+            box.addEventListener("change", (ev) => {
+              if (!ev || ev.isTrusted !== true || box.__sikayetScriptClick === true) {
+                return;
+              }
+              if (!globalScope.SikayetBridge || !globalScope.SikayetBridge.postMessage) {
+                return;
+              }
+              globalScope.SikayetBridge.postMessage(
+                JSON.stringify({
+                  type: "consentEvent",
+                  action: box.checked ? "approve" : "revoke",
+                  portalId: payload.portalId || "",
+                  formType: payload.formType || "universal_ebelediye",
+                  checkboxKey: key,
+                  textHash,
+                  labelPreview: labelText.slice(0, 80),
+                })
+              );
+            });
+          }
+          const saved = rememberedMap[key];
+          if (rememberable && saved && saved.textHash && saved.textHash === textHash) {
+            if (!box.checked) {
+              box.__sikayetScriptClick = true;
+              try {
+                box.click();
+              } finally {
+                box.__sikayetScriptClick = false;
+              }
+            }
+            if (box.checked === true) {
+              autoChecked++;
+              approvedDate = approvedDate || String(saved.approvedDate || "");
+            } else {
+              failedReadback++;
+            }
+          }
+        });
+        if (failedReadback > 0) {
+          record(
+            "kvkk",
+            "KVKK Onayı",
+            "missing",
+            true,
+            "KVKK kutusu otomatik işaretlenemedi; kendiniz işaretleyin"
+          );
+        } else if (autoChecked > 0) {
+          record(
+            "kvkk",
+            "KVKK Onayı",
+            "filled",
+            true,
+            approvedDate
+              ? "Daha önce " + approvedDate + " tarihinde onayladığınız için işaretlendi"
+              : "Daha önce onayladığınız için işaretlendi"
+          );
         } else {
-          record("kvkk", "KVKK Onayı", "manual", true, "Kullanıcı onayı bekliyor");
+          record(
+            "kvkk",
+            "KVKK Onayı",
+            "manual",
+            true,
+            "KVKK onay kutusunu kendiniz işaretleyin"
+          );
         }
       }
 

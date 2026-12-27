@@ -230,7 +230,8 @@
   }
 
   /**
-   * Dismisses the initial "HAYAT 112 Mobil Uygulaması Yayında!" splash modal if open.
+   * Dismisses ONLY the known "HAYAT 112 Mobil Uygulaması Yayında!" splash modal.
+   * S-24: never touches confirmation dialogs or unknown modals.
    */
   async function dismissSplashModal() {
     if (typeof document === "undefined") return;
@@ -238,7 +239,20 @@
       const modal = document.querySelector('.ant-modal[role="dialog"], .ant-modal');
       if (!modal) return;
 
-      // Optional "Bir daha gösterme" checkbox
+      const modalText = normAscii(modal.textContent || "");
+      const isKnownSplash =
+        modalText.includes("HAYAT 112") ||
+        modalText.includes("MOBIL UYGULAMASI YAYINDA");
+      const isConfirmationModal =
+        modalText.includes("EMIN MISINIZ") ||
+        modalText.includes("ONAYLIYOR") ||
+        modalText.includes("IPTAL ET") ||
+        modalText.includes("SILMEK");
+      if (!isKnownSplash || isConfirmationModal) {
+        return;
+      }
+
+      // Optional "Bir daha gösterme" checkbox inside the known announcement modal only
       const cb = modal.querySelector('input[type="checkbox"]');
       if (cb && !cb.checked) cb.click();
 
@@ -778,27 +792,15 @@
       );
     }
 
-    // Checkboxes #kvkk1, #kvkk2, #kvkk3 (click input directly so Aydınlatma Metni modal doesn't intercept)
-    const autoCheckConsents = payload.autoCheckConsents !== false;
-    if (autoCheckConsents) {
-      let checked = 0;
-      for (const id of ["kvkk1", "kvkk2", "kvkk3"]) {
-        const cb = document.getElementById(id);
-        if (cb) {
-          if (!cb.checked) cb.click();
-          if (cb.checked === true) checked++;
-        }
-      }
-      record(
-        "consents",
-        "Onaylar (KVKK / Sorumluluk)",
-        checked === 3 ? "filled" : "missing",
-        true,
-        checked < 3 ? "Bazı onay kutuları işaretlenemedi (" + checked + "/3)" : ""
-      );
-    } else {
-      record("consents", "Onaylar", "manual", true, "Onay kutularını işaretleyin");
-    }
+    // S-33: Until all three 112 checkbox texts are verified on-device,
+    // never auto-check or remember #kvkk1, #kvkk2, #kvkk3.
+    record(
+      "consents",
+      "Onaylar (KVKK / Sorumluluk)",
+      "manual",
+      true,
+      "Onay kutularını kendiniz işaretleyin"
+    );
 
     record(
       "captcha",
@@ -809,28 +811,55 @@
     );
   }
 
-  // Automatic Next.js SPA step-transition watcher (Step 1 -> Step 2 -> Step 3)
-  let stepWatcherInterval = null;
-  let lastKnownStep = null;
-  let lastSavedPayload = null;
+  // S-14: Singleton Next.js SPA step-transition watcher on window/globalScope.
+  // Prevents duplicate intervals on repeated "Doldur" taps and avoids overwriting
+  // already-filled steps when navigating back.
+  function getWatcherState() {
+    if (!globalScope.__sikayet112State) {
+      globalScope.__sikayet112State = {
+        intervalId: null,
+        lastKnownStep: null,
+        lastSavedPayload: null,
+        filledSteps: new Set(),
+      };
+    }
+    return globalScope.__sikayet112State;
+  }
 
   function ensureStepWatcher(payload) {
-    lastSavedPayload = payload;
-    lastKnownStep = detectCurrentStep();
-    if (stepWatcherInterval || typeof setInterval === "undefined") return;
-    stepWatcherInterval = setInterval(async () => {
+    const state = getWatcherState();
+    state.lastSavedPayload = payload;
+    const currentNow = detectCurrentStep();
+    state.lastKnownStep = currentNow;
+    if (currentNow !== "unknown") {
+      state.filledSteps.add(currentNow);
+    }
+    if (state.intervalId) {
+      clearInterval(state.intervalId);
+      state.intervalId = null;
+    }
+    if (typeof setInterval === "undefined") return;
+    state.intervalId = setInterval(async () => {
       const host = (globalScope.location?.hostname || "").toLowerCase();
       if (host && host !== "ihbar.ng112.gov.tr") {
-        clearInterval(stepWatcherInterval);
-        stepWatcherInterval = null;
-        lastSavedPayload = null;
+        clearInterval(state.intervalId);
+        state.intervalId = null;
+        state.lastSavedPayload = null;
         return;
       }
       const current = detectCurrentStep();
-      if (current !== "unknown" && current !== lastKnownStep && lastSavedPayload) {
-        lastKnownStep = current;
+      if (
+        current !== "unknown" &&
+        current !== state.lastKnownStep &&
+        state.lastSavedPayload
+      ) {
+        state.lastKnownStep = current;
+        if (state.filledSteps.has(current)) {
+          return;
+        }
+        state.filledSteps.add(current);
         await sleep(350);
-        const res = await runAutofill(lastSavedPayload);
+        const res = await runAutofill(state.lastSavedPayload);
         if (globalScope.SikayetBridge && globalScope.SikayetBridge.postMessage) {
           globalScope.SikayetBridge.postMessage(res);
         }
@@ -958,13 +987,19 @@
       parseStreetCanonical,
       pickBestStreetOption,
       detectCurrentStep,
+      dismissSplashModal,
       validatePhotoFiles,
       inspectAntUploadState,
       runAutofill,
+      getWatcherState,
       stopStepWatcher: () => {
-        if (stepWatcherInterval) {
-          clearInterval(stepWatcherInterval);
-          stepWatcherInterval = null;
+        const state = globalScope.__sikayet112State;
+        if (state && state.intervalId) {
+          clearInterval(state.intervalId);
+          state.intervalId = null;
+        }
+        if (state && state.filledSteps) {
+          state.filledSteps.clear();
         }
       },
     };

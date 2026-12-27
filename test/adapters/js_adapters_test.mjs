@@ -88,8 +88,10 @@ test("bridge360 v2 checks multiple kvkk checkboxes, fills form.address, and reco
   });
   const parsed = JSON.parse(raw);
   assert.equal(parsed.ok, true);
-  assert.equal(kvkk1.checked, true);
-  assert.equal(kvkk2.checked, true);
+  // S-33: Without a prior per-portal approval hash, KVKK boxes stay unchecked (manual).
+  assert.equal(kvkk1.checked, false);
+  assert.equal(kvkk2.checked, false);
+  assert.equal(parsed.fields.find((f) => f.key === "kvkk").status, "manual");
   assert.equal(extraAddressEl.value, "Metro çıkışı yanı");
   const smsField = parsed.fields.find((f) => f.key === "smsOtp");
   assert.ok(smsField);
@@ -465,7 +467,8 @@ test("ihbar112 v1.1.39 Step 3 fails ok:false when mandatory email or kvkk checkb
   const parsed = JSON.parse(raw);
   assert.equal(parsed.ok, false);
   assert.equal(parsed.fields.find((f) => f.key === "email").status, "missing");
-  assert.equal(parsed.fields.find((f) => f.key === "consents").status, "missing");
+  // S-33: 112 consent checkboxes remain manual until texts are verified on-device.
+  assert.equal(parsed.fields.find((f) => f.key === "consents").status, "manual");
 });
 
 test("ihbar112 v1.1.39 Step 3 fills personal fields and checks kvkk1/kvkk2/kvkk3", async () => {
@@ -507,9 +510,11 @@ test("ihbar112 v1.1.39 Step 3 fills personal fields and checks kvkk1/kvkk2/kvkk3
   assert.equal(parsed.ok, true);
   assert.equal(els.name.value, "Deniz");
   assert.equal(els.email.value, "deniz@example.com");
-  assert.equal(els.kvkk1.checked, true);
-  assert.equal(els.kvkk2.checked, true);
-  assert.equal(els.kvkk3.checked, true);
+  // S-33: 112 consent checkboxes are left unchecked for the user to check manually.
+  assert.equal(els.kvkk1.checked, false);
+  assert.equal(els.kvkk2.checked, false);
+  assert.equal(els.kvkk3.checked, false);
+  assert.equal(parsed.fields.find((f) => f.key === "consents").status, "manual");
 });
 
 test("besiktas runAutofill returns ok:false when mandatory fields are missing", async () => {
@@ -857,8 +862,193 @@ test("ulakbel WebForm fills GG.AA.YYYY birthDate, Olay Adresi, checks KVKK, and 
   assert.equal(parsed.ok, true);
   assert.equal(byId["dogum-tarihi"].value, "05.03.1992");
   assert.equal(byId["olay-adresi"].value, "Cumhuriyet Mahallesi, Barbaros Bulvarı, No: 12");
-  assert.equal(kvkkCb.checked, true);
+  // S-33: First open without remembered approval leaves KVKK unchecked (manual).
+  assert.equal(kvkkCb.checked, false);
+  assert.equal(parsed.fields.find((f) => f.key === "kvkk").status, "manual");
   assert.equal(gizleClicked, false);
+});
+
+test("S-14: ihbar112 reuses a single step watcher and skips already-filled steps", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  globalThis.location = { pathname: "/ihbar-olustur/olay-vaka-konumu", hostname: "ihbar.ng112.gov.tr" };
+  globalThis.document = {
+    getElementById() { return null; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+  };
+  ihbar112.stopStepWatcher();
+  await ihbar112.runAutofill({ city: "İSTANBUL", district: "BEŞİKTAŞ" });
+  const id1 = ihbar112.getWatcherState().intervalId;
+  await ihbar112.runAutofill({ city: "İSTANBUL", district: "BEŞİKTAŞ" });
+  const id2 = ihbar112.getWatcherState().intervalId;
+  assert.ok(id1 !== null);
+  assert.ok(id2 !== null);
+  assert.notEqual(id1, id2); // previous interval was cleared and replaced by a single singleton watcher
+  assert.equal(ihbar112.getWatcherState().filledSteps.has("step1"), true);
+  ihbar112.stopStepWatcher();
+});
+
+test("S-24: ihbar112 dismissSplashModal closes HAYAT 112 but ignores confirmation dialogs", async () => {
+  let confirmClicked = false;
+  let splashClicked = false;
+  let currentModal = {
+    textContent: "Kaydı silmek istediğinize emin misiniz?",
+    querySelector(sel) {
+      if (sel.includes("checkbox")) return { checked: false, click() { confirmClicked = true; } };
+      return null;
+    },
+    querySelectorAll() {
+      return [{ textContent: "Devam Et", click() { confirmClicked = true; } }];
+    },
+  };
+  globalThis.document = {
+    querySelector(sel) { return sel.includes("ant-modal") ? currentModal : null; },
+  };
+  await ihbar112.dismissSplashModal();
+  assert.equal(confirmClicked, false);
+
+  currentModal = {
+    textContent: "HAYAT 112 Mobil Uygulaması Yayında!",
+    querySelector() { return null; },
+    querySelectorAll() {
+      return [{ textContent: "Devam Et", click() { splashClicked = true; currentModal = null; } }];
+    },
+  };
+  await ihbar112.dismissSplashModal();
+  assert.equal(splashClicked, true);
+});
+
+test("S-15: bridge360 verifies readback and avoids clicking outer multi-radio wrapper", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const brokenInput = { tagName: "INPUT", value: "", offsetParent: {}, focus() {}, dispatchEvent() {} };
+  // Setter silently rejects input (simulates framework masking/rejecting value)
+  Object.defineProperty(brokenInput, "value", { get() { return ""; }, set() {} });
+  assert.equal(besiktas.setAngularInput(brokenInput, "10000000146"), false);
+
+  let wrongRadioClicked = false;
+  let rightRadioClicked = false;
+  const r1 = { checked: false, click() { wrongRadioClicked = true; this.checked = true; } };
+  const r2 = { checked: false, click() { rightRadioClicked = true; this.checked = true; } };
+  const outerWrapper = {
+    textContent: "BİLGİ TALEP ŞİKAYET",
+    querySelectorAll() { return [r1, r2]; },
+    querySelector() { return r1; },
+  };
+  const targetLabel = {
+    textContent: "ŞİKAYET",
+    querySelectorAll() { return [r2]; },
+    querySelector() { return r2; },
+  };
+  const descEl = { tagName: "TEXTAREA", value: "", offsetParent: {}, focus() {}, dispatchEvent() {}, scrollIntoView() {} };
+  globalThis.document = {
+    getElementById() { return null; },
+    querySelector(sel) {
+      if (sel.includes('textarea[ng-model="form.content"]')) return descEl;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "span, label") return [outerWrapper, targetLabel];
+      return [];
+    },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+  await besiktas.runAutofill({
+    contentType: "ŞİKAYET",
+    description: "Test açıklama",
+    photoCount: 0,
+  });
+  assert.equal(wrongRadioClicked, false);
+  assert.equal(rightRadioClicked, true);
+});
+
+test("S-33: bridge360 remembers only trusted KVKK approvals with matching hash and skips declarations", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const sentEvents = [];
+  globalThis.SikayetBridge = { postMessage(msg) { sentEvents.push(JSON.parse(msg)); } };
+
+  const makeKvkkBox = (id, labelText) => {
+    const listeners = {};
+    return {
+      id,
+      checked: false,
+      dataset: {},
+      click() {
+        this.checked = !this.checked;
+        if (listeners.change) listeners.change({ isTrusted: false });
+      },
+      addEventListener(type, fn) { listeners[type] = fn; },
+      fireTrustedToggle() {
+        this.checked = !this.checked;
+        if (listeners.change) listeners.change({ isTrusted: true });
+      },
+      closest() { return { textContent: labelText, querySelectorAll() { return []; } }; },
+    };
+  };
+
+  assert.equal(besiktas.isRememberableKvkkLabel("KVKK Aydınlatma Metnini okudum."), true);
+  assert.equal(
+    besiktas.isRememberableKvkkLabel("KVKK metnini okudum, bilgilerim doğrudur ve sorumluluk bana aittir."),
+    false
+  );
+
+  const label = "KVKK Aydınlatma Metnini okudum, onaylıyorum.";
+  const expectedHash = besiktas.hashConsentText(label);
+  const kvkkBox = makeKvkkBox("isKvkk", label);
+  const descEl = { tagName: "TEXTAREA", value: "", offsetParent: {}, focus() {}, dispatchEvent() {}, scrollIntoView() {} };
+  globalThis.document = {
+    getElementById(id) { return id === "isKvkk" ? kvkkBox : null; },
+    querySelector(sel) { return sel.includes('textarea[ng-model="form.content"]') ? descEl : null; },
+    querySelectorAll(sel) { return sel.includes("isKvkk") ? [kvkkBox] : []; },
+    createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
+  };
+
+  // 1) First open: unchecked, manual, untrusted script click does NOT post consentEvent
+  let parsed = JSON.parse(await besiktas.runAutofill({
+    portalId: "besiktas_bel",
+    formType: "bridge360_v1",
+    description: "Test",
+    autoCheckConsents: true,
+    rememberedConsents: {},
+  }));
+  assert.equal(kvkkBox.checked, false);
+  assert.equal(parsed.fields.find((f) => f.key === "kvkk").status, "manual");
+
+  // Trusted user click -> posts approve event
+  kvkkBox.fireTrustedToggle();
+  assert.equal(sentEvents.length, 1);
+  assert.equal(sentEvents[0].action, "approve");
+  assert.equal(sentEvents[0].textHash, expectedHash);
+
+  // Trusted uncheck -> posts revoke event
+  kvkkBox.fireTrustedToggle();
+  assert.equal(sentEvents.length, 2);
+  assert.equal(sentEvents[1].action, "revoke");
+
+  // 2) Second open with matching hash -> auto-checks with date note, no new approve event!
+  sentEvents.length = 0;
+  parsed = JSON.parse(await besiktas.runAutofill({
+    portalId: "besiktas_bel",
+    formType: "bridge360_v1",
+    description: "Test",
+    autoCheckConsents: true,
+    rememberedConsents: { isKvkk: { textHash: expectedHash, approvedDate: "27.12.2026" } },
+  }));
+  assert.equal(kvkkBox.checked, true);
+  assert.equal(parsed.fields.find((f) => f.key === "kvkk").status, "filled");
+  assert.match(parsed.fields.find((f) => f.key === "kvkk").detail, /27\.12\.2026/);
+  assert.equal(sentEvents.length, 0);
+
+  // 3) Changed hash -> stays unchecked!
+  kvkkBox.checked = false;
+  parsed = JSON.parse(await besiktas.runAutofill({
+    portalId: "besiktas_bel",
+    formType: "bridge360_v1",
+    description: "Test",
+    autoCheckConsents: true,
+    rememberedConsents: { isKvkk: { textHash: "old-hash-123", approvedDate: "27.12.2026" } },
+  }));
+  assert.equal(kvkkBox.checked, false);
+  assert.equal(parsed.fields.find((f) => f.key === "kvkk").status, "manual");
 });
 
 test("esenler_omis fills Quasar fields and selects cascading Mahalle -> Yol", async () => {
