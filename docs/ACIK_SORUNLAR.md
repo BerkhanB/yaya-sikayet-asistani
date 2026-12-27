@@ -16,18 +16,11 @@ Açık P0 maddesi yok (S-01 – S-08 kapatıldı).
 
 ## P1 — Önemli işlev sorunları
 
-- **S-10 · Elle düzeltme ile konum birbirini siliyor 📖** Mahalle/sokak düzeltilince koordinat siliniyor; sonraki fotoğrafın konumu elle yazılan adresi ezebiliyor (`lib/features/composer/composer_screen.dart:415`, `:1636`, `:1684`).
-- **S-12 · Kaydedilen profil açık taslağa yansımıyor 🔬** İlk kullanımda ilçe Beşiktaş kalıyor. Yalnızca dokunulmamış taslak güncellenmeli.
-- **S-17 · WebView bağlantı hatası ekranı yok 📖** Ağ/HTTP hatasında yeniden dene seçeneği gösterilmeli, doldurma çalışmamalı.
-- **S-18 · Portal fotoğraf aktarımı 📖📱** HEIC, 112 için JPG/PNG'ye çevrilmiyor. Taslakta fotoğraf varsa dosya seçici hep onları veriyor, başka dosya seçilemiyor; tek dosya kabul eden alanlar dikkate alınmıyor (`lib/features/submission/portal_webview_mobile.dart:155`).
-- **S-19 · Elle yazılan metin uyarısız siliniyor 📖** Konu, durum seçeneği veya atıf değişince iki metin de yenileniyor. "Yenile" yalnızca belediye metni için onay istiyor.
-- **S-20 · Kurtarılabilir taslak ezilebiliyor 📖** "Devam Et / Temizle" seçilmeden yeni fotoğraf eklenince eski taslağın kaydı üzerine yazılıyor.
-- **S-21 · İstanbul dışı konumda il düzeltilemiyor 📖** GPS başka il bulursa ekranda ili değiştirecek alan yok, ilçe listesi yalnızca İstanbul.
+Açık P1 maddesi yok (S-09 – S-24, S-33 kapatıldı).
 
 ## P2 — Yayın hazırlığı ve bakım
 
 - **S-25 · Android yayını 📖** Release derlemesi debug anahtarıyla imzalı, simge Flutter varsayılanı, `pubspec.yaml` açıklaması şablon metni, uygulama içinde gizlilik metni yok.
-- **S-28 · Bellek 📖** Fotoğraflar tam boyutta bellekte tutuluyor, 76 px önizleme küçültülmeden çözülüyor.
 - **S-30 · Yerelleştirme ve atıf 📖** `flutter_localizations` yok; Nominatim kullanıldığında OpenStreetMap atfı gösterilmiyor.
 - **S-31 · Bakım 📖** `composer_screen.dart` 2.070 satır, bölünmeli. `matchOfficialStreet`, `allowedPortalIds` ve `buildLaunchUri` yalnızca testlerde kullanılıyor. Sokak eşleştirme Dart ve iki JS dosyasında ayrı ayrı duruyor.
 

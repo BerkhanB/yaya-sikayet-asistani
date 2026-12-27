@@ -59,6 +59,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   bool _showFieldDetails = false;
   String _pendingTrackingNumber = '';
   String? _saveError;
+  String? _loadError;
   String? _statusMessage;
   String? _securityError;
   AutofillExecutionReport? _lastReport;
@@ -204,11 +205,32 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                 PortalSecurityGuard.isAllowedAuthOrigin(uri, _currentPortal);
             setState(() {
               _isLoading = true;
+              _loadError = null;
               _isOnAuthOrigin = onAuth;
               _securityError = (allowed || onAuth)
                   ? null
                   : 'Güvenlik uyarısı: Sayfa beklenen resmi alan adı dışına yönlendi ($url). Otomatik doldurma durduruldu.';
             });
+          },
+          onWebResourceError: (WebResourceError error) {
+            if (!mounted || error.isForMainFrame == false) return;
+            setState(() {
+              _isLoading = false;
+              _loadError =
+                  'Bağlantı hatası: ${error.description} (${error.errorCode})';
+            });
+          },
+          onHttpError: (HttpResponseError error) {
+            if (!mounted) return;
+            final status = error.response?.statusCode ?? 0;
+            final reqUri = error.request?.uri.toString() ?? '';
+            if (status >= 400 &&
+                (reqUri.isEmpty || reqUri == _currentPortal.entryUrl)) {
+              setState(() {
+                _isLoading = false;
+                _loadError = 'Portal HTTP hatası ($status). Lütfen tekrar deneyin.';
+              });
+            }
           },
           onPageFinished: (url) async {
             if (!mounted) return;
@@ -227,6 +249,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
               }
             });
             if (allowed &&
+                _loadError == null &&
                 !_hasAutoFilledForCurrent &&
                 _currentPortal.autoRunAutofillOnLoad) {
               _hasAutoFilledForCurrent = true;
@@ -263,23 +286,97 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
           return const [];
         }
 
-        final existing = widget.draft.photoPaths
-            .where(
-              (p) =>
-                  SafePathValidator.isSafeImageFilePath(p) &&
-                  File(p).existsSync(),
-            )
-            .toList();
+        final existing = <String>[];
+        for (final p in widget.draft.photoPaths) {
+          final resolved = await widget.controller.photoStore.resolvePhotoPath(p);
+          if (resolved != null &&
+              SafePathValidator.isSafeImageFilePath(resolved) &&
+              File(resolved).existsSync()) {
+            existing.add(resolved);
+          }
+        }
 
-        final List<String> candidatePaths;
-        if (existing.isNotEmpty) {
-          candidatePaths = existing;
-        } else {
+        // S-18: respect single vs multiple selection mode & let user pick other files.
+        final allowMultiple = params.mode == FileSelectorMode.openMultiple;
+        List<String> candidatePaths = const [];
+        if (existing.isNotEmpty && mounted) {
+          final pickSource = await showModalBottomSheet<String>(
+            context: context,
+            builder: (ctx) => SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.photo_library),
+                    title: Text(
+                      allowMultiple
+                          ? 'Taslak fotoğraflarını kullan (${existing.length})'
+                          : 'İlk taslak fotoğrafını kullan',
+                    ),
+                    onTap: () => Navigator.of(ctx).pop('draft'),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.add_photo_alternate_outlined),
+                    title: const Text('Galeriden başka dosya seç'),
+                    onTap: () => Navigator.of(ctx).pop('gallery'),
+                  ),
+                ],
+              ),
+            ),
+          );
+          if (pickSource == 'draft') {
+            candidatePaths = allowMultiple ? existing : [existing.first];
+          } else if (pickSource == 'gallery') {
+            if (allowMultiple) {
+              final picked = await _picker.pickMultiImage(imageQuality: 88);
+              candidatePaths = picked
+                  .map((x) => x.path)
+                  .where(SafePathValidator.isSafeImageFilePath)
+                  .toList();
+            } else {
+              final picked = await _picker.pickImage(
+                source: ImageSource.gallery,
+                imageQuality: 88,
+              );
+              if (picked != null &&
+                  SafePathValidator.isSafeImageFilePath(picked.path)) {
+                candidatePaths = [picked.path];
+              }
+            }
+          }
+        } else if (allowMultiple) {
           final picked = await _picker.pickMultiImage(imageQuality: 88);
           candidatePaths = picked
               .map((x) => x.path)
               .where(SafePathValidator.isSafeImageFilePath)
               .toList();
+        } else {
+          final picked = await _picker.pickImage(
+            source: ImageSource.gallery,
+            imageQuality: 88,
+          );
+          if (picked != null &&
+              SafePathValidator.isSafeImageFilePath(picked.path)) {
+            candidatePaths = [picked.path];
+          }
+        }
+
+        // S-18: 112 İhbar accepts JPG/PNG only; warn and exclude HEIC/HEIF files.
+        if (expectedPortal.id == 'ihbar_112' && candidatePaths.isNotEmpty) {
+          final filtered = candidatePaths.where((p) {
+            final lower = p.toLowerCase();
+            return !lower.endsWith('.heic') && !lower.endsWith('.heif');
+          }).toList();
+          if (filtered.length < candidatePaths.length && mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  '112 İhbar HEIC/HEIF kabul etmez; JPG/PNG formatında dosya seçin.',
+                ),
+              ),
+            );
+          }
+          candidatePaths = filtered;
         }
         if (candidatePaths.isEmpty) return const [];
 
@@ -344,7 +441,11 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   Future<void> _runAutofill() async {
     final portal = _currentPortal;
     final webController = _webController;
-    if (!portal.supportsAssistedJsFill || webController == null) return;
+    if (!portal.supportsAssistedJsFill ||
+        webController == null ||
+        _loadError != null) {
+      return;
+    }
     final navEpoch = _navigationEpoch;
 
     if (mounted) {
@@ -949,7 +1050,39 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
             ),
             if (_isLoading) const LinearProgressIndicator(minHeight: 2),
             Expanded(
-              child: WebViewWidget(controller: _ensureWebController()),
+              child: _loadError != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.wifi_off_outlined, size: 48),
+                            const SizedBox(height: 12),
+                            Text(
+                              _loadError!,
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 16),
+                            FilledButton.icon(
+                              onPressed: () {
+                                setState(() {
+                                  _loadError = null;
+                                  _isLoading = true;
+                                  _hasAutoFilledForCurrent = false;
+                                });
+                                _ensureWebController().loadRequest(
+                                  Uri.parse(portal.entryUrl),
+                                );
+                              },
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Yeniden Dene'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : WebViewWidget(controller: _ensureWebController()),
             ),
           ],
         ),

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_controller.dart';
 import '../../core/geo/geo_utils.dart';
+import '../../core/geo/turkish_cities.dart';
 import '../../core/platform/file_bytes_factory.dart';
 import '../../core/platform/platform_capabilities.dart';
 import '../../core/validators/turkish_validators.dart';
@@ -55,6 +56,8 @@ class _ComposerScreenState extends State<ComposerScreen>
   final _picker = ImagePicker();
   final _noteCtrl = TextEditingController();
   final _vehicleCtrl = TextEditingController();
+  final _cityCtrl = TextEditingController();
+  final _districtCtrl = TextEditingController();
   final _neighborhoodCtrl = TextEditingController();
   final _streetCtrl = TextEditingController();
   final _doorCtrl = TextEditingController();
@@ -70,6 +73,7 @@ class _ComposerScreenState extends State<ComposerScreen>
   bool _manualDescriptionEdited = false;
   bool _manual112Edited = false;
   bool _addressFromProfileDefault = false;
+  bool _userEditedAddress = false;
   bool _observedAtManuallyEdited = false;
   bool _observedAtFromExif = false;
   bool _observedAtFromPhotoAdd = false;
@@ -82,6 +86,7 @@ class _ComposerScreenState extends State<ComposerScreen>
   Timer? _autosaveTimer;
   int _draftEpoch = 0;
   int _lastSeenWipeEpoch = 0;
+  int _lastSeenProfileEpoch = 0;
 
   static const Duration _oldPhotoThreshold = Duration(hours: 6);
 
@@ -93,6 +98,7 @@ class _ComposerScreenState extends State<ComposerScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _lastSeenWipeEpoch = widget.controller.dataWipeEpoch;
+    _lastSeenProfileEpoch = widget.controller.profileUpdateEpoch;
     widget.controller.addListener(_onControllerUpdated);
     _initFreshDraft(notify: false, clearAutosave: false);
     _reloadStreetsFor(_draft.district, _draft.neighborhood);
@@ -117,6 +123,7 @@ class _ComposerScreenState extends State<ComposerScreen>
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerUpdated);
       _lastSeenWipeEpoch = widget.controller.dataWipeEpoch;
+      _lastSeenProfileEpoch = widget.controller.profileUpdateEpoch;
       widget.controller.addListener(_onControllerUpdated);
     }
     if (widget.incomingPhotoPaths.isNotEmpty) {
@@ -137,7 +144,24 @@ class _ComposerScreenState extends State<ComposerScreen>
     if (!mounted) return;
     if (widget.controller.dataWipeEpoch != _lastSeenWipeEpoch) {
       _lastSeenWipeEpoch = widget.controller.dataWipeEpoch;
+      _lastSeenProfileEpoch = widget.controller.profileUpdateEpoch;
       _initFreshDraft(notify: true, clearAutosave: false);
+      return;
+    }
+    if (widget.controller.profileUpdateEpoch != _lastSeenProfileEpoch) {
+      _lastSeenProfileEpoch = widget.controller.profileUpdateEpoch;
+      final isUntouched = !_userEditedAddress &&
+          !_manualDescriptionEdited &&
+          !_manual112Edited &&
+          _photos.isEmpty &&
+          _draft.latitude == null &&
+          _noteCtrl.text.trim().isEmpty &&
+          _vehicleCtrl.text.trim().isEmpty &&
+          _draft.plateCandidates.isEmpty &&
+          _draft.referencedRecordIds.isEmpty;
+      if (isUntouched) {
+        _initFreshDraft(notify: true, clearAutosave: false);
+      }
     }
   }
 
@@ -146,15 +170,14 @@ class _ComposerScreenState extends State<ComposerScreen>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
       _autosaveTimer?.cancel();
-      // Do NOT overwrite or wipe an unrecovered previous draft when user
-      // hasn't started meaningful work in the fresh composer yet.
+      // S-20: Never overwrite an unacknowledged recoverable draft.
+      if (widget.controller.pendingRecoveredDraft != null) {
+        return;
+      }
       final hasWork = _draft.hasMeaningfulWork(
         defaultNeighborhood: widget.controller.profile.defaultNeighborhood,
         defaultStreet: widget.controller.profile.defaultStreet,
       );
-      if (!hasWork && widget.controller.pendingRecoveredDraft != null) {
-        return;
-      }
       if (!hasWork) return;
       widget.controller.autosaveDraft(
         _draft,
@@ -166,15 +189,61 @@ class _ComposerScreenState extends State<ComposerScreen>
 
   void _scheduleAutosave() {
     _autosaveTimer?.cancel();
+    // S-20: Keep pending recovered draft intact until user decides.
+    if (widget.controller.pendingRecoveredDraft != null) return;
     final epoch = _draftEpoch;
     _autosaveTimer = Timer(const Duration(milliseconds: 500), () {
-      if (!mounted || epoch != _draftEpoch) return;
+      if (!mounted ||
+          epoch != _draftEpoch ||
+          widget.controller.pendingRecoveredDraft != null) {
+        return;
+      }
       widget.controller.autosaveDraft(
         _draft,
         manualDescriptionEdited: _manualDescriptionEdited,
         manual112Edited: _manual112Edited,
       );
     });
+  }
+
+  Future<bool> _resolvePendingRecoveredDraftBeforeNewWork() async {
+    final pending = widget.controller.pendingRecoveredDraft;
+    if (pending == null) return true;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Yarım Kalan Taslak Var'),
+        content: const Text(
+          'Önceki yarım kalan taslağınız henüz kurtarılmadı veya temizlenmedi. Yeni fotoğraf eklemeden önce nasıl devam edilsin?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: const Text('İptal'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop('clear'),
+            child: const Text('Temizle ve Yeni Başlat'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop('restore'),
+            child: const Text('Öncekini Kurtar'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null || choice == 'cancel') return false;
+    if (choice == 'restore') {
+      await _restoreSavedDraft(pending);
+      return true;
+    }
+    if (choice == 'clear') {
+      _autosaveTimer?.cancel();
+      _draftEpoch++;
+      await widget.controller.clearSavedDraft();
+      return true;
+    }
+    return false;
   }
 
   Future<void> _restoreSavedDraft(SavedDraftEntry entry) async {
@@ -214,6 +283,8 @@ class _ComposerScreenState extends State<ComposerScreen>
       }
       _noteCtrl.text = saved.userNote;
       _vehicleCtrl.text = saved.vehicleDescription;
+      _cityCtrl.text = saved.city;
+      _districtCtrl.text = saved.district;
       _neighborhoodCtrl.text = saved.neighborhood;
       _streetCtrl.text = saved.street;
       _doorCtrl.text = saved.doorNo;
@@ -221,6 +292,7 @@ class _ComposerScreenState extends State<ComposerScreen>
       _manualDescriptionEdited = entry.manualDescriptionEdited;
       _manual112Edited = entry.manual112Edited;
       _addressFromProfileDefault = false;
+      _userEditedAddress = false;
       _observedAtManuallyEdited = false;
       _observedAtFromExif = false;
       _observedAtFromPhotoAdd = false;
@@ -248,12 +320,18 @@ class _ComposerScreenState extends State<ComposerScreen>
         ? widget.controller.templates.first
         : null;
     final profile = widget.controller.profile;
-    final initialDistrict =
-        _resolveIstanbulDistrict(profile.defaultDistrict) ?? 'BEŞİKTAŞ';
+    final initialCity = profile.defaultCity.trim().isNotEmpty
+        ? profile.defaultCity.trim()
+        : 'İSTANBUL';
+    final isInitialIstanbul =
+        TurkishValidators.foldToAsciiUpper(initialCity) == 'ISTANBUL';
+    final initialDistrict = isInitialIstanbul
+        ? (_resolveIstanbulDistrict(profile.defaultDistrict) ?? 'BEŞİKTAŞ')
+        : profile.defaultDistrict.trim();
     final defaultPortals = firstTemplate != null
         ? widget.controller.portalRegistry.resolveDefaultPortalIds(
             template: firstTemplate,
-            city: profile.defaultCity,
+            city: initialCity,
             district: initialDistrict,
           )
         : const ['besiktas_bel'];
@@ -264,7 +342,7 @@ class _ComposerScreenState extends State<ComposerScreen>
           ? firstTemplate.subOptions.first.id
           : '',
       selectedPortals: defaultPortals,
-      city: profile.defaultCity,
+      city: initialCity,
       district: initialDistrict,
       neighborhood: profile.defaultNeighborhood,
       street: profile.defaultStreet,
@@ -274,6 +352,8 @@ class _ComposerScreenState extends State<ComposerScreen>
     _photos.clear();
     _noteCtrl.clear();
     _vehicleCtrl.clear();
+    _cityCtrl.text = fresh.city;
+    _districtCtrl.text = fresh.district;
     _neighborhoodCtrl.text = fresh.neighborhood;
     _streetCtrl.text = fresh.street;
     _doorCtrl.clear();
@@ -285,6 +365,7 @@ class _ComposerScreenState extends State<ComposerScreen>
     _manual112Edited = false;
     _addressFromProfileDefault = fresh.neighborhood.trim().isNotEmpty ||
         fresh.street.trim().isNotEmpty;
+    _userEditedAddress = false;
     _observedAtManuallyEdited = false;
     _observedAtFromExif = false;
     _observedAtFromPhotoAdd = false;
@@ -319,6 +400,8 @@ class _ComposerScreenState extends State<ComposerScreen>
       _photos.clear();
       _noteCtrl.clear();
       _vehicleCtrl.clear();
+      _cityCtrl.text = rec.city;
+      _districtCtrl.text = rec.district;
       _neighborhoodCtrl.text = rec.neighborhood;
       _streetCtrl.text = rec.street;
       _doorCtrl.text = rec.doorNo;
@@ -329,6 +412,7 @@ class _ComposerScreenState extends State<ComposerScreen>
       _manualDescriptionEdited = false;
       _manual112Edited = false;
       _addressFromProfileDefault = false;
+      _userEditedAddress = false;
       _observedAtManuallyEdited = false;
       _observedAtFromExif = false;
       _observedAtFromPhotoAdd = false;
@@ -381,6 +465,8 @@ class _ComposerScreenState extends State<ComposerScreen>
     _autosaveTimer?.cancel();
     _noteCtrl.dispose();
     _vehicleCtrl.dispose();
+    _cityCtrl.dispose();
+    _districtCtrl.dispose();
     _neighborhoodCtrl.dispose();
     _streetCtrl.dispose();
     _doorCtrl.dispose();
@@ -391,6 +477,7 @@ class _ComposerScreenState extends State<ComposerScreen>
   }
 
   Future<void> _ingestSharedPhotoPaths(List<String> paths) async {
+    if (!await _resolvePendingRecoveredDraftBeforeNewWork()) return;
     for (final p in paths) {
       final bytes = await readLocalFileBytes(p);
       await _addPhotoAndAnalyze(path: p, bytes: bytes);
@@ -398,6 +485,7 @@ class _ComposerScreenState extends State<ComposerScreen>
   }
 
   Future<void> _pickPhoto(ImageSource source) async {
+    if (!await _resolvePendingRecoveredDraftBeforeNewWork()) return;
     try {
       final xfile = await _picker.pickImage(
         source: source,
@@ -466,17 +554,23 @@ class _ComposerScreenState extends State<ComposerScreen>
       }
       if (exif.address != null) {
         foundExifLocation = true;
+        final preservedManual = _userEditedAddress;
+        final hadCoords = _draft.latitude != null;
         final clearedProfileDefault = _applyResolvedAddress(exif.address!);
         final hasAddrText = exif.address!.neighborhood.isNotEmpty ||
             exif.address!.street.isNotEmpty;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              hasAddrText
-                  ? 'Fotoğraf EXIF konumundan adres bulundu: ${exif.address!.neighborhood}'
-                  : (clearedProfileDefault
-                      ? 'Fotoğraf EXIF koordinatı kaydedildi; profilden gelen varsayılan ev adresi temizlendi. Lütfen olayın mahalle/sokağını girin.'
-                      : 'Fotoğraf EXIF koordinatı kaydedildi (harici adres çözme kapalı; mahalleyi elle seçebilirsiniz).'),
+              preservedManual
+                  ? (hadCoords
+                      ? 'Elle girdiğiniz adres korundu.'
+                      : 'Elle girdiğiniz adres korundu; yalnızca koordinat kaydedildi.')
+                  : (hasAddrText
+                      ? 'Fotoğraf EXIF konumundan adres bulundu: ${exif.address!.neighborhood}'
+                      : (clearedProfileDefault
+                          ? 'Fotoğraf EXIF koordinatı kaydedildi; profilden gelen varsayılan ev adresi temizlendi. Lütfen olayın mahalle/sokağını girin.'
+                          : 'Fotoğraf EXIF koordinatı kaydedildi (harici adres çözme kapalı; mahalleyi elle seçebilirsiniz).')),
             ),
           ),
         );
@@ -486,13 +580,13 @@ class _ComposerScreenState extends State<ComposerScreen>
     // Do NOT apply live current GPS for old photos (>6h) or if the user already
     // manually edited neighborhood/street away from profile defaults.
     final profile = widget.controller.profile;
-    final userEnteredManualAddress =
-        _draft.locationSource == LocationSource.manual &&
+    final userEnteredManualAddress = _userEditedAddress ||
+        (_draft.locationSource == LocationSource.manual &&
             ((_draft.neighborhood.trim().isNotEmpty &&
                     _draft.neighborhood.trim() !=
                         profile.defaultNeighborhood.trim()) ||
                 (_draft.street.trim().isNotEmpty &&
-                    _draft.street.trim() != profile.defaultStreet.trim()));
+                    _draft.street.trim() != profile.defaultStreet.trim())));
 
     if (!foundExifLocation && isOldPhoto && mounted && epoch == _draftEpoch) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -667,23 +761,51 @@ class _ComposerScreenState extends State<ComposerScreen>
   }
 
   bool _applyResolvedAddress(ResolvedAddress addr) {
+    final shouldApplyExifTime = addr.takenAt != null &&
+        !_observedAtManuallyEdited &&
+        !_observedAtFromExif;
+
+    // S-10: Never overwrite user-edited address fields with later EXIF/GPS data.
+    if (_userEditedAddress) {
+      final fillCoords = _draft.latitude == null;
+      if (fillCoords || shouldApplyExifTime) {
+        setState(() {
+          if (shouldApplyExifTime) {
+            _observedAtFromExif = true;
+            _observedAtFromPhotoAdd = false;
+          }
+          _draft = _draft.copyWith(
+            latitude: fillCoords ? addr.latitude : _draft.latitude,
+            longitude: fillCoords ? addr.longitude : _draft.longitude,
+            locationSource: fillCoords ? addr.source : _draft.locationSource,
+            observedAt: shouldApplyExifTime ? addr.takenAt : _draft.observedAt,
+          );
+        });
+        _refreshDerivedState();
+      }
+      return false;
+    }
+
     final hasResolvedText =
         addr.neighborhood.trim().isNotEmpty || addr.street.trim().isNotEmpty;
     final clearProfileHomeAddress =
         !hasResolvedText && _addressFromProfileDefault;
-    final shouldApplyExifTime = addr.takenAt != null &&
-        !_observedAtManuallyEdited &&
-        !_observedAtFromExif;
     final nextCity =
         hasResolvedText && addr.city.isNotEmpty ? addr.city : _draft.city;
+    final nextIsIstanbul =
+        TurkishValidators.foldToAsciiUpper(nextCity) == 'ISTANBUL';
     final nextDistrict = hasResolvedText && addr.district.isNotEmpty
-        ? (_resolveIstanbulDistrict(addr.district) ?? addr.district)
+        ? (nextIsIstanbul
+            ? (_resolveIstanbulDistrict(addr.district) ?? addr.district)
+            : addr.district)
         : _draft.district;
     final tpl = _activeTemplate;
     final nextPortals = (hasResolvedText &&
             tpl != null &&
-            TurkishValidators.foldToAsciiUpper(nextDistrict) !=
-                TurkishValidators.foldToAsciiUpper(_draft.district))
+            (TurkishValidators.foldToAsciiUpper(nextCity) !=
+                    TurkishValidators.foldToAsciiUpper(_draft.city) ||
+                TurkishValidators.foldToAsciiUpper(nextDistrict) !=
+                    TurkishValidators.foldToAsciiUpper(_draft.district)))
         ? widget.controller.portalRegistry.resolveDefaultPortalIds(
             template: tpl,
             city: nextCity,
@@ -720,6 +842,8 @@ class _ComposerScreenState extends State<ComposerScreen>
         selectedPortals: nextPortals,
       );
       if (hasResolvedText || clearProfileHomeAddress) {
+        _cityCtrl.text = _draft.city;
+        _districtCtrl.text = _draft.district;
         _neighborhoodCtrl.text = _draft.neighborhood;
         _streetCtrl.text = _draft.street;
         _doorCtrl.text = _draft.doorNo;
@@ -730,7 +854,14 @@ class _ComposerScreenState extends State<ComposerScreen>
     });
     _refreshDerivedState();
     if (hasResolvedText || clearProfileHomeAddress) {
-      _reloadStreetsFor(_draft.district, _draft.neighborhood);
+      if (nextIsIstanbul) {
+        _reloadStreetsFor(_draft.district, _draft.neighborhood);
+      } else {
+        setState(() {
+          _availableStreets = const [];
+          _isLoadingStreets = false;
+        });
+      }
     }
     return clearProfileHomeAddress;
   }
@@ -755,17 +886,23 @@ class _ComposerScreenState extends State<ComposerScreen>
           );
         }
       } else {
+        final preservedManual = _userEditedAddress;
+        final hadCoords = _draft.latitude != null;
         final clearedProfileDefault = _applyResolvedAddress(addr);
         if (!silentIfUnavailable) {
           final resolvedText = '${addr.neighborhood} ${addr.street}'.trim();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                resolvedText.isNotEmpty
-                    ? 'GPS konumu bulundu: $resolvedText'
-                    : (clearedProfileDefault
-                        ? 'GPS koordinatı alındı; profilden gelen varsayılan ev adresi temizlendi. Lütfen olayın mahalle/sokağını girin.'
-                        : 'GPS koordinatı cihazda kaydedildi (harici adres çözümleme Profil ayarından açılabilir).'),
+                preservedManual
+                    ? (hadCoords
+                        ? 'Elle girdiğiniz adres korundu.'
+                        : 'Elle girdiğiniz adres korundu; yalnızca koordinat kaydedildi.')
+                    : (resolvedText.isNotEmpty
+                        ? 'GPS konumu bulundu: $resolvedText'
+                        : (clearedProfileDefault
+                            ? 'GPS koordinatı alındı; profilden gelen varsayılan ev adresi temizlendi. Lütfen olayın mahalle/sokağını girin.'
+                            : 'GPS koordinatı cihazda kaydedildi (harici adres çözümleme Profil ayarından açılabilir).')),
               ),
             ),
           );
@@ -799,7 +936,38 @@ class _ComposerScreenState extends State<ComposerScreen>
     });
   }
 
-  void _selectTemplate(ComplaintTemplate template) {
+  Future<bool> _confirmOverwriteManualTextIfNeeded({
+    String title = 'Elle Düzenlenen Metin Değiştirilecek',
+    String content =
+        'Elle yaptığınız düzenlemeler şablon metniyle değiştirilecek. Devam edilsin mi?',
+    String confirmLabel = 'Üzerine Yaz',
+  }) async {
+    if (!_manualDescriptionEdited && !_manual112Edited) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(content),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('İptal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+    return ok == true && mounted;
+  }
+
+  Future<void> _selectTemplate(ComplaintTemplate template) async {
+    if (template.id != _draft.templateId &&
+        !await _confirmOverwriteManualTextIfNeeded()) {
+      return;
+    }
     final resolvedPortals =
         widget.controller.portalRegistry.resolveDefaultPortalIds(
       template: template,
@@ -1200,12 +1368,40 @@ class _ComposerScreenState extends State<ComposerScreen>
   @override
   Widget build(BuildContext context) {
     final tpl = _activeTemplate;
-    final neighborhoods = widget.controller.neighborhoodsForDistrict(_draft.district);
+    final isIstanbul =
+        TurkishValidators.foldToAsciiUpper(_draft.city) == 'ISTANBUL';
+    final neighborhoods = isIstanbul
+        ? widget.controller.neighborhoodsForDistrict(_draft.district)
+        : const <String>[];
     final expandedStreetPreview =
         GeoUtils.expandTurkishStreetAbbreviations(_streetCtrl.text);
-    final showStreetPreview = _streetCtrl.text.trim().isNotEmpty &&
-        TurkishValidators.foldToAsciiUpper(_streetCtrl.text) !=
-            TurkishValidators.foldToAsciiUpper(expandedStreetPreview);
+    final String? streetHelperText;
+    if (_streetCtrl.text.trim().isEmpty) {
+      streetHelperText = null;
+    } else if (_availableStreets.isNotEmpty) {
+      final matchRes = GeoUtils.matchOfficialStreet(
+        _streetCtrl.text,
+        _availableStreets,
+      );
+      if (matchRes.matched != null &&
+          TurkishValidators.foldToAsciiUpper(matchRes.matched!) !=
+              TurkishValidators.foldToAsciiUpper(_streetCtrl.text)) {
+        streetHelperText = 'Resmi eşleşme: ${matchRes.matched}';
+      } else if (matchRes.isAmbiguous) {
+        streetHelperText =
+            'Birden fazla sokak eşleşti: ${matchRes.candidates.take(2).join(', ')}';
+      } else if (TurkishValidators.foldToAsciiUpper(_streetCtrl.text) !=
+          TurkishValidators.foldToAsciiUpper(expandedStreetPreview)) {
+        streetHelperText = 'Form eşleştirmesi: $expandedStreetPreview';
+      } else {
+        streetHelperText = null;
+      }
+    } else if (TurkishValidators.foldToAsciiUpper(_streetCtrl.text) !=
+        TurkishValidators.foldToAsciiUpper(expandedStreetPreview)) {
+      streetHelperText = 'Form eşleştirmesi: $expandedStreetPreview';
+    } else {
+      streetHelperText = null;
+    }
 
     final isOutsideSelectedDistrict = _draft.selectedPortals.any((pid) {
       final p = widget.controller.portalRegistry.byId(pid);
@@ -1381,7 +1577,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                       ),
                     )
                     .toList(),
-                onChanged: (groupId) {
+                onChanged: (groupId) async {
                   if (groupId == null) return;
                   final groupTemplates = widget.controller.templates
                       .where(
@@ -1389,10 +1585,14 @@ class _ComposerScreenState extends State<ComposerScreen>
                             t.groupIds.isEmpty || t.groupIds.contains(groupId),
                       )
                       .toList();
-                  setState(() => _selectedGroupId = groupId);
-                  if (groupTemplates.isNotEmpty &&
-                      !groupTemplates.any((t) => t.id == _draft.templateId)) {
-                    _selectTemplate(groupTemplates.first);
+                  final willSwitchTemplate = groupTemplates.isNotEmpty &&
+                      !groupTemplates.any((t) => t.id == _draft.templateId);
+                  if (willSwitchTemplate) {
+                    if (!await _confirmOverwriteManualTextIfNeeded()) return;
+                    setState(() => _selectedGroupId = groupId);
+                    await _selectTemplate(groupTemplates.first);
+                  } else {
+                    setState(() => _selectedGroupId = groupId);
                   }
                 },
               ),
@@ -1475,7 +1675,11 @@ class _ComposerScreenState extends State<ComposerScreen>
                           return ChoiceChip(
                             label: Text(opt.label),
                             selected: activeOpt,
-                            onSelected: (_) {
+                            onSelected: (_) async {
+                              if (activeOpt) return;
+                              if (!await _confirmOverwriteManualTextIfNeeded()) {
+                                return;
+                              }
                               setState(() {
                                 _draft = _draft.copyWith(
                                   selectedSubOptionId: opt.id,
@@ -1624,6 +1828,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                                       p.bytes!,
                                       width: 76,
                                       height: 76,
+                                      cacheWidth: 180,
                                       fit: BoxFit.cover,
                                     )
                                   : Container(
@@ -1757,8 +1962,9 @@ class _ComposerScreenState extends State<ComposerScreen>
 
         // 3. Konum Bilgileri
         _SectionCard(
-          title:
-              '3. Konum (${_draft.district.trim().isNotEmpty ? _draft.district.trim() : 'İstanbul'})',
+          title: isIstanbul
+              ? '3. Konum (${_draft.district.trim().isNotEmpty ? _draft.district.trim() : 'İstanbul'})'
+              : '3. Konum (${_draft.city.trim()}${_draft.district.trim().isNotEmpty ? ' / ${_draft.district.trim()}' : ''})',
           trailing: _isBusyLocation
               ? const SizedBox(
                   width: 18,
@@ -1786,53 +1992,133 @@ class _ComposerScreenState extends State<ComposerScreen>
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
-              DropdownButtonFormField<String>(
-                key: ValueKey('dist_${_draft.district}'),
-                initialValue: _resolveIstanbulDistrict(_draft.district),
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'İlçe *',
-                  border: OutlineInputBorder(),
-                ),
-                items: kIstanbulDistricts
-                    .map(
-                      (d) => DropdownMenuItem(value: d, child: Text(d)),
-                    )
-                    .toList(),
+              SearchableOptionField(
+                controller: _cityCtrl,
+                dropdownButtonKey:
+                    const ValueKey('composer_city_dropdown_btn'),
+                labelText: 'İl *',
+                hintText: 'İl seçin veya yazın',
+                options: kTurkishCities,
+                pickerTitle: 'İl Seç',
+                pickerSearchHint: 'İl ara...',
                 onChanged: (val) {
-                  if (val == null) return;
-                  final districtChanged =
-                      TurkishValidators.foldToAsciiUpper(_draft.district) !=
+                  final cityChanged =
+                      TurkishValidators.foldToAsciiUpper(_draft.city) !=
                           TurkishValidators.foldToAsciiUpper(val);
+                  final nextIsIstanbul =
+                      TurkishValidators.foldToAsciiUpper(val) == 'ISTANBUL';
+                  final nextDistrict = cityChanged
+                      ? (nextIsIstanbul ? 'BEŞİKTAŞ' : '')
+                      : _draft.district;
                   final nextPortals = tpl != null
                       ? widget.controller.portalRegistry
                           .resolveDefaultPortalIds(
                           template: tpl,
-                          city: _draft.city,
-                          district: val,
+                          city: val,
+                          district: nextDistrict,
                         )
                       : _draft.selectedPortals;
                   setState(() {
+                    _userEditedAddress = true;
                     _addressFromProfileDefault = false;
-                    if (districtChanged) {
+                    if (cityChanged) {
+                      _districtCtrl.text = nextDistrict;
                       _neighborhoodCtrl.clear();
                       _streetCtrl.clear();
                     }
                     _draft = _draft.copyWith(
-                      district: val,
-                      neighborhood: districtChanged ? '' : _draft.neighborhood,
-                      street: districtChanged ? '' : _draft.street,
+                      city: val,
+                      district: nextDistrict,
+                      neighborhood: cityChanged ? '' : _draft.neighborhood,
+                      street: cityChanged ? '' : _draft.street,
                       selectedPortals: nextPortals,
-                      clearCoordinates: true,
+                      clearCoordinates: cityChanged,
                       locationSource: LocationSource.manual,
                     );
+                    if (!nextIsIstanbul) {
+                      _availableStreets = const [];
+                      _isLoadingStreets = false;
+                    }
                   });
-                  if (districtChanged) {
-                    _reloadStreetsFor(val, '');
+                  if (cityChanged && nextIsIstanbul) {
+                    _reloadStreetsFor(nextDistrict, '');
                   }
                   _refreshDerivedState();
                 },
               ),
+              const SizedBox(height: 10),
+              if (isIstanbul)
+                DropdownButtonFormField<String>(
+                  key: ValueKey('dist_${_draft.district}'),
+                  initialValue: _resolveIstanbulDistrict(_draft.district),
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'İlçe *',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: kIstanbulDistricts
+                      .map(
+                        (d) => DropdownMenuItem(value: d, child: Text(d)),
+                      )
+                      .toList(),
+                  onChanged: (val) {
+                    if (val == null) return;
+                    final districtChanged =
+                        TurkishValidators.foldToAsciiUpper(_draft.district) !=
+                            TurkishValidators.foldToAsciiUpper(val);
+                    final nextPortals = tpl != null
+                        ? widget.controller.portalRegistry
+                            .resolveDefaultPortalIds(
+                            template: tpl,
+                            city: _draft.city,
+                            district: val,
+                          )
+                        : _draft.selectedPortals;
+                    setState(() {
+                      _userEditedAddress = true;
+                      _addressFromProfileDefault = false;
+                      _districtCtrl.text = val;
+                      if (districtChanged) {
+                        _neighborhoodCtrl.clear();
+                        _streetCtrl.clear();
+                      }
+                      _draft = _draft.copyWith(
+                        district: val,
+                        neighborhood:
+                            districtChanged ? '' : _draft.neighborhood,
+                        street: districtChanged ? '' : _draft.street,
+                        selectedPortals: nextPortals,
+                        clearCoordinates: true,
+                        locationSource: LocationSource.manual,
+                      );
+                    });
+                    if (districtChanged) {
+                      _reloadStreetsFor(val, '');
+                    }
+                    _refreshDerivedState();
+                  },
+                )
+              else
+                TextField(
+                  key: const ValueKey('composer_district_text_field'),
+                  controller: _districtCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'İlçe *',
+                    hintText: 'Örn: Çankaya',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (val) {
+                    setState(() {
+                      _userEditedAddress = true;
+                      _addressFromProfileDefault = false;
+                      _draft = _draft.copyWith(
+                        district: val,
+                        locationSource: LocationSource.manual,
+                      );
+                    });
+                    _refreshDerivedState();
+                  },
+                ),
               const SizedBox(height: 10),
               SearchableOptionField(
                 controller: _neighborhoodCtrl,
@@ -1849,14 +2135,19 @@ class _ComposerScreenState extends State<ComposerScreen>
                 pickerSearchHint: 'Mahalle ara veya yaz...',
                 onChanged: (val) {
                   setState(() {
+                    _userEditedAddress = true;
                     _addressFromProfileDefault = false;
+                    // S-10: Preserve GPS coordinates & source on manual neighborhood edit.
                     _draft = _draft.copyWith(
                       neighborhood: val,
-                      clearCoordinates: true,
-                      locationSource: LocationSource.manual,
+                      locationSource: _draft.latitude != null
+                          ? _draft.locationSource
+                          : LocationSource.manual,
                     );
                   });
-                  _reloadStreetsFor(_draft.district, val);
+                  if (isIstanbul) {
+                    _reloadStreetsFor(_draft.district, val);
+                  }
                   _refreshDerivedState();
                 },
               ),
@@ -1867,27 +2158,29 @@ class _ComposerScreenState extends State<ComposerScreen>
                     const ValueKey('composer_street_dropdown_btn'),
                 labelText: 'Cadde / Sokak',
                 hintText: 'Örn: Büyükdere Cd veya Bağdat Cd',
-                helperText: showStreetPreview
-                    ? 'Form eşleştirmesi: $expandedStreetPreview'
-                    : null,
-                options: _availableStreets,
-                prioritizedOptions: widget.controller.recentStreetsFor(
-                  district: _draft.district,
-                  neighborhood: _draft.neighborhood,
-                ),
-                isLoadingOptions: _isLoadingStreets,
+                helperText: streetHelperText,
+                options: isIstanbul ? _availableStreets : const [],
+                prioritizedOptions: isIstanbul
+                    ? widget.controller.recentStreetsFor(
+                        district: _draft.district,
+                        neighborhood: _draft.neighborhood,
+                      )
+                    : const [],
+                isLoadingOptions: isIstanbul && _isLoadingStreets,
                 pickerTitle: _draft.neighborhood.trim().isNotEmpty
                     ? '${_draft.neighborhood.trim()} — Cadde / Sokak'
                     : '${_draft.district.trim()} — Cadde / Sokak',
                 pickerSearchHint: 'Cadde / sokak ara (örn. büyükdere cd)...',
                 onChanged: (val) {
                   setState(() {
+                    _userEditedAddress = true;
                     _addressFromProfileDefault = false;
-                    // Clear stale GPS coordinates on manual street edit.
+                    // S-10: Preserve GPS coordinates & source on manual street edit.
                     _draft = _draft.copyWith(
                       street: val,
-                      clearCoordinates: true,
-                      locationSource: LocationSource.manual,
+                      locationSource: _draft.latitude != null
+                          ? _draft.locationSource
+                          : LocationSource.manual,
                     );
                   });
                   _refreshDerivedState();
@@ -1905,6 +2198,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                         border: OutlineInputBorder(),
                       ),
                       onChanged: (val) {
+                        _userEditedAddress = true;
                         _addressFromProfileDefault = false;
                         _draft = _draft.copyWith(doorNo: val);
                         _refreshDerivedState();
@@ -1921,6 +2215,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                         border: OutlineInputBorder(),
                       ),
                       onChanged: (val) {
+                        _userEditedAddress = true;
                         _addressFromProfileDefault = false;
                         _draft = _draft.copyWith(extraAddress: val);
                         _refreshDerivedState();
@@ -1940,7 +2235,7 @@ class _ComposerScreenState extends State<ComposerScreen>
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 4),
                     FilterChip(
                       visualDensity: VisualDensity.compact,
                       label: const Text('Metne GPS ekle'),
@@ -1949,6 +2244,22 @@ class _ComposerScreenState extends State<ComposerScreen>
                         setState(() {
                           _draft = _draft.copyWith(
                             includeCoordinatesInText: val,
+                          );
+                        });
+                        _refreshDerivedState();
+                      },
+                    ),
+                    IconButton(
+                      key: const ValueKey('clear_coords_btn'),
+                      tooltip: 'Koordinatı temizle',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.location_off_outlined, size: 18),
+                      onPressed: () {
+                        setState(() {
+                          _draft = _draft.copyWith(
+                            clearCoordinates: true,
+                            includeCoordinatesInText: false,
+                            locationSource: LocationSource.manual,
                           );
                         });
                         _refreshDerivedState();
@@ -1990,7 +2301,8 @@ class _ComposerScreenState extends State<ComposerScreen>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    onChanged: (val) {
+                    onChanged: (val) async {
+                      if (!await _confirmOverwriteManualTextIfNeeded()) return;
                       final next = List<String>.from(_draft.referencedRecordIds);
                       if (val == true) {
                         if (!next.contains(m.record.id)) next.add(m.record.id);
@@ -2014,28 +2326,11 @@ class _ComposerScreenState extends State<ComposerScreen>
           title: '5. Dilekçe Metni & Hedef Kurumlar',
           trailing: TextButton.icon(
             onPressed: () async {
-              if (_manualDescriptionEdited || _manual112Edited) {
-                final ok = await showDialog<bool>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text('Metni Şablondan Yenile'),
-                    content: const Text(
-                      'Elle yaptığınız düzenlemeler şablon metniyle değiştirilecek. Devam edilsin mi?',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(ctx).pop(false),
-                        child: const Text('İptal'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.of(ctx).pop(true),
-                        child: const Text('Yenile'),
-                      ),
-                    ],
-                  ),
-                );
-                if (ok != true) return;
-              }
+              final ok = await _confirmOverwriteManualTextIfNeeded(
+                title: 'Metni Şablondan Yenile',
+                confirmLabel: 'Yenile',
+              );
+              if (!ok) return;
               setState(() {
                 _manualDescriptionEdited = false;
                 _manual112Edited = false;
