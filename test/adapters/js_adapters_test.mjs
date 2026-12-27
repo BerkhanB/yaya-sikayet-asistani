@@ -3205,3 +3205,146 @@ test("edevlet_ebelediye handles real isteksikayet.belediye.gov.tr 4-screen wizar
     edevletEbel.stopStepWatcher();
   }
 });
+
+test("edevlet_ebelediye probes duplicate municipalities against #ddlIl, selects matching city, and resets when none match", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const makeNode = (cls, extra = {}) => {
+    const listeners = {};
+    return {
+      style: {},
+      attrs: {},
+      dataset: {},
+      className: cls || "",
+      previousElementSibling: null,
+      parentNode: {
+        insertBefore(pill, ref) {
+          ref.previousElementSibling = pill;
+          pill.__owner = ref;
+        },
+      },
+      classList: { contains(c) { return String(this.className || "").split(/\s+/).includes(c); } },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+      dispatchEvent(ev) { (listeners[ev.type] || []).forEach((fn) => fn(ev)); },
+      focus() {},
+      scrollIntoView() {},
+      getBoundingClientRect() { return { width: 120, height: 36 }; },
+      ...extra,
+    };
+  };
+  const makePill = () => ({
+    className: "",
+    textContent: "",
+    style: {},
+    classList: { contains: () => false },
+    remove() {},
+  });
+
+  const step1Div = makeNode("m-wizard__form-step m-wizard__form-step--current", { id: "m_wizard_form_step_1" });
+  const tipSel = makeNode("", {
+    id: "ddlTalepTip",
+    value: "",
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "2", text: "Sikayet" },
+    ],
+  });
+  const icerikEl = makeNode("", { id: "m_maxlength_5", tagName: "TEXTAREA", value: "" });
+  const belediyeWrap = makeNode("bootstrap-select");
+  const ilSel = makeNode("", { id: "ddlIl", value: "", options: [{ value: "", text: "Seçiniz" }] });
+  const ilceSel = makeNode("", { id: "ddlIlce", value: "", options: [{ value: "", text: "Seçiniz" }] });
+  const mahSel = makeNode("", { id: "ddlMahalle", value: "", options: [{ value: "", text: "Seçiniz" }] });
+  const nextBtn = makeNode("", { textContent: "İleri" });
+
+  let currentBelediye = "";
+  const belediyeSel = makeNode("", {
+    id: "ddlBelediyeList",
+    options: [
+      { value: "", text: "Seçiniz" },
+      { value: "1001", text: "Gölbaşı Belediye Başkanlığı" },
+      { value: "2002", text: "Gölbaşı Belediye Başkanlığı" },
+    ],
+    closest(s) { return s === ".bootstrap-select" ? belediyeWrap : null; },
+  });
+  Object.defineProperty(belediyeSel, "value", {
+    get() { return currentBelediye; },
+    set(v) {
+      currentBelediye = String(v || "");
+      if (currentBelediye === "1001") {
+        ilSel.options = [{ value: "", text: "Seçiniz" }, { value: "02", text: "ADIYAMAN" }];
+        ilceSel.options = [{ value: "", text: "Seçiniz" }, { value: "0201", text: "GÖLBAŞI" }];
+        mahSel.options = [{ value: "", text: "Seçiniz" }, { value: "02011", text: "YAVUZ SELİM" }];
+      } else if (currentBelediye === "2002") {
+        ilSel.options = [{ value: "", text: "Seçiniz" }, { value: "06", text: "ANKARA" }];
+        ilceSel.options = [{ value: "", text: "Seçiniz" }, { value: "0601", text: "GÖLBAŞI" }];
+        mahSel.options = [{ value: "", text: "Seçiniz" }, { value: "06011", text: "BAHÇELİEVLER" }];
+      } else {
+        ilSel.options = [{ value: "", text: "Seçiniz" }];
+        ilceSel.options = [{ value: "", text: "Seçiniz" }];
+        mahSel.options = [{ value: "", text: "Seçiniz" }];
+      }
+      ilSel.value = "";
+      ilceSel.value = "";
+      mahSel.value = "";
+    },
+    configurable: true,
+  });
+
+  globalThis.location = { hostname: "isteksikayet.belediye.gov.tr", pathname: "/EDevletTalep" };
+  globalThis.document = {
+    getElementById(id) {
+      return {
+        m_wizard_form_step_1: step1Div,
+        ddlTalepTip: tipSel,
+        m_maxlength_5: icerikEl,
+        ddlBelediyeList: belediyeSel,
+        ddlIl: ilSel,
+        ddlIlce: ilceSel,
+        ddlMahalle: mahSel,
+      }[id] || null;
+    },
+    querySelector() { return null; },
+    querySelectorAll(sel) {
+      if (sel.includes('data-wizard-action="next"')) return [nextBtn];
+      return [];
+    },
+    createElement: makePill,
+  };
+
+  try {
+    // 1. Ankara Gölbaşı -> probes 1001 (Adıyaman, skip), selects 2002 (Ankara, match!)
+    const okRes = JSON.parse(
+      await edevletEbel.runAutofill({
+        contentType: "ŞİKAYET",
+        city: "ANKARA",
+        district: "GÖLBAŞI",
+        municipalityCandidates: ["GÖLBAŞI BELEDİYE BAŞKANLIĞI"],
+        neighborhood: "BAHÇELİEVLER",
+        description: "Kaldırım işgali hakkında başvuru.",
+      })
+    );
+    assert.equal(okRes.ok, true);
+    assert.equal(belediyeSel.value, "2002");
+    assert.equal(ilSel.value, "06");
+    assert.equal(ilceSel.value, "0601");
+    assert.equal(mahSel.value, "06011");
+    assert.equal(nextBtn.attrs["data-sikayet-highlighted"], "guide");
+
+    // 2. Non-matching city (İZMİR) -> tries both, finds neither, RESETS municipality to ""!
+    const missRes = JSON.parse(
+      await edevletEbel.runAutofill({
+        contentType: "ŞİKAYET",
+        city: "İZMİR",
+        district: "GÖLBAŞI",
+        municipalityCandidates: ["GÖLBAŞI BELEDİYE BAŞKANLIĞI"],
+        description: "Kaldırım işgali hakkında başvuru.",
+      })
+    );
+    assert.equal(missRes.ok, false);
+    assert.equal(belediyeSel.value, "");
+    assert.equal(missRes.fields.find((f) => f.key === "municipality").status, "ambiguous");
+  } finally {
+    edevletEbel.stopStepWatcher();
+  }
+});

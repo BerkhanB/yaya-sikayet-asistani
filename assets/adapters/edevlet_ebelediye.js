@@ -297,7 +297,7 @@
     if (options.length === 0) return { status: "missing", detail: "Belediye listesi boş" };
     const list = (candidates || []).map((s) => String(s || "").trim()).filter(Boolean);
 
-    // 1. Exact matches first — immediately abort as ambiguous if > 1 municipality shares the exact name!
+    // 1. Exact matches first — return matches array so Step 1 can probe #ddlIl automatically.
     for (const raw of list) {
       const q = normAscii(raw);
       if (!q) continue;
@@ -306,6 +306,7 @@
         return {
           status: "ambiguous",
           detail: "Aynı adlı " + exact.length + " belediye var — listeden ilinize göre seçin",
+          matches: exact,
         };
       }
       if (exact.length === 1) {
@@ -318,7 +319,7 @@
       }
     }
 
-    // 2. Partial fallback only if strictly unique.
+    // 2. Partial fallback only if strictly unique (or probed via #ddlIl).
     for (const raw of list) {
       const q = normAscii(raw);
       if (!q) continue;
@@ -327,6 +328,7 @@
         return {
           status: "ambiguous",
           detail: partial.length + " eşleşme — listeden ilinize göre seçin",
+          matches: partial,
         };
       }
       if (partial.length === 1) {
@@ -339,6 +341,89 @@
       }
     }
     return { status: "missing", detail: "Hedef belediye listede bulunamadı" };
+  }
+
+  /**
+   * Probes duplicate-named municipalities (e.g. Gölbaşı, Yenice, Pazar) by selecting
+   * each candidate (max 8) and inspecting which province populates `#ddlIl`.
+   * Resets `#ddlBelediyeList` to blank if none matches `targetCity`.
+   */
+  async function resolveAmbiguousMunicipalityByCity(
+    belediyeSel,
+    ilSel,
+    matchedOptions,
+    targetCity
+  ) {
+    if (
+      !belediyeSel ||
+      !ilSel ||
+      !targetCity ||
+      !Array.isArray(matchedOptions) ||
+      matchedOptions.length === 0
+    ) {
+      return {
+        status: "ambiguous",
+        detail: "Aynı adlı birden fazla belediye var — listeden seçin",
+      };
+    }
+
+    const qCity = normAscii(targetCity);
+    const probes = matchedOptions.slice(0, 8);
+    const ilSig = (opts) =>
+      opts
+        .map(
+          (o) =>
+            String(o.value === undefined || o.value === null ? "" : o.value) +
+            ":" +
+            normAscii(o.text || o.textContent)
+        )
+        .join("|");
+
+    for (let i = 0; i < probes.length; i++) {
+      const opt = probes[i];
+      const prevSig = ilSig(getValidSelectOptions(ilSel));
+      setSelectAndRefresh(belediyeSel, opt.value);
+
+      const start = Date.now();
+      let ilOpts = getValidSelectOptions(ilSel);
+      while (Date.now() - start < 1600) {
+        const elapsed = Date.now() - start;
+        if (
+          ilOpts.length > 0 &&
+          (i === 0 || ilSig(ilOpts) !== prevSig || elapsed >= 500)
+        ) {
+          break;
+        }
+        await sleep(120);
+        ilOpts = getValidSelectOptions(ilSel);
+      }
+
+      const cityMatched = ilOpts.some((o) => {
+        const n = normAscii(o.text || o.textContent);
+        return n === qCity || n.includes(qCity);
+      });
+      if (cityMatched) {
+        return {
+          status: "filled",
+          detail:
+            String(opt.text || opt.textContent || "").trim() +
+            " (" +
+            targetCity +
+            ")",
+          ilOpts,
+        };
+      }
+    }
+
+    setSelectAndRefresh(belediyeSel, "");
+    return {
+      status: "ambiguous",
+      detail:
+        probes.length +
+        " aynı adlı belediye denendi, " +
+        targetCity +
+        " ili eşleşmedi — listeden seçin",
+    };
   }
 
   function findNewRecordButton() {
@@ -623,15 +708,32 @@
             Array.isArray(data.municipalityCandidates) && data.municipalityCandidates.length > 0
               ? data.municipalityCandidates
               : [data.municipality, data.district ? data.district + " BELEDİYE BAŞKANLIĞI" : ""].filter(Boolean);
-          const mRes = selectMunicipalitySafely(belediyeSel, candidates);
+          const ilSel =
+            typeof document.getElementById === "function"
+              ? document.getElementById("ddlIl")
+              : null;
+          let mRes = selectMunicipalitySafely(belediyeSel, candidates);
+
+          if (
+            mRes.status === "ambiguous" &&
+            Array.isArray(mRes.matches) &&
+            mRes.matches.length > 1 &&
+            ilSel &&
+            data.city
+          ) {
+            mRes = await resolveAmbiguousMunicipalityByCity(
+              belediyeSel,
+              ilSel,
+              mRes.matches,
+              data.city
+            );
+          }
 
           if (mRes.status === "filled") {
-            const ilSel =
-              typeof document.getElementById === "function"
-                ? document.getElementById("ddlIl")
-                : null;
             if (ilSel && data.city) {
-              const ilOpts = await waitForSelectOptions(ilSel, 1, 1800);
+              const ilOpts = Array.isArray(mRes.ilOpts)
+                ? mRes.ilOpts
+                : await waitForSelectOptions(ilSel, 1, 1800);
               const qCity = normAscii(data.city);
               const cityMatches = ilOpts.some(
                 (o) =>
@@ -639,6 +741,7 @@
                   normAscii(o.text || o.textContent).includes(qCity)
               );
               if (ilOpts.length > 0 && !cityMatches) {
+                setSelectAndRefresh(belediyeSel, "");
                 record(
                   "municipality",
                   "Belediye",
@@ -913,6 +1016,7 @@
       detectStep,
       findNewRecordButton,
       selectMunicipalitySafely,
+      resolveAmbiguousMunicipalityByCity,
       runAutofill,
       stopStepWatcher: () => {
         const state = globalScope.__sikayetEbelediyeState;

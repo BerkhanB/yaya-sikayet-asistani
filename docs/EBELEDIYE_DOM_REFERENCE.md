@@ -37,8 +37,8 @@
   - **`#ddlBelediyeList`** (`name="Model.BelediyeBirimId"`, Bootstrap `.m_selectpicker`, `required`)
     - **`1442` düz `<option>`** (`<optgroup>` yok, il sırasıyla: Adana, Adıyaman... `"<İlçe> Belediye Başkanlığı"` / `"<İl> Büyükşehir Belediye Başkanlığı"` biçiminde).
     - **Önemli Güvenlik Kuralı:** Türkiye genelinde aynı adlı birden fazla ilçe bulunduğundan (`Gölbaşı`, `Yenice`, `Pazar`, `Kemalpaşa` vb.) adaptör:
-      1. Tam eşleşmede `> 1` sonuç dönerse **asla tahmin etmez**, `"ambiguous"` döner ve kullanıcıdan seçmesini ister.
-      2. Tekil eşleşme seçildiğinde AJAX'tan dolan `#ddlIl` seçeneklerini `draft.city` ile çapraz doğrular; farklı il ise uyarı verir.
+      1. Birden fazla eşleşme dönerse adayları sırayla deneyerek `#ddlIl` seçeneklerinden `draft.city` ile eşleşen doğru belediyeyi otomatik bulur (en fazla 8 deneme).
+      2. Hiçbiri `draft.city` ile eşleşmezse `#ddlBelediyeList` seçimini boşaltıp (`""`) `"ambiguous"` uyarısı verir; tekil eşleşmede de `#ddlIl` çapraz doğrulanır ve farklı il gelirse seçim sıfırlanır.
   - `#ddlIl` (`name="Model.TalepYer.IlId"`) — belediye seçilince AJAX ile dolar
   - `#ddlIlce` (`name="Model.TalepYer.IlceId"`) — il sonrası dolar
   - `#ddlMahalle` (`name="Model.TalepYer.MahalleId"`) — ilçe sonrası dolar
