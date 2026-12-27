@@ -18,6 +18,7 @@ import '../../domain/services/service_interfaces.dart';
 import '../../portals/istanbul_portals.dart';
 import '../../portals/portal_adapter.dart';
 import '../../portals/portal_security_guard.dart';
+import '../shared/searchable_option_field.dart';
 import '../submission/portal_submission_factory.dart';
 import '../submission/portal_submission_result.dart';
 import 'plate_verification_dialog.dart';
@@ -75,6 +76,9 @@ class _ComposerScreenState extends State<ComposerScreen>
   String? _activeIncidentId;
   bool _isBusyLocation = false;
   bool _isBusyPlate = false;
+  List<String> _availableStreets = const [];
+  bool _isLoadingStreets = false;
+  int _streetLoadEpoch = 0;
   Timer? _autosaveTimer;
   int _draftEpoch = 0;
   int _lastSeenWipeEpoch = 0;
@@ -91,6 +95,7 @@ class _ComposerScreenState extends State<ComposerScreen>
     _lastSeenWipeEpoch = widget.controller.dataWipeEpoch;
     widget.controller.addListener(_onControllerUpdated);
     _initFreshDraft(notify: false, clearAutosave: false);
+    _reloadStreetsFor(_draft.district, _draft.neighborhood);
 
     if (widget.incomingPhotoPaths.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -230,6 +235,7 @@ class _ComposerScreenState extends State<ComposerScreen>
       }
     });
     _refreshDerivedState();
+    _reloadStreetsFor(_draft.district, _draft.neighborhood);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Yarım kalan şikayet taslağı geri yüklendi.')),
     );
@@ -296,6 +302,9 @@ class _ComposerScreenState extends State<ComposerScreen>
       notify: notify,
       autosave: false,
     );
+    if (notify) {
+      _reloadStreetsFor(_draft.district, _draft.neighborhood);
+    }
   }
 
   Future<void> _loadFromRecord(ComplaintRecord rec) async {
@@ -355,6 +364,7 @@ class _ComposerScreenState extends State<ComposerScreen>
       );
     });
     _refreshDerivedState(forceMunicipal: true, force112: true);
+    _reloadStreetsFor(_draft.district, _draft.neighborhood);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
@@ -628,8 +638,33 @@ class _ComposerScreenState extends State<ComposerScreen>
     return null;
   }
 
-  bool _isBesiktasDistrict(String district) =>
-      TurkishValidators.foldToAsciiUpper(district) == 'BESIKTAS';
+  Future<void> _reloadStreetsFor(String district, String neighborhood) async {
+    final epoch = ++_streetLoadEpoch;
+    final cached = widget.controller.addressDirectory.cachedStreetsFor(
+      district: district,
+      neighborhood: neighborhood,
+    );
+    if (cached.isNotEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _availableStreets = cached;
+        _isLoadingStreets = false;
+      });
+      return;
+    }
+    if (mounted) {
+      setState(() => _isLoadingStreets = true);
+    }
+    final streets = await widget.controller.loadStreetsFor(
+      district: district,
+      neighborhood: neighborhood,
+    );
+    if (!mounted || epoch != _streetLoadEpoch) return;
+    setState(() {
+      _availableStreets = streets;
+      _isLoadingStreets = false;
+    });
+  }
 
   bool _applyResolvedAddress(ResolvedAddress addr) {
     final hasResolvedText =
@@ -694,6 +729,9 @@ class _ComposerScreenState extends State<ComposerScreen>
       }
     });
     _refreshDerivedState();
+    if (hasResolvedText || clearProfileHomeAddress) {
+      _reloadStreetsFor(_draft.district, _draft.neighborhood);
+    }
     return clearProfileHomeAddress;
   }
 
@@ -965,9 +1003,7 @@ class _ComposerScreenState extends State<ComposerScreen>
     }
 
     final finalDraft = _draft.copyWith(
-      neighborhood: _isBesiktasDistrict(_draft.district)
-          ? _draft.neighborhood
-          : _neighborhoodCtrl.text.trim(),
+      neighborhood: _neighborhoodCtrl.text.trim(),
       street: _streetCtrl.text.trim(),
       doorNo: _doorCtrl.text.trim(),
       extraAddress: _extraAddressCtrl.text.trim(),
@@ -1105,10 +1141,7 @@ class _ComposerScreenState extends State<ComposerScreen>
   @override
   Widget build(BuildContext context) {
     final tpl = _activeTemplate;
-    final neighborhoods = widget.controller.besiktasNeighborhoods;
-    final currentMahalle = neighborhoods.contains(_draft.neighborhood)
-        ? _draft.neighborhood
-        : null;
+    final neighborhoods = widget.controller.neighborhoodsForDistrict(_draft.district);
     final expandedStreetPreview =
         GeoUtils.expandTurkishStreetAbbreviations(_streetCtrl.text);
     final showStreetPreview = _streetCtrl.text.trim().isNotEmpty &&
@@ -1709,8 +1742,9 @@ class _ComposerScreenState extends State<ComposerScreen>
                     .toList(),
                 onChanged: (val) {
                   if (val == null) return;
-                  final prevWasBesiktas = _isBesiktasDistrict(_draft.district);
-                  final nextIsBesiktas = _isBesiktasDistrict(val);
+                  final districtChanged =
+                      TurkishValidators.foldToAsciiUpper(_draft.district) !=
+                          TurkishValidators.foldToAsciiUpper(val);
                   final nextPortals = tpl != null
                       ? widget.controller.portalRegistry
                           .resolveDefaultPortalIds(
@@ -1721,83 +1755,72 @@ class _ComposerScreenState extends State<ComposerScreen>
                       : _draft.selectedPortals;
                   setState(() {
                     _addressFromProfileDefault = false;
-                    if (prevWasBesiktas != nextIsBesiktas) {
+                    if (districtChanged) {
                       _neighborhoodCtrl.clear();
+                      _streetCtrl.clear();
                     }
                     _draft = _draft.copyWith(
                       district: val,
-                      neighborhood:
-                          prevWasBesiktas != nextIsBesiktas ? '' : _draft.neighborhood,
+                      neighborhood: districtChanged ? '' : _draft.neighborhood,
+                      street: districtChanged ? '' : _draft.street,
                       selectedPortals: nextPortals,
                       clearCoordinates: true,
                       locationSource: LocationSource.manual,
                     );
                   });
+                  if (districtChanged) {
+                    _reloadStreetsFor(val, '');
+                  }
                   _refreshDerivedState();
                 },
               ),
               const SizedBox(height: 10),
-              if (_isBesiktasDistrict(_draft.district))
-                DropdownButtonFormField<String>(
-                  key: ValueKey(currentMahalle),
-                  initialValue: currentMahalle,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Mahalle *',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: neighborhoods
-                      .map(
-                        (m) => DropdownMenuItem(value: m, child: Text(m)),
-                      )
-                      .toList(),
-                  onChanged: (val) {
-                    if (val == null) return;
-                    setState(() {
-                      _addressFromProfileDefault = false;
-                      // Clear stale GPS coordinates on manual neighborhood change.
-                      _draft = _draft.copyWith(
-                        neighborhood: val,
-                        district: 'BEŞİKTAŞ',
-                        clearCoordinates: true,
-                        locationSource: LocationSource.manual,
-                      );
-                      _neighborhoodCtrl.text = val;
-                    });
-                    _refreshDerivedState();
-                  },
-                )
-              else
-                TextField(
-                  controller: _neighborhoodCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Mahalle *',
-                    hintText: 'Örn: Caferağa veya Moda',
-                    border: OutlineInputBorder(),
-                  ),
-                  onChanged: (val) {
-                    setState(() {
-                      _addressFromProfileDefault = false;
-                      _draft = _draft.copyWith(
-                        neighborhood: val,
-                        clearCoordinates: true,
-                        locationSource: LocationSource.manual,
-                      );
-                    });
-                    _refreshDerivedState();
-                  },
-                ),
+              SearchableOptionField(
+                controller: _neighborhoodCtrl,
+                dropdownButtonKey:
+                    const ValueKey('composer_neighborhood_dropdown_btn'),
+                labelText: 'Mahalle *',
+                hintText: neighborhoods.isNotEmpty
+                    ? 'Listeden seçin veya yazın'
+                    : 'Örn: Caferağa veya Moda',
+                options: neighborhoods,
+                pickerTitle: _draft.district.trim().isNotEmpty
+                    ? '${_draft.district.trim()} — Mahalle Seç'
+                    : 'Mahalle Seç',
+                pickerSearchHint: 'Mahalle ara veya yaz...',
+                onChanged: (val) {
+                  setState(() {
+                    _addressFromProfileDefault = false;
+                    _draft = _draft.copyWith(
+                      neighborhood: val,
+                      clearCoordinates: true,
+                      locationSource: LocationSource.manual,
+                    );
+                  });
+                  _reloadStreetsFor(_draft.district, val);
+                  _refreshDerivedState();
+                },
+              ),
               const SizedBox(height: 10),
-              TextField(
+              SearchableOptionField(
                 controller: _streetCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Cadde / Sokak',
-                  hintText: 'Örn: Büyükdere Cd veya Bağdat Cd',
-                  helperText: showStreetPreview
-                      ? 'Form eşleştirmesi: $expandedStreetPreview'
-                      : null,
-                  border: const OutlineInputBorder(),
+                dropdownButtonKey:
+                    const ValueKey('composer_street_dropdown_btn'),
+                labelText: 'Cadde / Sokak',
+                hintText: 'Örn: Büyükdere Cd veya Bağdat Cd',
+                helperText: showStreetPreview
+                    ? 'Form eşleştirmesi: $expandedStreetPreview'
+                    : null,
+                options: _availableStreets,
+                prioritizedOptions: widget.controller.recentStreetsFor(
+                  district: _draft.district,
+                  neighborhood: _draft.neighborhood,
                 ),
+                isLoadingOptions: _isLoadingStreets,
+                pickerTitle: _draft.neighborhood.trim().isNotEmpty
+                    ? '${_draft.neighborhood.trim()} — Cadde / Sokak'
+                    : '${_draft.district.trim()} — Cadde / Sokak',
+                pickerSearchHint: 'Cadde / sokak ara (örn. büyükdere cd)...',
                 onChanged: (val) {
                   setState(() {
                     _addressFromProfileDefault = false;

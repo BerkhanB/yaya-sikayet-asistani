@@ -75,6 +75,7 @@ flutter:
   assets:
     - assets/templates/
     - assets/geo/
+    - assets/geo/istanbul_streets/
     - assets/adapters/
 
   # To add assets to your application, add an assets section, like this:

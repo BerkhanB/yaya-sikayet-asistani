@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/validators/turkish_validators.dart';
 import '../data/alpr/plate_recognition_factory.dart';
 import '../data/enhancers/passthrough_enhancer.dart';
 import '../data/geo/geocoding_service_impl.dart';
+import '../data/geo/istanbul_address_directory.dart';
 import '../data/history/history_matcher.dart';
 import '../data/share/share_intake_factory.dart';
 import '../data/storage/aes_gcm_cipher.dart';
@@ -51,6 +53,7 @@ class AppController extends ChangeNotifier {
   final TextEnhancerService textEnhancer;
   final PlateRecognitionService plateService;
   final GeocodingService geocodingService;
+  final IstanbulAddressDirectory addressDirectory;
   final ShareIntakeService shareIntakeService;
   final PortalRegistry portalRegistry;
 
@@ -126,6 +129,7 @@ class AppController extends ChangeNotifier {
     required this.textEnhancer,
     required this.plateService,
     required this.geocodingService,
+    required this.addressDirectory,
     required this.shareIntakeService,
     required this.portalRegistry,
   });
@@ -142,6 +146,7 @@ class AppController extends ChangeNotifier {
     TextEnhancerService? textEnhancer,
     PlateRecognitionService? plateService,
     GeocodingService? geocodingService,
+    IstanbulAddressDirectory? addressDirectory,
     ShareIntakeService? shareIntakeService,
     PortalRegistry? portalRegistry,
   }) {
@@ -164,6 +169,7 @@ class AppController extends ChangeNotifier {
       textEnhancer: textEnhancer ?? const PassthroughEnhancer(),
       plateService: plateService ?? PlatformPlateRecognitionService(),
       geocodingService: geocodingService ?? FreeGeocodingService(),
+      addressDirectory: addressDirectory ?? IstanbulAddressDirectory(),
       shareIntakeService: shareIntakeService ?? PlatformShareIntakeService(),
       portalRegistry: portalRegistry ?? PortalRegistry(),
     );
@@ -176,6 +182,7 @@ class AppController extends ChangeNotifier {
       templateEngine.loadBesiktasNeighborhoods(),
       historyRepo.loadAll(),
       draftRepo.loadIfFresh(),
+      addressDirectory.loadNeighborhoods(),
     ]);
 
     profile = results[0] as UserProfile;
@@ -183,6 +190,11 @@ class AppController extends ChangeNotifier {
     besiktasNeighborhoods = results[2] as List<String>;
     history = results[3] as List<ComplaintRecord>;
     pendingRecoveredDraft = results[4] as SavedDraftEntry?;
+
+    final defaultDist = profile.defaultDistrict.trim().isNotEmpty
+        ? profile.defaultDistrict
+        : 'BEŞİKTAŞ';
+    await addressDirectory.loadDistrictStreets(defaultDist);
 
     if (shareIntakeService.isSupported) {
       final initialPhotos =
@@ -422,6 +434,53 @@ class AppController extends ChangeNotifier {
       draft: draft,
       referencedRecords: refs,
     );
+  }
+
+  List<String> neighborhoodsForDistrict(String district) {
+    final items = addressDirectory.neighborhoodsForDistrict(district);
+    if (items.isNotEmpty) return items;
+    if (TurkishValidators.foldToAsciiUpper(district) == 'BESIKTAS') {
+      return besiktasNeighborhoods;
+    }
+    return const [];
+  }
+
+  Future<List<String>> loadStreetsFor({
+    required String district,
+    required String neighborhood,
+  }) {
+    return addressDirectory.streetsFor(
+      district: district,
+      neighborhood: neighborhood,
+    );
+  }
+
+  /// Unique streets previously submitted in local history, most recent first.
+  List<String> recentStreetsFor({
+    required String district,
+    String neighborhood = '',
+  }) {
+    final dFold = TurkishValidators.foldToAsciiUpper(district);
+    final mFold = TurkishValidators.foldToAsciiUpper(neighborhood);
+    final seen = <String>{};
+    final result = <String>[];
+    for (final rec in history) {
+      final s = rec.street.trim();
+      if (s.isEmpty) continue;
+      if (dFold.isNotEmpty &&
+          TurkishValidators.foldToAsciiUpper(rec.district) != dFold) {
+        continue;
+      }
+      if (mFold.isNotEmpty &&
+          TurkishValidators.foldToAsciiUpper(rec.neighborhood) != mFold) {
+        continue;
+      }
+      final key = TurkishValidators.foldToAsciiUpper(s);
+      if (seen.add(key)) {
+        result.add(s);
+      }
+    }
+    return result;
   }
 
   Future<PhotoExifAnalysis> analyzePhotoExif(Uint8List bytes) async {

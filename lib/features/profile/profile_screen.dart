@@ -4,6 +4,7 @@ import '../../app/app_controller.dart';
 import '../../core/platform/platform_capabilities.dart';
 import '../../core/validators/turkish_validators.dart';
 import '../../portals/istanbul_portals.dart';
+import '../shared/searchable_option_field.dart';
 
 class ProfileScreen extends StatefulWidget {
   final AppController controller;
@@ -34,7 +35,9 @@ class ProfileScreenState extends State<ProfileScreen> {
   String _birthMonth = '';
   String _birthYear = '';
   String _district = 'BEŞİKTAŞ';
-  String _neighborhood = '';
+  List<String> _availableStreets = const [];
+  bool _isLoadingStreets = false;
+  int _streetLoadEpoch = 0;
   bool _autoCheckConsents = true;
   bool _allowExternalGeocoding = false;
   bool _shareFullAddressWith112 = false;
@@ -48,6 +51,7 @@ class ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _syncFromController();
+    _reloadStreetsFor(_district, _neighborhoodCtrl.text.trim());
   }
 
   void _syncFromController() {
@@ -64,7 +68,6 @@ class ProfileScreenState extends State<ProfileScreen> {
     _birthMonth = p.birthMonth;
     _birthYear = p.birthYear;
     _district = _resolveIstanbulDistrict(p.defaultDistrict) ?? 'BEŞİKTAŞ';
-    _neighborhood = p.defaultNeighborhood;
     _autoCheckConsents = p.autoCheckConsents;
     _allowExternalGeocoding = p.allowExternalGeocoding;
     _shareFullAddressWith112 = p.shareFullAddressWith112;
@@ -92,13 +95,37 @@ class ProfileScreenState extends State<ProfileScreen> {
     return null;
   }
 
-  bool get _isBesiktasSelected =>
-      TurkishValidators.foldToAsciiUpper(_district) == 'BESIKTAS';
+  Future<void> _reloadStreetsFor(String district, String neighborhood) async {
+    final epoch = ++_streetLoadEpoch;
+    final cached = widget.controller.addressDirectory.cachedStreetsFor(
+      district: district,
+      neighborhood: neighborhood,
+    );
+    if (cached.isNotEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _availableStreets = cached;
+        _isLoadingStreets = false;
+      });
+      return;
+    }
+    if (mounted) {
+      setState(() => _isLoadingStreets = true);
+    }
+    final streets = await widget.controller.loadStreetsFor(
+      district: district,
+      neighborhood: neighborhood,
+    );
+    if (!mounted || epoch != _streetLoadEpoch) return;
+    setState(() {
+      _availableStreets = streets;
+      _isLoadingStreets = false;
+    });
+  }
 
   bool get hasUnsavedChanges {
     final p = widget.controller.profile;
-    final currentMah =
-        _isBesiktasSelected ? _neighborhood : _neighborhoodCtrl.text.trim();
+    final currentMah = _neighborhoodCtrl.text.trim();
     return _firstNameCtrl.text.trim() != p.firstName ||
         _lastNameCtrl.text.trim() != p.lastName ||
         _tcCtrl.text.trim() != p.identityNumber ||
@@ -138,8 +165,7 @@ class ProfileScreenState extends State<ProfileScreen> {
 
   Future<bool> _save() async {
     if (!_formKey.currentState!.validate()) return false;
-    final resolvedMah =
-        _isBesiktasSelected ? _neighborhood : _neighborhoodCtrl.text.trim();
+    final resolvedMah = _neighborhoodCtrl.text.trim();
     final updated = widget.controller.profile.copyWith(
       firstName: _firstNameCtrl.text.trim(),
       lastName: _lastNameCtrl.text.trim(),
@@ -215,11 +241,11 @@ class ProfileScreenState extends State<ProfileScreen> {
       _birthMonth = p.birthMonth;
       _birthYear = p.birthYear;
       _district = _resolveIstanbulDistrict(p.defaultDistrict) ?? 'BEŞİKTAŞ';
-      _neighborhood = p.defaultNeighborhood;
       _autoCheckConsents = p.autoCheckConsents;
       _allowExternalGeocoding = p.allowExternalGeocoding;
       _shareFullAddressWith112 = p.shareFullAddressWith112;
     });
+    _reloadStreetsFor(_district, _neighborhoodCtrl.text.trim());
     _notifyDirty();
     if (result.isComplete) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -246,7 +272,7 @@ class ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final neighborhoods = widget.controller.besiktasNeighborhoods;
+    final neighborhoods = widget.controller.neighborhoodsForDistrict(_district);
     final isWeb = PlatformCapabilities.isWeb;
 
     return Form(
@@ -422,52 +448,52 @@ class ProfileScreenState extends State<ProfileScreen> {
                 .toList(),
             onChanged: (v) {
               if (v == null) return;
+              final districtChanged =
+                  TurkishValidators.foldToAsciiUpper(_district) !=
+                      TurkishValidators.foldToAsciiUpper(v);
               setState(() {
-                final prevWasBesiktas = _isBesiktasSelected;
                 _district = v;
-                if (prevWasBesiktas != _isBesiktasSelected) {
-                  _neighborhood = '';
+                if (districtChanged) {
                   _neighborhoodCtrl.clear();
+                  _streetCtrl.clear();
                 }
               });
+              if (districtChanged) {
+                _reloadStreetsFor(v, '');
+              }
               _notifyDirty();
             },
           ),
           const SizedBox(height: 10),
-          if (_isBesiktasSelected)
-            DropdownButtonFormField<String>(
-              key: ValueKey('mah_$_neighborhood'),
-              initialValue:
-                  neighborhoods.contains(_neighborhood) ? _neighborhood : null,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Varsayılan Beşiktaş Mahallesi',
-                border: OutlineInputBorder(),
-              ),
-              items: neighborhoods
-                  .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                  .toList(),
-              onChanged: (v) {
-                setState(() => _neighborhood = v ?? '');
-                _notifyDirty();
-              },
-            )
-          else
-            TextFormField(
-              controller: _neighborhoodCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Varsayılan Mahalle',
-                hintText: 'Örn: Caferağa veya Moda',
-                border: OutlineInputBorder(),
-              ),
-            ),
+          SearchableOptionField(
+            controller: _neighborhoodCtrl,
+            dropdownButtonKey:
+                const ValueKey('profile_neighborhood_dropdown_btn'),
+            labelText: 'Varsayılan Mahalle',
+            hintText: neighborhoods.isNotEmpty
+                ? 'Listeden seçin veya yazın'
+                : 'Örn: Caferağa veya Moda',
+            options: neighborhoods,
+            pickerTitle: '$_district — Mahalle Seç',
+            pickerSearchHint: 'Mahalle ara veya yaz...',
+            onChanged: (v) {
+              _reloadStreetsFor(_district, v);
+              _notifyDirty();
+            },
+          ),
           const SizedBox(height: 10),
-          TextFormField(
+          SearchableOptionField(
             controller: _streetCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Varsayılan Cadde / Sokak',
-              border: OutlineInputBorder(),
-            ),
+            dropdownButtonKey: const ValueKey('profile_street_dropdown_btn'),
+            labelText: 'Varsayılan Cadde / Sokak',
+            hintText: 'Örn: Büyükdere Cd veya Bağdat Cd',
+            options: _availableStreets,
+            isLoadingOptions: _isLoadingStreets,
+            pickerTitle: _neighborhoodCtrl.text.trim().isNotEmpty
+                ? '${_neighborhoodCtrl.text.trim()} — Cadde / Sokak'
+                : '$_district — Cadde / Sokak',
+            pickerSearchHint: 'Cadde / sokak ara...',
+            onChanged: (_) => _notifyDirty(),
           ),
           const SizedBox(height: 10),
           TextFormField(

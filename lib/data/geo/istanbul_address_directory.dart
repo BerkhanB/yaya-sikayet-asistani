@@ -1,0 +1,187 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+
+import '../../core/geo/geo_utils.dart';
+import '../../core/validators/turkish_validators.dart';
+
+/// Offline Istanbul neighborhood and lazy-loaded per-district street directory
+/// backed by bundled NVİ UAVT JSON assets (zero network calls, Web-safe).
+class IstanbulAddressDirectory {
+  static const String neighborhoodsAssetPath =
+      'assets/geo/istanbul_neighborhoods.json';
+  static const String streetsAssetDir = 'assets/geo/istanbul_streets';
+
+  final Map<String, List<String>> _neighborhoodsByDistrict = {};
+  final Map<String, Map<String, List<String>>> _streetsByDistrict = {};
+  bool _neighborhoodsLoaded = false;
+
+  bool get isLoaded => _neighborhoodsLoaded;
+
+  /// Deterministic ASCII slug matching bundled `assets/geo/istanbul_streets/<slug>.json`.
+  static String districtSlug(String district) {
+    final folded = TurkishValidators.foldToAsciiUpper(district).toLowerCase();
+    return folded.replaceAll(RegExp(r'[^a-z0-9]+'), '');
+  }
+
+  /// Turkish-insensitive search & prioritization over official options.
+  /// Handles abbreviated street queries (e.g. `büyükdere cd` -> `BÜYÜKDERE CADDESİ`).
+  static List<String> filterOptions(
+    List<String> options,
+    String query, {
+    List<String> prioritize = const [],
+    int limit = 120,
+  }) {
+    final qRaw = TurkishValidators.foldToAsciiUpper(query);
+    final qExpanded = TurkishValidators.foldToAsciiUpper(
+      GeoUtils.expandTurkishStreetAbbreviations(query),
+    );
+    final qTokens = qExpanded
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList(growable: false);
+
+    bool matches(String item) {
+      if (qRaw.isEmpty) return true;
+      final f = TurkishValidators.foldToAsciiUpper(item);
+      if (f.contains(qRaw) || f.contains(qExpanded)) return true;
+      return qTokens.isNotEmpty && qTokens.every(f.contains);
+    }
+
+    final seen = <String>{};
+    final priorityHits = <String>[];
+    final prefixHits = <String>[];
+    final otherHits = <String>[];
+
+    for (final p in prioritize) {
+      final clean = p.trim();
+      if (clean.isEmpty || !matches(clean)) continue;
+      final key = TurkishValidators.foldToAsciiUpper(clean);
+      if (seen.add(key)) {
+        priorityHits.add(clean);
+      }
+    }
+
+    for (final opt in options) {
+      final key = TurkishValidators.foldToAsciiUpper(opt);
+      if (seen.contains(key) || !matches(opt)) continue;
+      seen.add(key);
+      if (qRaw.isNotEmpty && (key.startsWith(qRaw) || key.startsWith(qExpanded))) {
+        prefixHits.add(opt);
+      } else {
+        otherHits.add(opt);
+      }
+    }
+
+    final combined = <String>[
+      ...priorityHits,
+      ...prefixHits,
+      ...otherHits,
+    ];
+    if (combined.length > limit) {
+      return combined.sublist(0, limit);
+    }
+    return combined;
+  }
+
+  /// Loads the 39-district Istanbul neighborhood index once.
+  Future<void> loadNeighborhoods() async {
+    if (_neighborhoodsLoaded) return;
+    final raw = await rootBundle.loadString(neighborhoodsAssetPath);
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    final districts = decoded['districts'] as Map<String, dynamic>? ?? const {};
+    _neighborhoodsByDistrict.clear();
+    for (final entry in districts.entries) {
+      final key = TurkishValidators.foldToAsciiUpper(entry.key);
+      _neighborhoodsByDistrict[key] =
+          List<String>.unmodifiable(List<String>.from(entry.value as List));
+    }
+    _neighborhoodsLoaded = true;
+  }
+
+  /// Returns official neighborhoods for any Istanbul district (empty outside Istanbul).
+  List<String> neighborhoodsForDistrict(String district) {
+    final key = TurkishValidators.foldToAsciiUpper(district);
+    if (key.isEmpty) return const [];
+    return _neighborhoodsByDistrict[key] ?? const [];
+  }
+
+  /// Lazy-loads and caches street lists for a single Istanbul district.
+  Future<Map<String, List<String>>> loadDistrictStreets(String district) async {
+    final slug = districtSlug(district);
+    if (slug.isEmpty) return const {};
+    final cached = _streetsByDistrict[slug];
+    if (cached != null) return cached;
+
+    try {
+      final raw = await rootBundle.loadString('$streetsAssetDir/$slug.json');
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final mapped = <String, List<String>>{};
+      for (final entry in decoded.entries) {
+        mapped[entry.key] =
+            List<String>.unmodifiable(List<String>.from(entry.value as List));
+      }
+      _streetsByDistrict[slug] = mapped;
+      return mapped;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// Synchronously returns cached streets when the district JSON is already loaded.
+  List<String> cachedStreetsFor({
+    required String district,
+    required String neighborhood,
+  }) {
+    final slug = districtSlug(district);
+    final map = _streetsByDistrict[slug];
+    if (map == null || map.isEmpty) return const [];
+    return _lookupInDistrictMap(map, neighborhood);
+  }
+
+  /// Returns streets for [district] and [neighborhood].
+  /// When [neighborhood] is empty, returns the deduplicated district-wide union.
+  Future<List<String>> streetsFor({
+    required String district,
+    required String neighborhood,
+  }) async {
+    final map = await loadDistrictStreets(district);
+    if (map.isEmpty) return const [];
+    return _lookupInDistrictMap(map, neighborhood);
+  }
+
+  List<String> _lookupInDistrictMap(
+    Map<String, List<String>> map,
+    String neighborhood,
+  ) {
+    final trimmedMah = neighborhood.trim();
+    if (trimmedMah.isEmpty) {
+      final all = <String>{};
+      for (final list in map.values) {
+        all.addAll(list);
+      }
+      final sorted = all.toList()
+        ..sort(
+          (a, b) => TurkishValidators.foldToAsciiUpper(a)
+              .compareTo(TurkishValidators.foldToAsciiUpper(b)),
+        );
+      return sorted;
+    }
+
+    final foldedMah = TurkishValidators.foldToAsciiUpper(trimmedMah);
+    for (final entry in map.entries) {
+      if (TurkishValidators.foldToAsciiUpper(entry.key) == foldedMah) {
+        return entry.value;
+      }
+    }
+
+    final matchedKey = GeoUtils.matchOfficialNeighborhood(
+      trimmedMah,
+      map.keys.toList(growable: false),
+    );
+    if (matchedKey != null) {
+      return map[matchedKey] ?? const [];
+    }
+    return const [];
+  }
+}
