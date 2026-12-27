@@ -229,11 +229,32 @@ class CitationFormatter {
     return ' (${trackParts.join('; ')})';
   }
 
-  static String formatPriorCitations(List<ComplaintRecord> records) {
+  static String formatPriorCitations(
+    List<ComplaintRecord> records, {
+    bool plateOnlyMatch = false,
+    String? matchedPlate,
+  }) {
     if (records.isEmpty) return '';
 
     final sorted = List<ComplaintRecord>.from(records)
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+    if (plateOnlyMatch) {
+      final plateLabel = (matchedPlate ?? '').trim().isNotEmpty
+          ? '${matchedPlate!.trim()} plakalı araç'
+          : 'aynı plakalı araç';
+      if (sorted.length == 1) {
+        final r = sorted.first;
+        final track = _formatRecordRef(r);
+        return 'Not: $plateLabel hakkında daha önce ${r.formattedDate} tarihinde$track bildirim yapılmış olup ihlalin tekrarlandığı görülmektedir.';
+      }
+      final items =
+          sorted.map((r) => '${r.formattedDate}${_formatRecordRef(r)}').toList();
+      final joined = items.length == 2
+          ? '${items[0]} ve ${items[1]}'
+          : '${items.sublist(0, items.length - 1).join(', ')} ve ${items.last}';
+      return 'Not: $plateLabel hakkında daha önce $joined tarihlerinde toplam ${sorted.length} kez daha bildirim yapılmış olup ihlalin tekrarlanması nedeniyle kalıcı işlem yapılmasını rica ederim.';
+    }
 
     if (sorted.length == 1) {
       final r = sorted.first;

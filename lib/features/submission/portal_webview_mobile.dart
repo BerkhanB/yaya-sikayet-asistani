@@ -562,6 +562,13 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     }
 
     if (!mounted) return;
+    final photoWarn = widget.controller.lastPhotoPersistWarning;
+    if (photoWarn != null && photoWarn.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(photoWarn)),
+      );
+      widget.controller.lastPhotoPersistWarning = null;
+    }
     if (_portalIndex + 1 < widget.portals.length) {
       _navigationEpoch++;
       setState(() {

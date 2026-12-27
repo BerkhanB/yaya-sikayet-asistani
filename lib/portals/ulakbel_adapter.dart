@@ -132,7 +132,8 @@ class UlakbelPortalAdapter extends PortalAdapter {
             : '';
 
     final incidentParts = [
-      if (neighborhood.isNotEmpty) '$neighborhood Mahallesi',
+      if (neighborhood.isNotEmpty)
+        GeoUtils.formatNeighborhoodDisplay(neighborhood),
       expandedStreet,
       if (draft.doorNo.trim().isNotEmpty) 'No: ${draft.doorNo.trim()}',
       draft.extraAddress.trim(),

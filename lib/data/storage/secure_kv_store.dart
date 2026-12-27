@@ -35,11 +35,7 @@ class FlutterSecureStorageKvStore implements SecureKeyValueStore {
 
   @override
   Future<void> write(String key, String value) async {
-    try {
-      await _storage.write(key: key, value: value);
-    } catch (e) {
-      if (!kIsWeb) rethrow;
-    }
+    await _storage.write(key: key, value: value);
   }
 
   @override

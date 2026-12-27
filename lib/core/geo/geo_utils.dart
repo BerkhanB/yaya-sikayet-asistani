@@ -70,6 +70,18 @@ class GeoUtils {
 
   static double _degToRad(double deg) => deg * (math.pi / 180.0);
 
+  /// Formats a neighborhood name for official prose without duplicating
+  /// `"Mahallesi"` (e.g. `CAFERAĞA MAHALLESİ` -> `CAFERAĞA MAHALLESİ`).
+  static String formatNeighborhoodDisplay(String raw) {
+    final clean = raw.trim();
+    if (clean.isEmpty) return '';
+    final folded = TurkishValidators.foldToAsciiUpper(clean);
+    if (RegExp(r'\b(MAHALLESI|MAHALLE|MAH|MH)\.?$').hasMatch(folded)) {
+      return clean;
+    }
+    return '$clean Mahallesi';
+  }
+
   /// Expands common Turkish street abbreviations (`büyükdere cd` -> `BÜYÜKDERE CADDESİ`).
   static String expandTurkishStreetAbbreviations(String raw) {
     final trimmed = raw.trim();

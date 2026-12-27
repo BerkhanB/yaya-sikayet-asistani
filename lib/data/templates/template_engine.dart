@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import '../../core/geo/geo_utils.dart';
 import '../../domain/models/complaint_draft.dart';
 import '../../domain/models/complaint_record.dart';
 import '../../domain/models/complaint_template.dart';
@@ -36,6 +37,8 @@ class TemplateEngine {
     required ComplaintDraft draft,
     List<ComplaintRecord> referencedRecords = const [],
     String? portalId,
+    bool plateOnlyMatch = false,
+    String? matchedPlate,
   }) {
     final konumParts = <String>[];
     if (draft.district.trim().isNotEmpty && draft.city.trim().isNotEmpty) {
@@ -44,7 +47,7 @@ class TemplateEngine {
       konumParts.add(draft.district.trim());
     }
     if (draft.neighborhood.trim().isNotEmpty) {
-      konumParts.add('${draft.neighborhood.trim()} Mahallesi');
+      konumParts.add(GeoUtils.formatNeighborhoodDisplay(draft.neighborhood));
     }
     if (draft.street.trim().isNotEmpty) {
       konumParts.add(draft.street.trim());
@@ -124,7 +127,11 @@ class TemplateEngine {
             ? '$cleanNote '
             : '$cleanNote. ');
 
-    final citation = CitationFormatter.formatPriorCitations(referencedRecords);
+    final citation = CitationFormatter.formatPriorCitations(
+      referencedRecords,
+      plateOnlyMatch: plateOnlyMatch,
+      matchedPlate: matchedPlate,
+    );
     final oncekiSatiri = citation.isEmpty ? '' : '$citation\n\n';
 
     final rawTemplate = template.templateForPortal(portalId);
@@ -161,12 +168,16 @@ class TemplateEngine {
     required ComplaintTemplate template,
     required ComplaintDraft draft,
     List<ComplaintRecord> referencedRecords = const [],
+    bool plateOnlyMatch = false,
+    String? matchedPlate,
   }) {
     final result = <String, String>{
       'besiktas_bel': render(
         template: template,
         draft: draft,
         referencedRecords: referencedRecords,
+        plateOnlyMatch: plateOnlyMatch,
+        matchedPlate: matchedPlate,
       ),
     };
     for (final portalId in template.portalBodyTemplates.keys) {
@@ -175,6 +186,8 @@ class TemplateEngine {
         draft: draft,
         referencedRecords: referencedRecords,
         portalId: portalId,
+        plateOnlyMatch: plateOnlyMatch,
+        matchedPlate: matchedPlate,
       );
     }
     return result;

@@ -60,6 +60,8 @@ class AppController extends ChangeNotifier {
   final PortalRegistry portalRegistry;
 
   bool isInitialized = false;
+  String? initError;
+  String? lastPhotoPersistWarning;
   UserProfile profile = const UserProfile();
   List<ComplaintTemplate> templates = const [];
   List<String> besiktasNeighborhoods = const [];
@@ -72,6 +74,7 @@ class AppController extends ChangeNotifier {
   int _draftSaveGeneration = 0;
   int _draftClearGeneration = 0;
   int _dataWipeEpoch = 0;
+  int _profileUpdateEpoch = 0;
   bool _isWipingLocalData = false;
   bool _draftQueueBusy = false;
   final List<Completer<void>> _draftQueueWaiters = <Completer<void>>[];
@@ -79,6 +82,10 @@ class AppController extends ChangeNotifier {
   /// Monotonically increments on every [wipeAllLocalData] so mounted screens
   /// (e.g. ComposerScreen inside IndexedStack) immediately reset in-memory UI state.
   int get dataWipeEpoch => _dataWipeEpoch;
+
+  /// Monotonically increments on every successful [saveProfile] so untouched
+  /// drafts can pick up updated defaults (S-12).
+  int get profileUpdateEpoch => _profileUpdateEpoch;
 
   /// True while [wipeAllLocalData] is running; blocks new autosaves until complete.
   bool get isWipingLocalData => _isWipingLocalData;
@@ -185,44 +192,51 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> initialize() async {
-    final results = await Future.wait([
-      profileRepo.load(),
-      templateEngine.loadTemplates(),
-      templateEngine.loadBesiktasNeighborhoods(),
-      historyRepo.loadAll(),
-      draftRepo.loadIfFresh(),
-      addressDirectory.loadNeighborhoods(),
-      consentRepo.loadAll(),
-    ]);
+    initError = null;
+    try {
+      final results = await Future.wait([
+        profileRepo.load(),
+        templateEngine.loadTemplates(),
+        templateEngine.loadBesiktasNeighborhoods(),
+        historyRepo.loadAll(),
+        draftRepo.loadIfFresh(),
+        addressDirectory.loadNeighborhoods(),
+        consentRepo.loadAll(),
+      ]);
 
-    profile = results[0] as UserProfile;
-    templates = results[1] as List<ComplaintTemplate>;
-    besiktasNeighborhoods = results[2] as List<String>;
-    history = results[3] as List<ComplaintRecord>;
-    pendingRecoveredDraft = results[4] as SavedDraftEntry?;
-    consentApprovals = results[6] as List<ConsentApprovalRecord>;
+      profile = results[0] as UserProfile;
+      templates = results[1] as List<ComplaintTemplate>;
+      besiktasNeighborhoods = results[2] as List<String>;
+      history = results[3] as List<ComplaintRecord>;
+      pendingRecoveredDraft = results[4] as SavedDraftEntry?;
+      consentApprovals = results[6] as List<ConsentApprovalRecord>;
 
-    final defaultDist = profile.defaultDistrict.trim().isNotEmpty
-        ? profile.defaultDistrict
-        : 'BEŞİKTAŞ';
-    await addressDirectory.loadDistrictStreets(defaultDist);
+      final defaultDist = profile.defaultDistrict.trim().isNotEmpty
+          ? profile.defaultDistrict
+          : 'BEŞİKTAŞ';
+      await addressDirectory.loadDistrictStreets(defaultDist);
 
-    if (shareIntakeService.isSupported) {
-      final initialPhotos =
-          await shareIntakeService.getInitialSharedPhotoPaths();
-      if (initialPhotos.isNotEmpty) {
-        pendingSharedPhotos = initialPhotos;
-      }
-      _shareSub = shareIntakeService.sharedPhotoPathsStream.listen((paths) {
-        if (paths.isNotEmpty) {
-          pendingSharedPhotos = paths;
-          notifyListeners();
+      if (shareIntakeService.isSupported) {
+        final initialPhotos =
+            await shareIntakeService.getInitialSharedPhotoPaths();
+        if (initialPhotos.isNotEmpty) {
+          pendingSharedPhotos = initialPhotos;
         }
-      });
-    }
+        _shareSub?.cancel();
+        _shareSub = shareIntakeService.sharedPhotoPathsStream.listen((paths) {
+          if (paths.isNotEmpty) {
+            pendingSharedPhotos = paths;
+            notifyListeners();
+          }
+        });
+      }
 
-    isInitialized = true;
-    notifyListeners();
+      isInitialized = true;
+      notifyListeners();
+    } catch (e) {
+      initError = 'Uygulama başlatılamadı: $e';
+      notifyListeners();
+    }
   }
 
   List<String> consumePendingSharedPhotos() {
@@ -261,6 +275,7 @@ class AppController extends ChangeNotifier {
   Future<void> saveProfile(UserProfile updated) async {
     await profileRepo.save(updated);
     profile = updated;
+    _profileUpdateEpoch++;
     notifyListeners();
   }
 
@@ -446,6 +461,37 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  ({bool plateOnly, String? plate}) _citationMatchInfo(
+    ComplaintDraft draft,
+    ComplaintTemplate template,
+    List<ComplaintRecord> refs,
+  ) {
+    if (refs.isEmpty) return (plateOnly: false, plate: null);
+    final matches = HistoryMatcher.findRelated(
+      draft: draft,
+      templateCategory: template.category,
+      history: refs,
+    );
+    final allPlateOnly = matches.isNotEmpty &&
+        matches.every((m) => m.reason == MatchReason.samePlate);
+    String? matchedPlate;
+    if (allPlateOnly) {
+      final draftPlates = draft.detectedPlates
+          .map(TurkishValidators.canonicalPlate)
+          .toSet();
+      for (final r in refs) {
+        for (final p in r.plates) {
+          if (draftPlates.contains(TurkishValidators.canonicalPlate(p))) {
+            matchedPlate = p;
+            break;
+          }
+        }
+        if (matchedPlate != null) break;
+      }
+    }
+    return (plateOnly: allPlateOnly, plate: matchedPlate);
+  }
+
   String renderDescription(
     ComplaintDraft draft,
     ComplaintTemplate template, {
@@ -454,11 +500,14 @@ class AppController extends ChangeNotifier {
     final refs = history
         .where((r) => draft.referencedRecordIds.contains(r.id))
         .toList();
+    final info = _citationMatchInfo(draft, template, refs);
     return templateEngine.render(
       template: template,
       draft: draft,
       referencedRecords: refs,
       portalId: portalId,
+      plateOnlyMatch: info.plateOnly,
+      matchedPlate: info.plate,
     );
   }
 
@@ -469,10 +518,13 @@ class AppController extends ChangeNotifier {
     final refs = history
         .where((r) => draft.referencedRecordIds.contains(r.id))
         .toList();
+    final info = _citationMatchInfo(draft, template, refs);
     return templateEngine.renderAllPortals(
       template: template,
       draft: draft,
       referencedRecords: refs,
+      plateOnlyMatch: info.plateOnly,
+      matchedPlate: info.plate,
     );
   }
 
@@ -586,10 +638,16 @@ class AppController extends ChangeNotifier {
       return updated;
     }
 
-    final persistedPhotos = await photoStore.persistPhotos(
+    lastPhotoPersistWarning = null;
+    final persistRes = await photoStore.persistPhotosWithReport(
       incidentId: incidentId,
       sourcePaths: draft.photoPaths,
     );
+    if (persistRes.failedCount > 0) {
+      lastPhotoPersistWarning =
+          '${persistRes.failedCount} fotoğraf kalıcı depoya kopyalanamadı${persistRes.error != null ? ' (${persistRes.error})' : ''}.';
+    }
+    final persistedPhotos = persistRes.savedPaths;
 
     final created = ComplaintRecord(
       id: incidentId,

@@ -1,4 +1,6 @@
 import '../../core/validators/turkish_validators.dart';
+import '../../portals/portal_adapter.dart';
+import 'complaint_draft.dart';
 
 class UserProfile {
   final String firstName;
@@ -44,6 +46,8 @@ class UserProfile {
 
   bool get hasValidTc => TurkishValidators.isValidTcKimlik(identityNumber);
 
+  bool get hasValidEmail => TurkishValidators.isValidEmail(email);
+
   bool get isReadyForBesiktas =>
       hasValidTc &&
       fullName.isNotEmpty &&
@@ -56,7 +60,48 @@ class UserProfile {
       hasValidTc &&
       firstName.trim().isNotEmpty &&
       lastName.trim().isNotEmpty &&
-      normalizedPhone != null;
+      normalizedPhone != null &&
+      hasValidEmail;
+
+  /// Returns user-facing Turkish labels for mandatory profile/draft fields
+  /// missing before launching [portals].
+  List<String> missingFieldsFor({
+    required List<PortalAdapter> portals,
+    required ComplaintDraft draft,
+    required bool isWeb,
+  }) {
+    final missing = <String>[];
+    void addUnique(String label) {
+      if (!missing.contains(label)) missing.add(label);
+    }
+
+    final needsNeighborhood = portals.any(
+      (p) => p.fillCapability == PortalFillCapability.webViewAutofill,
+    );
+    if (needsNeighborhood && draft.neighborhood.trim().isEmpty) {
+      addUnique('Olay Mahallesi');
+    }
+    if (isWeb) return missing;
+
+    for (final p in portals) {
+      if (p.fillCapability != PortalFillCapability.webViewAutofill) continue;
+      if (p.id == 'ihbar_112') {
+        if (!hasValidTc) addUnique('Geçerli T.C. Kimlik No (112)');
+        if (firstName.trim().isEmpty) addUnique('Ad (112)');
+        if (lastName.trim().isEmpty) addUnique('Soyad (112)');
+        if (normalizedPhone == null) addUnique('Cep Telefonu (112)');
+        if (!hasValidEmail) addUnique('Geçerli E-Posta (112)');
+      } else {
+        if (!hasValidTc) addUnique('Geçerli T.C. Kimlik No (${p.shortName})');
+        if (fullName.isEmpty) addUnique('Ad Soyad (${p.shortName})');
+        if (normalizedPhone == null) addUnique('Cep Telefonu (${p.shortName})');
+        if (birthDay.isEmpty || birthMonth.isEmpty || birthYear.isEmpty) {
+          addUnique('Doğum Tarihi (${p.shortName})');
+        }
+      }
+    }
+    return missing;
+  }
 
   UserProfile copyWith({
     String? firstName,

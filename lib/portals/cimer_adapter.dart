@@ -77,7 +77,7 @@ class CimerPortalAdapter extends PortalAdapter {
       else if (draft.district.trim().isNotEmpty)
         draft.district.trim(),
       if (draft.neighborhood.trim().isNotEmpty)
-        '${draft.neighborhood.trim()} Mahallesi',
+        GeoUtils.formatNeighborhoodDisplay(draft.neighborhood),
       if (street.isNotEmpty) street,
       if (draft.doorNo.trim().isNotEmpty) 'No: ${draft.doorNo.trim()}',
       if (draft.extraAddress.trim().isNotEmpty) draft.extraAddress.trim(),

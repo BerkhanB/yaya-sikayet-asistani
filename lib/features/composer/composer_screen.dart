@@ -896,7 +896,7 @@ class _ComposerScreenState extends State<ComposerScreen>
           controller: ctrl,
           textCapitalization: TextCapitalization.characters,
           decoration: const InputDecoration(
-            hintText: 'Örn: 34 ABC 1234',
+            hintText: 'Örn: 34 ABC 123',
             border: OutlineInputBorder(),
           ),
         ),
@@ -914,11 +914,44 @@ class _ComposerScreenState extends State<ComposerScreen>
     );
     ctrl.dispose();
 
-    if (added == null || added.isEmpty) return;
-    final formatted =
-        TurkishValidators.formatTurkishPlate(added) ?? added.toUpperCase();
+    if (added == null || added.isEmpty || !mounted) return;
+    String? formatted = TurkishValidators.formatTurkishPlate(added);
+    if (formatted == null) {
+      if (!TurkishValidators.isPlausibleForeignOrSpecialPlate(added)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Geçersiz plaka biçimi (ör. 34 ABC 123 veya 34 A 12345).',
+            ),
+          ),
+        );
+        return;
+      }
+      final upper = added.toUpperCase();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Yabancı / Özel Plaka Olarak Ekle'),
+          content: Text(
+            '"$upper" standart Türkiye plaka biçimine uymuyor. Yabancı veya özel plaka olarak eklemek istiyor musunuz?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('İptal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Evet, Ekle'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+      formatted = upper;
+    }
     setState(() {
-      _draft = _draft.addManualVerifiedPlate(formatted);
+      _draft = _draft.addManualVerifiedPlate(formatted!);
     });
     await _updateTemplateSuggestion();
     _refreshDerivedState();
@@ -1012,6 +1045,32 @@ class _ComposerScreenState extends State<ComposerScreen>
       renderedDescription: municipalText,
       portalDescriptions: portalDescs,
     );
+
+    // S-16: Validate mandatory profile & location fields before launching portals.
+    final missingFields = widget.controller.profile.missingFieldsFor(
+      portals: portals,
+      draft: finalDraft,
+      isWeb: PlatformCapabilities.isWeb,
+    );
+    if (missingFields.isNotEmpty) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Eksik Zorunlu Bilgiler'),
+          content: Text(
+            'Portal açılmadan önce aşağıdaki bilgileri tamamlayın:\n${missingFields.map((m) => '• $m').join('\n')}',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Tamam'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
 
     // Enforce per-portal final min/max character limits before opening WebView.
     final lengthIssues =
