@@ -112,7 +112,8 @@ sikayet_uygulamasi/
 - `besiktasContentType` (`ŞİKAYET` / `TALEP`; tüm Bridge 360 belediyelerinde kullanılır)
 - `requiresPlate` (`bool`)
 - `keywords` (yerel `KeywordTemplateMatcher` için Türkçe anahtar kelimeler; ağırlıklar kodda)
-- `subOptions` (metni değiştiren durum seçenekleri: `id`, `label`, `text`, `shortText`)
+- `subOptions` (metni değiştiren durum seçenekleri: `id`, `label`, `text`, `shortText`, `actionText`)
+- `elsewhere` (büyükşehir belediyesi olmayan illerde değişen metin parçaları)
 - `bodyTemplate` (yer tutuculu belediye dilekçesi) ve `portalBodyTemplates` (kuruma özel metin, örn. `ihbar_112`)
 - `optionalPromptHint` (Faz 3 AI yönlendirmesi için hazır ipucu alanı)
 

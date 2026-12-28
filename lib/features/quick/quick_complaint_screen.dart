@@ -110,7 +110,9 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
   /// Detail of the topic; empty until the user has picked it, since it changes
   /// what the official text says.
   String _subOptionId = '';
-  final Set<String> _uncited = {};
+
+  /// Records the user ticked or unticked; the others follow the app's choice.
+  final Map<String, bool> _citeChoices = {};
 
   /// Institutions picked by the user; null uses the topic's own choice.
   List<String>? _portalIds;
@@ -200,15 +202,15 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       if (entry.manual112Edited)
         QuickDraftBuilder.text112:
             draft.descriptionForPortal(QuickDraftBuilder.text112),
+      if (entry.manualShortEdited)
+        QuickDraftBuilder.textShort: ?_shortTextOf(draft),
     };
     final template = _template;
     if (template != null) {
-      _uncited.addAll(
-        _controller
-            .findRelatedHistory(draft, template)
-            .map((m) => m.record.id)
-            .where((id) => !draft.referencedRecordIds.contains(id)),
-      );
+      for (final match in _controller.findRelatedHistory(draft, template)) {
+        final id = match.record.id;
+        _citeChoices[id] = draft.referencedRecordIds.contains(id);
+      }
     }
     _useKnownAddress(QuickAddress.ofDraft(draft));
     _readPlates();
@@ -216,6 +218,19 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _autosave();
     });
+  }
+
+  String _textKeyOf(String portalId) =>
+      QuickDraftBuilder.textKeyOf(_controller, _template!, portalId);
+
+  /// The text for forms with little room, when such a form is chosen.
+  String? _shortTextOf(ComplaintDraft draft) {
+    for (final id in draft.selectedPortals) {
+      if (_template != null && _textKeyOf(id) == QuickDraftBuilder.textShort) {
+        return draft.descriptionForPortal(id);
+      }
+    }
+    return null;
   }
 
   void _reuse(ComplaintRecord record) {
@@ -456,6 +471,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     return {
       QuickDraftBuilder.text112:
           draft.descriptionForPortal(QuickDraftBuilder.text112),
+      QuickDraftBuilder.textShort: _shortTextOf(draft) ?? '',
       QuickDraftBuilder.textOthers: draft.renderedDescription,
     };
   }
@@ -507,10 +523,13 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     if (!mounted || edited == null) return;
     // A search still running must not replace what the user wrote.
     _locationSearch++;
+    final wasOnMainRoad = _isOnMainRoad;
     await _change(() {
       _address = edited;
       _isLocating = false;
-      if (edited.city != before?.city || edited.district != before?.district) {
+      if (edited.city != before?.city ||
+          edited.district != before?.district ||
+          _isOnMainRoad != wasOnMainRoad) {
         _portalIds = null;
       }
     });
@@ -532,6 +551,9 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
         .toList();
   }
 
+  bool get _isOnMainRoad =>
+      _address?.isOnMainRoad(_controller.addressDirectory) ?? false;
+
   Future<void> _editPortals(ComplaintDraft draft) async {
     final picked = await _open<List<String>>(
       QuickPortalPicker(
@@ -541,7 +563,9 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
           template: _template!,
           city: draft.city,
           district: draft.district,
+          onMainRoad: _isOnMainRoad,
         ),
+        onMainRoad: _isOnMainRoad,
         isParking: _template!.isParkingTemplate,
       ),
     );
@@ -555,13 +579,9 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     List<PortalAdapter> portals,
   ) async {
     final generated = _buildDraft(withEditedTexts: false)!;
-    final has112Text = QuickDraftBuilder.has112Text(_template!);
     final groups = <String, List<PortalAdapter>>{};
     for (final portal in portals) {
-      final key = portal.id == QuickDraftBuilder.text112 && has112Text
-          ? QuickDraftBuilder.text112
-          : QuickDraftBuilder.textOthers;
-      groups.putIfAbsent(key, () => []).add(portal);
+      groups.putIfAbsent(_textKeyOf(portal.id), () => []).add(portal);
     }
     final edited = await _open<Map<String, String>>(
       QuickTextEditor(
@@ -699,6 +719,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     await _change(() => onSaved(text));
   }
 
+  /// [cite] mentions every related record, or none; by default the chosen ones.
   ComplaintDraft? _buildDraft({bool? cite, bool withEditedTexts = true}) {
     final template = _template;
     if (template == null) return null;
@@ -712,8 +733,8 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       vehicleDescription: _vehicle,
       userNote: _note,
       address: _address,
-      citeRelatedRecords: cite ?? true,
-      uncitedRecordIds: cite == null ? _uncited : const {},
+      cites: (match) =>
+          cite ?? _citeChoices[match.record.id] ?? match.isSameProblem,
       portalIds: _portalIds,
       editedTexts: withEditedTexts ? _editedTexts : const {},
     );
@@ -748,6 +769,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       manualDescriptionEdited:
           _editedTexts.containsKey(QuickDraftBuilder.textOthers),
       manual112Edited: _editedTexts.containsKey(QuickDraftBuilder.text112),
+      manualShortEdited: _editedTexts.containsKey(QuickDraftBuilder.textShort),
     );
   }
 
@@ -760,6 +782,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       entry.draft,
       manualDescriptionEdited: entry.manualDescriptionEdited,
       manual112Edited: entry.manual112Edited,
+      manualShortEdited: entry.manualShortEdited,
     );
   }
 
@@ -1037,6 +1060,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       locationPolicy: _locationPolicy,
       address: _address,
       addressConfirmed: _addressConfirmed,
+      onMainRoad: _isOnMainRoad,
       related: related,
       opensAutofill: PlatformCapabilities.supportsWebViewAutofill,
       canEditIncident: canEditIncident,
@@ -1070,7 +1094,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       onRetryLocation: _findLocation,
       onConfirmAddress: () => setState(() => _addressConfirmed = true),
       onCite: (recordId, cite) => _change(
-        () => cite ? _uncited.remove(recordId) : _uncited.add(recordId),
+        () => _citeChoices[recordId] = cite,
       ),
       onSubmit: () => _submit(draft),
     );

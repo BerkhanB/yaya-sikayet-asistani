@@ -82,6 +82,10 @@ class ComplaintTemplate {
   final String bodyTemplate;
   final Map<String, String> portalBodyTemplates;
   final List<TemplateSubOption> subOptions;
+
+  /// Parts of the text about the metropolitan municipality, and what they say
+  /// in a province without one.
+  final Map<String, String> elsewhere;
   final String optionalPromptHint;
 
   /// Main category the topic is listed under; a topic in several categories
@@ -107,6 +111,7 @@ class ComplaintTemplate {
     required this.bodyTemplate,
     this.portalBodyTemplates = const {},
     this.subOptions = const [],
+    this.elsewhere = const {},
     required this.optionalPromptHint,
   }) : label = label ?? shortTitle;
 
@@ -167,6 +172,9 @@ class ComplaintTemplate {
       subOptions: rawSubOpts
           .map((e) => TemplateSubOption.fromJson(e as Map<String, dynamic>))
           .toList(growable: false),
+      elsewhere: Map<String, String>.from(
+        (json['elsewhere'] ?? const <String, String>{}) as Map,
+      ),
       optionalPromptHint: (json['optionalPromptHint'] ?? '') as String,
     );
   }

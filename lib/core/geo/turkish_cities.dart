@@ -1,3 +1,5 @@
+import '../validators/turkish_validators.dart';
+
 /// All 81 provinces of Türkiye in Turkish uppercase for location selection (S-21).
 const List<String> kTurkishCities = [
   'ADANA',
@@ -82,3 +84,19 @@ const List<String> kTurkishCities = [
   'YOZGAT',
   'ZONGULDAK',
 ];
+
+/// Provinces with a büyükşehir belediyesi (Law 5216 and 6360). The others have
+/// no UKOME, and laws about metropolitan municipalities do not apply there.
+const _metropolitanCities = {
+  'ADANA', 'ANKARA', 'ANTALYA', 'AYDIN', 'BALIKESIR', 'BURSA', 'DENIZLI', //
+  'DIYARBAKIR', 'ERZURUM', 'ESKISEHIR', 'GAZIANTEP', 'HATAY', 'ISTANBUL',
+  'IZMIR', 'KAHRAMANMARAS', 'KAYSERI', 'KOCAELI', 'KONYA', 'MALATYA',
+  'MANISA', 'MARDIN', 'MERSIN', 'MUGLA', 'ORDU', 'SAKARYA', 'SAMSUN',
+  'SANLIURFA', 'TEKIRDAG', 'TRABZON', 'VAN',
+};
+
+/// True as well while no city is known yet.
+bool hasMetropolitanMunicipality(String city) {
+  final folded = TurkishValidators.foldToAsciiUpper(city);
+  return folded.isEmpty || _metropolitanCities.contains(folded);
+}

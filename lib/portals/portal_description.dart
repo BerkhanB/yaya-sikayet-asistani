@@ -4,7 +4,11 @@ import 'portal_adapter.dart';
 /// from the adapter, so a new institution is described without extra work.
 extension PortalDescription on PortalAdapter {
   /// Why it is offered for this complaint.
-  String reasonFor({required bool isParking}) => switch (role) {
+  /// [onMainRoad] is only known for İstanbul.
+  String reasonFor({required bool isParking, bool onMainRoad = false}) =>
+      switch (role) {
+        PortalRole.metropolitanMunicipality when onMainRoad =>
+          'Bu yol ana arter, büyükşehir belediyesinin sorumluluğunda.',
         PortalRole.nationalEmergency => isParking
             ? 'Park ihbarlarını 112 işler; belediye ceza kesmez.'
             : 'Acil ve güvenlikle ilgili ihbarlar',

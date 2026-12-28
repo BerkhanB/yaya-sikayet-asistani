@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 
 import '../../core/geo/geo_utils.dart';
+import '../../core/geo/turkish_cities.dart';
+import '../../core/validators/turkish_validators.dart';
 import '../../domain/models/complaint_draft.dart';
 import '../../domain/models/complaint_record.dart';
 import '../../domain/models/complaint_template.dart';
@@ -14,6 +16,14 @@ class TemplateEngine {
       'assets/templates/pedestrian_templates.json';
   static const String besiktasGeoAssetPath =
       'assets/geo/besiktas_districts.json';
+
+  /// Key of the text without the legal basis in [renderAllPortals].
+  static const shortText = 'kisa';
+
+  static final _legalBasis = RegExp(
+    r'HUKUKİ DAYANAK:.*?\n\n|3071 s\. K\. m\. 7 (gereğince|uyarınca) ',
+    dotAll: true,
+  );
 
   Future<List<ComplaintTemplate>> loadTemplates() async {
     final raw = await rootBundle.loadString(templatesAssetPath);
@@ -32,16 +42,23 @@ class TemplateEngine {
   /// Renders a clean, formal Turkish description with zero leftover placeholders.
   /// When [portalId] matches an entry in [ComplaintTemplate.portalBodyTemplates]
   /// (e.g. `ihbar_112`), renders that portal's dedicated concise template.
+  /// [isShort] is for forms with little room, which ask for city and district
+  /// themselves: it leaves out those, the coordinates and the legal basis.
   String render({
     required ComplaintTemplate template,
     required ComplaintDraft draft,
     List<ComplaintRecord> referencedRecords = const [],
     String? portalId,
+    bool isShort = false,
     bool plateOnlyMatch = false,
     String? matchedPlate,
   }) {
     final konumParts = <String>[];
-    if (draft.district.trim().isNotEmpty && draft.city.trim().isNotEmpty) {
+    final hasStreetLevel = draft.neighborhood.trim().isNotEmpty ||
+        draft.street.trim().isNotEmpty;
+    if (isShort && hasStreetLevel) {
+      // The form has fields for the rest.
+    } else if (draft.district.trim().isNotEmpty && draft.city.trim().isNotEmpty) {
       konumParts.add('${draft.city.trim()} / ${draft.district.trim()}');
     } else if (draft.district.trim().isNotEmpty) {
       konumParts.add(draft.district.trim());
@@ -70,7 +87,7 @@ class TemplateEngine {
           : 'Belirtilen konum';
     } else {
       konumSatiri = konumParts.join(', ');
-      if (hasCoords && draft.includeCoordinatesInText) {
+      if (hasCoords && draft.includeCoordinatesInText && !isShort) {
         konumSatiri = '$konumSatiri (GPS: $koordinat)';
       }
     }
@@ -127,14 +144,29 @@ class TemplateEngine {
             ? '$cleanNote '
             : '$cleanNote. ');
 
-    final citation = CitationFormatter.formatPriorCitations(
-      referencedRecords,
-      plateOnlyMatch: plateOnlyMatch,
-      matchedPlate: matchedPlate,
-    );
+    final platesHere = cleanPlates.map(TurkishValidators.canonicalPlate).toSet();
+    bool isSameProblem(ComplaintRecord r) =>
+        r.templateId == template.id ||
+        r.plates.map(TurkishValidators.canonicalPlate).any(platesHere.contains);
+    final citation = [
+      CitationFormatter.formatPriorCitations(
+        referencedRecords.where(isSameProblem).toList(),
+        plateOnlyMatch: plateOnlyMatch,
+        matchedPlate: matchedPlate,
+      ),
+      CitationFormatter.formatOtherTopics(
+        referencedRecords.where((r) => !isSameProblem(r)).toList(),
+      ),
+    ].where((note) => note.isNotEmpty).join('\n');
     final oncekiSatiri = citation.isEmpty ? '' : '$citation\n\n';
 
-    final rawTemplate = template.templateForPortal(portalId);
+    var rawTemplate = template.templateForPortal(portalId);
+    if (isShort) rawTemplate = rawTemplate.replaceAll(_legalBasis, '');
+    if (!hasMetropolitanMunicipality(draft.city)) {
+      template.elsewhere.forEach((metropolitan, local) {
+        rawTemplate = rawTemplate.replaceAll(metropolitan, local);
+      });
+    }
 
     var text = rawTemplate
         .replaceAll('{konum_satiri}', konumSatiri)
@@ -177,6 +209,14 @@ class TemplateEngine {
         template: template,
         draft: draft,
         referencedRecords: referencedRecords,
+        plateOnlyMatch: plateOnlyMatch,
+        matchedPlate: matchedPlate,
+      ),
+      shortText: render(
+        template: template,
+        draft: draft,
+        referencedRecords: referencedRecords,
+        isShort: true,
         plateOnlyMatch: plateOnlyMatch,
         matchedPlate: matchedPlate,
       ),

@@ -1,4 +1,5 @@
 import '../../core/geo/geo_utils.dart';
+import '../../data/geo/istanbul_address_directory.dart';
 import '../../domain/models/complaint_draft.dart';
 import '../../domain/models/complaint_record.dart';
 import '../../domain/services/service_interfaces.dart';
@@ -103,6 +104,13 @@ class QuickAddress {
   String get oneLine => [place, neighborhood, district, city]
       .where((part) => part.isNotEmpty)
       .join(', ');
+
+  bool isOnMainRoad(IstanbulAddressDirectory directory) => directory.isMainRoad(
+        city: city,
+        district: district,
+        neighborhood: neighborhood,
+        street: street,
+      );
 
   bool get isComplete =>
       city.isNotEmpty && district.isNotEmpty && neighborhood.isNotEmpty;

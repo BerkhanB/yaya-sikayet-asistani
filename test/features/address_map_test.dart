@@ -141,6 +141,21 @@ String _written(WidgetTester tester, String label) => tester
     .text;
 
 void main() {
+  testWidgets('a fast swipe moves the map no further than the finger',
+      (tester) async {
+    await _open(tester);
+    MapCamera camera() =>
+        tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!.camera;
+    final before = camera();
+    await tester.fling(find.byType(FlutterMap), const Offset(-120, 0), 3000);
+    await tester.pumpAndSettle();
+    final moved = before.projectAtZoom(camera().center) -
+        before.projectAtZoom(before.center);
+    expect(moved.dx, greaterThan(60));
+    expect(moved.dx, lessThanOrEqualTo(121));
+    expect(moved.dy.abs(), lessThan(1));
+  });
+
   testWidgets('no map before the user allows it', (tester) async {
     final editor = await _open(tester, allowed: false);
     expect(find.byType(FlutterMap), findsNothing);

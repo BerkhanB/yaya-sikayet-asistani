@@ -13,6 +13,7 @@ class IstanbulAddressDirectory {
       'assets/geo/istanbul_neighborhoods.json';
   static const String streetsAssetDir = 'assets/geo/istanbul_streets';
   static const String knownNamesAssetPath = 'assets/geo/address_names.json';
+  static const String mainRoadsAssetPath = 'assets/geo/istanbul_main_roads.json';
 
   final Map<String, List<String>> _neighborhoodsByDistrict = {};
   final Map<String, Map<String, List<String>>> _streetsByDistrict = {};
@@ -23,6 +24,10 @@ class IstanbulAddressDirectory {
 
   /// Differences between official lists that the app knows from the start.
   List<AddressAlias> knownNames = const [];
+
+  /// District -> neighbourhood -> the UKOME main roads (ana arter) running
+  /// through it; built by `scripts/build_main_roads.py`.
+  Map<String, Map<String, List<String>>> _mainRoads = const {};
 
   bool get isLoaded => _neighborhoodsLoaded;
 
@@ -115,6 +120,42 @@ class IstanbulAddressDirectory {
       for (final entry in decoded['sameNames'] as List)
         AddressAlias.fromJson(entry as Map<String, dynamic>),
     ];
+  }
+
+  Future<void> loadMainRoads() async {
+    final decoded = jsonDecode(await rootBundle.loadString(mainRoadsAssetPath))
+        as Map<String, dynamic>;
+    String fold(String name) => TurkishValidators.foldToAsciiUpper(name);
+    _mainRoads = {
+      for (final MapEntry(key: district, :value)
+          in (decoded['districts'] as Map<String, dynamic>).entries)
+        fold(district): {
+          for (final MapEntry(key: neighborhood, value: roads)
+              in (value as Map<String, dynamic>).entries)
+            fold(neighborhood): List<String>.from(roads as List),
+        },
+    };
+  }
+
+  /// Whether the metropolitan municipality looks after this street. The
+  /// neighbourhood decides as well: many streets share a name.
+  bool isMainRoad({
+    required String city,
+    required String district,
+    required String neighborhood,
+    required String street,
+  }) {
+    if (TurkishValidators.foldToAsciiUpper(city) != 'ISTANBUL') return false;
+    final inDistrict = _mainRoads[TurkishValidators.foldToAsciiUpper(district)];
+    if (inDistrict == null) return false;
+    final official = GeoUtils.matchOfficialNeighborhood(
+      neighborhood,
+      neighborhoodsForDistrict(district),
+    );
+    final roads =
+        inDistrict[TurkishValidators.foldToAsciiUpper(official ?? neighborhood)] ??
+            const <String>[];
+    return roads.any((road) => GeoUtils.isSameStreet(road, street));
   }
 
   /// Returns official neighborhoods for any Istanbul district (empty outside Istanbul).

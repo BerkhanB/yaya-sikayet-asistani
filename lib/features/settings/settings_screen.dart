@@ -56,7 +56,10 @@ class SettingsScreen extends StatelessWidget {
               Icons.help_outline,
               'Yardım',
               'Uygulama nasıl çalışır',
-              const AppPage(title: 'Yardım', children: [HowItWorks()]),
+              const AppPage(
+                title: 'Yardım',
+                children: [HowItWorks(), _Sources()],
+              ),
             ),
           ])
             ChoiceTile(
@@ -97,6 +100,25 @@ class _LookPage extends StatelessWidget {
                   ),
               ],
             ),
+          ),
+        ],
+      );
+}
+
+/// The licences of the map and road data ask for this.
+class _Sources extends StatelessWidget {
+  const _Sources();
+
+  @override
+  Widget build(BuildContext context) => const AppPanel(
+        children: [
+          PartHeader('Kaynaklar'),
+          Text(
+            'Harita, adres ve mahalle sınırları: © OpenStreetMap katkıda bulunanlar (ODbL, openstreetmap.org/copyright).',
+          ),
+          SizedBox(height: 8),
+          Text(
+            'Ana arter listesi: İstanbul Büyükşehir Belediyesi Açık Veri Portalı, UKOME ana arterler (data.ibb.gov.tr). Atıf 4.0 Uluslararası (CC BY 4.0) kapsamında lisanslanan kamu sektörü bilgilerini içerir. Bu uygulama İBB\'nin onayladığı bir uygulama değildir.',
           ),
         ],
       );

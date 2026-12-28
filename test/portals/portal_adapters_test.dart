@@ -291,6 +291,33 @@ void main() {
     );
   });
 
+  test('on an ana arter the metropolitan municipality comes first', () {
+    ComplaintTemplate topic(List<String> portals) => ComplaintTemplate(
+          id: 'x',
+          title: 'x',
+          shortTitle: 'x',
+          category: 'x',
+          defaultPortals: portals,
+          besiktasContentType: 'ŞİKAYET',
+          requiresPlate: false,
+          keywords: const [],
+          bodyTemplate: 'x',
+          optionalPromptHint: '',
+        );
+    final registry = PortalRegistry();
+    List<String> defaults(List<String> portals, {required bool onMainRoad}) =>
+        registry.resolveDefaultPortalIds(
+          template: topic(portals),
+          city: 'İSTANBUL',
+          district: 'BEŞİKTAŞ',
+          onMainRoad: onMainRoad,
+        );
+    expect(defaults(['besiktas_bel'], onMainRoad: true), ['ibb_whatsapp']);
+    expect(defaults(['besiktas_bel'], onMainRoad: false), ['besiktas_bel']);
+    // Parking stays with 112 wherever it is.
+    expect(defaults(['ihbar_112'], onMainRoad: true), ['ihbar_112']);
+  });
+
   test('traffic lights go to the metropolitan municipality first', () {
     const signalTemplate = ComplaintTemplate(
       id: 'signal',

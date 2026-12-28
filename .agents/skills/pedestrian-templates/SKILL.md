@@ -39,6 +39,10 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
 - **Belediye (`bodyTemplate`):** Ham şablon `< 750` karakter olmalı; resmi portallarda satır sonları silindiği için `OLAY:` / `HUKUKİ DAYANAK: (1) ...; (2) ...; (3) ....` / `TALEP:` yapısını kullan ve sonuna `3071 s. K. m. 7` bilgilendirme talebi ekle.
 - **112 İhbar Web (`portalBodyTemplates["ihbar_112"]`):** 1–2 kısa cümle (`< 320` karakter), `{arac_ifadesi}` ve `{alt_secenek}` ile doğrudan olgu+konum+saat; `3071` veya uzun hukuki alıntı yazma.
 
+**Kısa metin (`TemplateEngine.shortText`):** Az yer olan formlara (e-Devlet e-Belediye, 500 karakter) `bodyTemplate`, `HUKUKİ DAYANAK` bölümü, 3071 atfı, ilçe/il ve koordinat olmadan gider. Şablona ayrıca yazılmaz; yeni konuda sığdığını `quick_flow_test.dart` denetler.
+
+**Büyükşehir olmayan iller (`elsewhere`):** Metinde 5216, UKOME veya AYKOME geçiyorsa `elsewhere` o parçanın büyükşehirsiz illerdeki karşılığını verir (ör. 5393 m. 15/p). Anahtar, `bodyTemplate` içindeki metnin aynısı olmalıdır.
+
 **Mevzuat Atıf Kuralı:** Şablonlara kanun/yönetmelik atıfı eklenirken yalnızca gerçek ve doğrulanmış Türkiye mevzuatı kullan (ör. 2918 sayılı KTK, 5326 sayılı Kabahatler Kanunu, 5393 sayılı Belediye Kanunu, Yaya Yolları ve Kaldırımların Tasarım Kuralları Hakkında Yönetmelik, Belediye Zabıta Yönetmeliği, Planlı Alanlar İmar Yönetmeliği, Erişilebilirlik İzleme ve Denetleme Yönetmeliği / TS 12576). Minimum token kullanımı için önce `docs/mevzuat/KONU_MADDE_INDEKSI.md` dosyasını oku; madde teyidi için yalnızca indeksin işaret ettiği `docs/mevzuat/{kanunlar,yonetmelikler,ekler,kilavuzlar}/*.md` satır aralığını aç (`docs/mevzuat/pdf/` yalnızca görsel çizim gerekirse kullanılır; link/katalog: `docs/mevzuat/mevzuat_kaynaklari.csv`). Doğrulanamayan madde/fıkra numarası uydurma.
 
 **Kural:** Boş kalan opsiyonel yer tutucular metinde çift boşluk, kırık noktalama veya ham `{...}` metni bırakmamalıdır.
@@ -64,7 +68,7 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
 }
 ```
 
-`defaultPortals` yalnızca `ihbar_112`, `besiktas_bel` ve `metropolitan_municipality` alır. `besiktas_bel` "ilgili ilçe belediyesi", `metropolitan_municipality` "önce büyükşehir, yoksa ilçe" demektir (ör. trafik ışığı); gerçek kurumu konuma göre `PortalRegistry` seçer. Hatalı park şablonlarında varsayılan yalnızca 112'dir.
+`defaultPortals` yalnızca `ihbar_112`, `besiktas_bel` ve `metropolitan_municipality` alır. `besiktas_bel` "ilgili ilçe belediyesi", `metropolitan_municipality` "önce büyükşehir, yoksa ilçe" demektir (ör. trafik ışığı); gerçek kurumu konuma göre `PortalRegistry` seçer; sokak ana arterse büyükşehir önce gelir. Hatalı park şablonlarında varsayılan yalnızca 112'dir.
 
 **Olgu Kuralı:** Kalıp, kullanıcının görmediği bir olayı kesinmiş gibi anlatmamalıdır (ör. "engelli yayaları yola inmeye zorlamıştır" yerine "yayaların yola inmesine yol açabilecek durumdadır"). Kullanıcının ölçmediği ölçüyü (cm) olay kısmına yazma; ölçü hukuki dayanakta ve talepte ("yerinde ölçüm") kalır. Yeni veya değişen şablonlarda uygula.
 

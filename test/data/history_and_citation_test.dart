@@ -37,7 +37,7 @@ void main() {
       expect(matches.first.reason, MatchReason.samePlate);
     });
 
-    test('matches within 75 m radius for same category and excludes 222 m', () {
+    test('matches within 75 m radius and excludes 222 m', () {
       // ~55.6 m north of baseRecord
       final nearDraft = ComplaintDraft(
         templateId: 'sidewalk_bollard_request',
@@ -50,7 +50,17 @@ void main() {
         history: [baseRecord],
       );
       expect(nearMatches, hasLength(1));
-      expect(nearMatches.first.reason, MatchReason.nearbySameTopic);
+      // Changed by the user's decision: another topic nearby is offered, but
+      // it is not the same problem.
+      expect(nearMatches.first.reason, MatchReason.nearbyOtherTopic);
+      expect(nearMatches.first.isSameProblem, isFalse);
+      final sameTopic = HistoryMatcher.findRelated(
+        draft: nearDraft.copyWith(templateId: 'sidewalk_parking_vehicle'),
+        templateCategory: 'yaya_guvenligi',
+        history: [baseRecord],
+      );
+      expect(sameTopic.single.reason, MatchReason.nearbySameTopic);
+      expect(sameTopic.single.isSameProblem, isTrue);
 
       // ~222.4 m north of baseRecord
       final farDraft = ComplaintDraft(

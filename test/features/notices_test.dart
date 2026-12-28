@@ -42,6 +42,7 @@ void main() {
           selectedIds: const ['ihbar_112'],
           recommendedIds: const ['ihbar_112'],
           isParking: true,
+          onMainRoad: false,
         ),
       ),
     );

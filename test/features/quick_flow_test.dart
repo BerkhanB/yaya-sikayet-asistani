@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,9 +15,11 @@ import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_record.dart';
 import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
 import 'package:sikayet_uygulamasi/domain/services/service_interfaces.dart';
+import 'package:sikayet_uygulamasi/features/quick/quick_address.dart';
 import 'package:sikayet_uygulamasi/features/quick/quick_draft_builder.dart';
 import 'package:sikayet_uygulamasi/features/shared/app_widgets.dart';
 import 'package:sikayet_uygulamasi/main.dart';
+import 'package:sikayet_uygulamasi/portals/portal_security_guard.dart';
 
 /// 1x1 PNG; the fakes below decide what the "photo" contains.
 final Uint8List _png = base64Decode(
@@ -59,6 +62,7 @@ class _FakePlates implements PlateRecognitionService {
 /// Offline until address lookup is allowed, like the real service.
 class _FakeGeo implements GeocodingService {
   DateTime? takenAt;
+  String street = 'ÖRNEK SOKAK';
 
   /// Dates of the next photos read, before falling back to [takenAt].
   final List<DateTime?> nextTakenAt = [];
@@ -71,7 +75,7 @@ class _FakeGeo implements GeocodingService {
           city: 'İSTANBUL',
           district: 'BEŞİKTAŞ',
           neighborhood: 'BEBEK',
-          street: 'ÖRNEK SOKAK',
+          street: street,
           source: source,
         )
       : ResolvedAddress(
@@ -285,6 +289,18 @@ Future<void> _chooseTopic(WidgetTester tester, String topic) async {
   await tester.tap(find.text('Tüm konuları göster'));
   await tester.pumpAndSettle();
   await tester.tap(find.text(topic));
+  await tester.pumpAndSettle();
+}
+
+/// Finds a topic that lies in a closed category.
+Future<void> _chooseTopicByName(WidgetTester tester, String topic) async {
+  await tester.ensureVisible(find.text('Tüm konuları göster'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Tüm konuları göster'));
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byType(TextField).last, topic);
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(ListTile, topic).first);
   await tester.pumpAndSettle();
 }
 
@@ -1287,6 +1303,144 @@ void main() {
     text = (await _prepared(tester, app)).draft.renderedDescription;
     expect(text, isNot(contains('TAKIP-A')));
     expect(text, contains('TAKIP-B'));
+  });
+
+  testWidgets('another topic nearby is mentioned only when the user wants it',
+      (tester) async {
+    final app = await _start(
+      tester,
+      takenAt: _justNow,
+      history: [
+        ComplaintRecord(
+          id: 'parking',
+          createdAt: DateTime(2026, 12, 20),
+          templateId: 'sidewalk_parking_vehicle',
+          templateTitle: 'Kaldırıma park',
+          category: 'yaya_guvenligi',
+          description: 'Örnek',
+          city: 'İSTANBUL',
+          district: 'BEŞİKTAŞ',
+          neighborhood: 'BEBEK',
+          street: 'ÖRNEK SOKAK',
+          latitude: 41.0766,
+          longitude: 29.0434,
+          portalId: 'ihbar_112',
+          trackingNumber: 'TAKIP-P',
+        ),
+      ],
+    );
+    await app.sharePhoto(tester);
+    await _chooseTopicByName(tester, 'Masa, tabela veya eşya işgali');
+    var text = (await _prepared(tester, app)).draft.renderedDescription;
+    expect(text, isNot(contains('TAKIP-P')));
+
+    expect(find.text('1 ilgili kayıt'), findsOneWidget);
+    await _unfold(tester, 'Kayıtları göster');
+    await _reveal(tester, find.textContaining('Yakında, başka konu'));
+    await tester.tap(find.textContaining('Yakında, başka konu'));
+    await tester.pumpAndSettle();
+    text = (await _prepared(tester, app)).draft.renderedDescription;
+    expect(text, contains('başka konuda başvuru yapılmıştır'));
+    expect(text, contains('TAKIP-P'));
+    expect(text, isNot(contains('sorun devam etmektedir')));
+  });
+
+  testWidgets('on an ana arter the büyükşehir is suggested, with the reason',
+      (tester) async {
+    final app = await _start(tester, takenAt: _justNow);
+    app.geo.street = 'NİSBETİYE CADDESİ';
+    await app.sharePhoto(tester);
+    await _chooseTopicByName(tester, 'Masa, tabela veya eşya işgali');
+    expect(
+      (await _prepared(tester, app)).draft.selectedPortals,
+      ['ibb_whatsapp'],
+    );
+    expect(find.textContaining('Ana arter: büyükşehir'), findsOneWidget);
+    await _edit(tester, 'Kurumu değiştir');
+    expect(find.textContaining('Bu yol ana arter'), findsOneWidget);
+    // The district can still be chosen.
+    await tester.tap(find.textContaining('Beşiktaş Belediyesi').first);
+    await tester.pumpAndSettle();
+    await _save(tester, 'Seçimi kaydet');
+    expect(
+      (await _prepared(tester, app)).draft.selectedPortals,
+      unorderedEquals(['ibb_whatsapp', 'besiktas_bel']),
+    );
+
+    // That choice was for the ana arter; a side street is suggested anew.
+    await _edit(tester, 'Adresi değiştir');
+    await tester.enterText(_field('Cadde / Sokak'), 'BAŞKA SOKAK');
+    await tester.pumpAndSettle();
+    await _save(tester, 'Adresi onayla');
+    expect(
+      (await _prepared(tester, app)).draft.selectedPortals,
+      ['besiktas_bel'],
+    );
+    expect(find.textContaining('Ana arter: büyükşehir'), findsNothing);
+  });
+
+  testWidgets('every text fits the short form of e-Devlet', (tester) async {
+    final app = await _start(tester);
+    final portal = app.controller.portalRegistry.byId('edevlet_ebelediye')!;
+    for (final template in app.controller.templates) {
+      for (final option in template.subOptions) {
+        final draft = QuickDraftBuilder.build(
+          controller: app.controller,
+          template: template,
+          subOptionId: option.id,
+          photoPaths: const [],
+          observedAt: DateTime(2026, 12, 28, 15, 30),
+          address: const QuickAddress(
+            city: 'KAHRAMANMARAŞ',
+            district: 'DULKADİROĞLU',
+            neighborhood: 'ONİKİ ŞUBAT',
+            street: 'PROF. DR. ÖRNEK KİŞİ CADDESİ',
+            doorNo: '112/B',
+            latitude: 37.5847,
+            longitude: 36.9264,
+          ),
+          portalIds: [portal.id, 'cimer'],
+        );
+        final reason = '${template.id}/${option.id}';
+        final short = draft.descriptionForPortal(portal.id);
+        expect(
+          PortalSecurityGuard.validateDescriptions(draft, [portal]),
+          isEmpty,
+          reason: '$reason ${short.length}',
+        );
+        expect(short, contains('OLAY:'), reason: reason);
+        expect(short, contains('TALEP:'), reason: reason);
+        expect(short, contains(option.text), reason: reason);
+        expect(short, contains('PROF. DR. ÖRNEK KİŞİ CADDESİ'), reason: reason);
+        expect(short, isNot(contains('3071')), reason: reason);
+        // Everyone with room still gets the legal basis.
+        expect(short, isNot(contains('HUKUKİ DAYANAK')), reason: reason);
+        expect(
+          draft.descriptionForPortal('cimer'),
+          contains('HUKUKİ DAYANAK'),
+          reason: reason,
+        );
+      }
+    }
+  });
+
+  testWidgets('long choices of a topic wrap instead of being cut',
+      (tester) async {
+    final app = await _start(tester, takenAt: _justNow);
+    await app.sharePhoto(tester);
+    await _chooseTopicByName(tester, 'Sabit pano veya direk engeli');
+    const long = 'Yanlış yerleştirilmiş bank / saksı / çöp kutusu';
+    await _reveal(tester, find.text(long));
+    final label = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text(long), matching: find.byType(RichText)),
+    );
+    expect(label.didExceedMaxLines, isFalse);
+    expect(
+      label.size.height,
+      greaterThan(label.getMaxIntrinsicHeight(double.infinity) * 1.5),
+    );
+    await _tapPlace(tester, long);
+    expect(find.text('Hangisi? Birini seçin'), findsNothing);
   });
 
   testWidgets('S-06: the first dated photo sets the time and later ones do not',

@@ -4,7 +4,14 @@ import '../../domain/models/complaint_draft.dart';
 import '../../domain/models/complaint_record.dart';
 import '../../portals/portal_registry.dart';
 
-enum MatchReason { samePlate, nearbySameTopic, sameStreetSameTemplate }
+enum MatchReason {
+  samePlate,
+  nearbySameTopic,
+  sameStreetSameTemplate,
+
+  /// Another kind of problem at the same place.
+  nearbyOtherTopic,
+}
 
 class PriorComplaintMatch {
   final ComplaintRecord record;
@@ -17,6 +24,10 @@ class PriorComplaintMatch {
     this.distanceMeters,
   });
 
+  /// The earlier complaint was about this very problem, so the text may say
+  /// that it goes on. Any other one is only mentioned when the user wants it.
+  bool get isSameProblem => reason != MatchReason.nearbyOtherTopic;
+
   String get reasonLabel {
     switch (reason) {
       case MatchReason.samePlate:
@@ -26,6 +37,8 @@ class PriorComplaintMatch {
         return m == null ? 'Yakın konum' : 'Yakın konum (${m}m)';
       case MatchReason.sameStreetSameTemplate:
         return 'Aynı mahalle/sokak';
+      case MatchReason.nearbyOtherTopic:
+        return 'Yakında, başka konu (${distanceMeters!.round()}m)';
     }
   }
 }
@@ -96,11 +109,10 @@ class HistoryMatcher {
         }
       }
 
-      final sameTopic =
-          rec.templateId == draft.templateId || rec.category == templateCategory;
+      final sameTopic = rec.templateId == draft.templateId;
 
-      // 2. Nearby coordinates (<= 75 m) + same category or template
-      if (sameTopic &&
+      // 2. Nearby coordinates (<= 75 m) + same template, or at least category
+      if ((sameTopic || rec.category == templateCategory) &&
           hasDraftGps &&
           rec.latitude != null &&
           rec.longitude != null) {
@@ -114,7 +126,9 @@ class HistoryMatcher {
           results.add(
             PriorComplaintMatch(
               record: rec,
-              reason: MatchReason.nearbySameTopic,
+              reason: sameTopic
+                  ? MatchReason.nearbySameTopic
+                  : MatchReason.nearbyOtherTopic,
               distanceMeters: dist,
             ),
           );
@@ -126,7 +140,7 @@ class HistoryMatcher {
 
       // 3. Fallback ONLY when GPS is unavailable on either side: same district + neighborhood + street (core & type) + template
       if (!hasDraftGps &&
-          rec.templateId == draft.templateId &&
+          sameTopic &&
           _sameDistrictAndStreet(draft, rec)) {
         results.add(
           PriorComplaintMatch(
@@ -227,6 +241,17 @@ class CitationFormatter {
     }
     if (trackParts.isEmpty) return '';
     return ' (${trackParts.join('; ')})';
+  }
+
+  /// Mentions complaints about other problems at the same place, without
+  /// claiming that this problem was reported before.
+  static String formatOtherTopics(List<ComplaintRecord> records) {
+    if (records.isEmpty) return '';
+    final sorted = [...records]
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final items =
+        sorted.map((r) => '${r.formattedDate}${_formatRecordRef(r)}').join(', ');
+    return 'Not: Bu konum için daha önce başka konuda başvuru yapılmıştır: $items.';
   }
 
   static String formatPriorCitations(

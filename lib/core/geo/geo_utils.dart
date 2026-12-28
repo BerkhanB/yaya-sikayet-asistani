@@ -153,6 +153,16 @@ class GeoUtils {
       .replaceAllMapped(RegExp(r'(\d) (?=\d)'), (m) => '${m[1]}/')
       .replaceAll(' ', '');
 
+  /// Two spellings of one street. A name without a type ("Barbaros") fits every
+  /// type.
+  static bool isSameStreet(String a, String b) {
+    final x = parseStreetCanonical(a);
+    final y = parseStreetCanonical(b);
+    return x.core.isNotEmpty &&
+        _joinLetters(x.core) == _joinLetters(y.core) &&
+        (x.type == null || y.type == null || x.type == y.type);
+  }
+
   /// Matches a user/GPS street string (e.g. `büyükdere cd`) against official portal
   /// street options without silently picking an ambiguous first row.
   static StreetMatchResult matchOfficialStreet(

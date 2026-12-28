@@ -31,7 +31,7 @@ class PortalCoverage {
 
 - `id`: Benzersiz slug (`besiktas_bel`, `ihbar_112`, `ibb_whatsapp`, ileride `cimer`).
 - `displayName`, `shortName`: Kullanıcıya görünen uzun ve kısa ad.
-- `role`: Yönlendirme önceliği (ilçe, büyükşehir, 112, ulusal).
+- `role`: Yönlendirme önceliği (ilçe, büyükşehir, 112, ulusal). İstanbul'da sokak ana arterse (`IstanbulAddressDirectory.isMainRoad`) büyükşehir ilçeden önce gelir; liste `scripts/build_main_roads.py` ile üretilir.
 - `entryUrl`: Formun açılacağı resmi URL.
 - `trackingUrl`: Varsa takip sorgulama URL'si/sekmesi.
 - `coverage`: Coğrafi kapsam (`city`, `district`) — GPS konumu eşleştiğinde otomatik öneri için.

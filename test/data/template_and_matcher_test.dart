@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sikayet_uygulamasi/core/geo/turkish_cities.dart';
 import 'package:sikayet_uygulamasi/data/templates/keyword_template_matcher.dart';
 import 'package:sikayet_uygulamasi/data/templates/template_engine.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
+import 'package:sikayet_uygulamasi/domain/models/complaint_record.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_template.dart';
 import 'package:sikayet_uygulamasi/portals/portal_registry.dart';
 
@@ -175,6 +177,80 @@ void main() {
       expect(render('chronic_needs_bollard'), contains('koruyucu duba'));
       // Was printed into the official text as a note to oneself.
       expect(render('chronic_needs_bollard'), isNot(contains('kronik')));
+    });
+
+    test('each overhead hazard asks for what solves it', () {
+      final t = templates.firstWhere((t) => t.id == 'sidewalk_overhead_hazard');
+      String request(String option) => engine
+          .render(
+            template: t,
+            draft: ComplaintDraft(
+              templateId: t.id,
+              selectedSubOptionId: option,
+              observedAt: DateTime(2026, 12, 26, 15, 30),
+            ),
+          )
+          .split('TALEP:')
+          .last;
+      expect(request('low_awning_sign'), contains('220 cm'));
+      expect(request('ac_unit_obstacle'), contains('su damlatmasının önlenmesini'));
+      expect(request('protruding_fixture'), contains('geri çekilmesini'));
+      for (final option in ['ac_unit_obstacle', 'protruding_fixture']) {
+        expect(request(option), isNot(contains('220')));
+      }
+    });
+
+    test('a province without a büyükşehir is not told about its laws', () {
+      final metropolitan = RegExp('5216|UKOME|AYKOME|Koord\\.|[Bb]üyükşehir');
+      for (final t in templates) {
+        for (final phrase in t.elsewhere.keys) {
+          expect(t.bodyTemplate, contains(phrase), reason: t.id);
+        }
+        String render(String city) => engine.render(
+              template: t,
+              draft: ComplaintDraft(
+                templateId: t.id,
+                city: city,
+                district: 'MERKEZ',
+                observedAt: DateTime(2026, 12, 26, 15, 30),
+              ),
+            );
+        expect(render('BOLU'), isNot(contains(metropolitan)), reason: t.id);
+        expect(
+          render('İSTANBUL').contains(metropolitan),
+          t.elsewhere.isNotEmpty,
+          reason: t.id,
+        );
+      }
+    });
+
+    test('30 provinces have a büyükşehir belediyesi', () {
+      expect(kTurkishCities.where(hasMetropolitanMunicipality), hasLength(30));
+      expect(hasMetropolitanMunicipality('İzmir'), isTrue);
+      expect(hasMetropolitanMunicipality('ÇANAKKALE'), isFalse);
+    });
+
+    test('another problem at the same place is never called the same one', () {
+      final t = templates.firstWhere((t) => t.id == 'sidewalk_fixed_obstacle');
+      ComplaintRecord earlier(String templateId) => ComplaintRecord(
+            id: templateId,
+            createdAt: DateTime(2026, 11, 3),
+            portalId: 'ihbar_112',
+            trackingNumber: 'T-1',
+            templateId: templateId,
+            templateTitle: 'Örnek',
+            category: t.category,
+            description: 'Örnek',
+          );
+      String render(String earlierTopic) => engine.render(
+            template: t,
+            draft: ComplaintDraft(templateId: t.id),
+            referencedRecords: [earlier(earlierTopic)],
+          );
+      final other = render('sidewalk_parking_vehicle');
+      expect(other, contains('başka konuda başvuru yapılmıştır: 03.11.2026'));
+      expect(other, isNot(contains('sorun devam etmektedir')));
+      expect(render(t.id), contains('sorun devam etmektedir'));
     });
 
     test('tree roots ask for a repair, not for pruning', () {
@@ -390,6 +466,9 @@ void main() {
         'Yaya butonu basınca trafik ışığı yanmıyor',
         'pedestrian_signal_fault',
       ),
+      ('Trafik lambası bozuk', 'pedestrian_signal_fault'),
+      ('Yaya lambası yanmıyor', 'pedestrian_signal_fault'),
+      ('Sokak ışığı yanmıyor', 'street_lighting_safety'),
       // The new topics must not take these away from the older ones.
       ('Sokak lambası yanmıyor, cadde karanlık', 'street_lighting_safety'),
       ('Yaya geçidi çizgileri silinmiş', 'crosswalk_request'),

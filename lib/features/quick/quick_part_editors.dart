@@ -15,6 +15,7 @@ class QuickPortalPicker extends StatefulWidget {
   /// The topic's own choice at this address.
   final List<String> recommendedIds;
   final bool isParking;
+  final bool onMainRoad;
 
   const QuickPortalPicker({
     super.key,
@@ -22,6 +23,7 @@ class QuickPortalPicker extends StatefulWidget {
     required this.selectedIds,
     required this.recommendedIds,
     required this.isParking,
+    required this.onMainRoad,
   });
 
   @override
@@ -63,7 +65,10 @@ class _QuickPortalPickerState extends State<QuickPortalPicker> {
                     ?.copyWith(color: theme.colorScheme.primary),
               ),
             for (final line in [
-              portal.reasonFor(isParking: widget.isParking),
+              portal.reasonFor(
+                isParking: widget.isParking,
+                onMainRoad: widget.onMainRoad,
+              ),
               portal.submissionMethod(
                 opensAutofill: PlatformCapabilities.supportsWebViewAutofill,
               ),

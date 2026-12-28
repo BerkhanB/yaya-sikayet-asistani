@@ -130,7 +130,11 @@ class _AddressMapState extends State<AddressMap> {
             maxZoom: 19,
             backgroundColor: colors.surfaceContainerHigh,
             interactionOptions: const InteractionOptions(
-              flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+              // After a fast swipe the library always moves on by a whole map
+              // height; the map has to stop where the finger lets go.
+              flags: InteractiveFlag.all &
+                  ~InteractiveFlag.rotate &
+                  ~InteractiveFlag.flingAnimation,
             ),
             onPositionChanged: _moved,
           ),

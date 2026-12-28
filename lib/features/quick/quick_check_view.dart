@@ -37,6 +37,9 @@ class QuickCheckView extends StatefulWidget {
 
   /// Open earlier complaints that the text can refer to.
   final List<PriorComplaintMatch> related;
+
+  /// The metropolitan municipality looks after this street.
+  final bool onMainRoad;
   final bool opensAutofill;
 
   /// False once an institution received this incident: only what is still to
@@ -88,6 +91,7 @@ class QuickCheckView extends StatefulWidget {
     required this.address,
     required this.addressConfirmed,
     required this.related,
+    required this.onMainRoad,
     required this.opensAutofill,
     required this.canEditIncident,
     required this.sentPortals,
@@ -499,7 +503,13 @@ class _QuickCheckViewState extends State<QuickCheckView> {
             children: [
               for (final option in options)
                 ChoiceChip(
-                  label: Text(option.label),
+                  // A chip cuts its label after one line by default.
+                  label: Text(
+                    option.label,
+                    softWrap: true,
+                    maxLines: 5,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   selected: isChosen && option.id == chosen!.id,
                   onSelected: (_) {
                     setState(() => _showsDetails = false);
@@ -773,6 +783,9 @@ class _QuickCheckViewState extends State<QuickCheckView> {
           'Kaydedildi: ${widget.sentPortals.map((p) => p.displayName).join(', ')}',
         if (portals.length > 1)
           '${portals.length} ayrı başvuru, sırayla açılır.',
+        if (widget.onMainRoad &&
+            portals.any((p) => p.role == PortalRole.metropolitanMunicipality))
+          'Ana arter: büyükşehir belediyesi sorumlu',
         if (!_hasAddress) 'Kurum adresle belirlenecek',
       ].join('\n'),
       action: 'Değiştir',

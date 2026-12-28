@@ -1,4 +1,6 @@
 import '../../app/app_controller.dart';
+import '../../data/history/history_matcher.dart';
+import '../../data/templates/template_engine.dart';
 import '../../domain/models/complaint_draft.dart';
 import '../../domain/models/complaint_template.dart';
 import 'quick_address.dart';
@@ -6,10 +8,28 @@ import 'quick_address.dart';
 /// Builds the complaint of the photo-first flow. Never falls back to the
 /// profile's home address: an unknown incident location stays empty (S-02).
 class QuickDraftBuilder {
-  /// Keys of the two texts the user can edit: 112 has its own short text, all
-  /// other institutions share one.
+  /// Keys of the texts the user can edit: 112 has its own text, forms with
+  /// little room get one without the legal basis, all others share one.
   static const text112 = 'ihbar_112';
+  static const textShort = TemplateEngine.shortText;
   static const textOthers = 'belediye';
+
+  /// The full text needs about this much; see the template tests.
+  static const _roomForFullText = 1000;
+
+  static String textKeyOf(
+    AppController controller,
+    ComplaintTemplate template,
+    String portalId,
+  ) {
+    if (portalId == text112 && template.portalBodyTemplates.containsKey(text112)) {
+      return text112;
+    }
+    final room = controller.portalRegistry.byId(portalId)?.maxDescriptionLength;
+    return room != null && room < _roomForFullText ? textShort : textOthers;
+  }
+
+  static bool _isSameProblem(PriorComplaintMatch match) => match.isSameProblem;
 
   static ComplaintDraft build({
     required AppController controller,
@@ -21,8 +41,7 @@ class QuickDraftBuilder {
     String vehicleDescription = '',
     String userNote = '',
     QuickAddress? address,
-    bool citeRelatedRecords = true,
-    Set<String> uncitedRecordIds = const {},
+    bool Function(PriorComplaintMatch match) cites = _isSameProblem,
     List<String>? portalIds,
     Map<String, String> editedTexts = const {},
   }) {
@@ -40,6 +59,7 @@ class QuickDraftBuilder {
                   template: template,
                   city: city,
                   district: district,
+                  onMainRoad: place.isOnMainRoad(controller.addressDirectory),
                 )),
       photoPaths: photoPaths,
       latitude: place.latitude,
@@ -58,15 +78,13 @@ class QuickDraftBuilder {
       userNote: userNote,
       observedAt: observedAt,
     );
-    if (citeRelatedRecords) {
-      draft = draft.copyWith(
-        referencedRecordIds: controller
-            .findRelatedHistory(draft, template)
-            .map((m) => m.record.id)
-            .where((id) => !uncitedRecordIds.contains(id))
-            .toList(),
-      );
-    }
+    draft = draft.copyWith(
+      referencedRecordIds: controller
+          .findRelatedHistory(draft, template)
+          .where(cites)
+          .map((m) => m.record.id)
+          .toList(),
+    );
     return _withOfficialText(controller, draft, template, editedTexts);
   }
 
@@ -84,13 +102,11 @@ class QuickDraftBuilder {
       renderedDescription: municipal,
       portalDescriptions: {
         for (final id in draft.selectedPortals)
-          id: id == text112 && has112Text(template)
-              ? (editedTexts[text112] ?? rendered[id] ?? municipal)
-              : municipal,
+          id: switch (textKeyOf(controller, template, id)) {
+            textOthers => municipal,
+            final key => editedTexts[key] ?? rendered[key] ?? municipal,
+          },
       },
     );
   }
-
-  static bool has112Text(ComplaintTemplate template) =>
-      template.portalBodyTemplates.containsKey(text112);
 }

@@ -25,7 +25,7 @@ Galeriden seçtiğiniz fotoğraf kopyalanmaz. Uygulamanın kamerasıyla çektiğ
 | Ne zaman | Ne | Nereye |
 |---|---|---|
 | Bir resmi formu açıp doldurduğunuzda ve gönderdiğinizde | Formun istediği bilgiler, şikayet metni, adres ve eklediğiniz fotoğraflar | Seçtiğiniz belediyenin veya 112 İhbar'ın resmi sitesi |
-| WhatsApp hattını seçtiğinizde | Hazırlanan metin | WhatsApp; göndermek size kalır |
+| WhatsApp hattıyla devam ettiğinizde (uygulama bazı konularda ve ana arterlerde bu hattı önerir; değiştirebilirsiniz) | Hazırlanan metin | WhatsApp; göndermek size kalır |
 | Harita ve adres bulma iznini açarsanız (varsayılan kapalı) | Konumun koordinatı, haritada baktığınız yer ve aradığınız adres | OpenStreetMap |
 
 Bu hizmetler internet bağlantısının gereği olarak IP adresinizi de görür ve kendi gizlilik kurallarını uygular. Bazı resmi siteler Google reCAPTCHA kullanır; o sayfalarda Google da veri alabilir. Doğrulamayı ve son gönderimi her zaman siz yaparsınız.

@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,6 +32,54 @@ void main() {
       }
       expect(dir.neighborhoodsForDistrict('BEŞİKTAŞ'), hasLength(23));
       expect(dir.neighborhoodsForDistrict('ÇANKAYA'), isEmpty);
+    });
+
+    test('knows which streets are ana arter, per neighbourhood', () async {
+      final dir = IstanbulAddressDirectory();
+      await dir.loadNeighborhoods();
+      await dir.loadMainRoads();
+      bool isMain(String district, String neighborhood, String street) =>
+          dir.isMainRoad(
+            city: 'İSTANBUL',
+            district: district,
+            neighborhood: neighborhood,
+            street: street,
+          );
+      // Well-known ana arter roads, in several spellings.
+      expect(isMain('KADIKÖY', 'SUADİYE', 'BAĞDAT CADDESİ'), isTrue);
+      expect(isMain('Kadıköy', 'Suadiye Mahallesi', 'bağdat cd'), isTrue);
+      expect(isMain('BEŞİKTAŞ', 'LEVENT', 'BÜYÜKDERE CADDESİ'), isTrue);
+      expect(isMain('BEŞİKTAŞ', 'BALMUMCU', 'Barbaros Blv.'), isTrue);
+      // The same name elsewhere, or as a side street, is another road.
+      expect(isMain('BEŞİKTAŞ', 'BEBEK', 'BAĞDAT CADDESİ'), isFalse);
+      expect(isMain('BEŞİKTAŞ', 'LEVENT', 'BÜYÜKDERE SOKAK'), isFalse);
+      expect(isMain('KADIKÖY', 'SUADİYE', ''), isFalse);
+      expect(isMain('KADIKÖY', '', 'BAĞDAT CADDESİ'), isFalse);
+      expect(
+        dir.isMainRoad(
+          city: 'ANKARA',
+          district: 'KADIKÖY',
+          neighborhood: 'SUADİYE',
+          street: 'BAĞDAT CADDESİ',
+        ),
+        isFalse,
+      );
+    });
+
+    test('the ana arter list uses the official neighbourhood names', () async {
+      final dir = IstanbulAddressDirectory();
+      await dir.loadNeighborhoods();
+      final districts = (jsonDecode(
+        await rootBundle.loadString(IstanbulAddressDirectory.mainRoadsAssetPath),
+      ) as Map)['districts'] as Map;
+      expect(districts.keys.toSet(), kIstanbulDistricts.toSet());
+      for (final MapEntry(key: district, :value) in districts.entries) {
+        expect(
+          dir.neighborhoodsForDistrict(district as String),
+          containsAll((value as Map).keys),
+          reason: district,
+        );
+      }
     });
 
     test('lazy-loads streets for Beşiktaş and Kadıköy accurately', () async {

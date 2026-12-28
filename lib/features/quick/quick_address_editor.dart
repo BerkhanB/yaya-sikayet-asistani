@@ -211,6 +211,7 @@ class _QuickAddressEditorState extends State<QuickAddressEditor> {
       _district.clear();
       _neighborhood.clear();
       _street.clear();
+      _door.clear();
       _clearPoint();
       _rememberArea();
     });
@@ -224,6 +225,7 @@ class _QuickAddressEditorState extends State<QuickAddressEditor> {
       _district.text = value;
       _neighborhood.clear();
       _street.clear();
+      _door.clear();
       _clearPoint();
       _rememberArea();
     });
@@ -627,6 +629,11 @@ class _QuickAddressEditorState extends State<QuickAddressEditor> {
                   : (_district.text.trim().isEmpty ? _goToMissing : _showOnMap),
               icon: const Icon(Icons.map_outlined),
               label: const Text('Haritada bul'),
+            ),
+          if (_mapAllowed && _latitude != null && _door.text.trim().isEmpty)
+            Text(
+              'Kapı no için haritadaki iğneyi binanın üzerine getirin. Haritada numarası olmayan binaları elle yazın.',
+              style: text.bodySmall,
             ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -234,6 +234,7 @@ void main() {
         draft,
         manualDescriptionEdited: false,
         manual112Edited: true,
+        manualShortEdited: true,
         now: t0,
       );
 
@@ -256,6 +257,7 @@ void main() {
       );
       expect(recovered, isNotNull);
       expect(recovered!.manual112Edited, isTrue);
+      expect(recovered.manualShortEdited, isTrue);
       expect(recovered.manualDescriptionEdited, isFalse);
       expect(recovered.draft.selectedSubOptionId, 'vehicle_full_block');
       expect(recovered.draft.vehicleDescription, 'Beyaz Sedan');

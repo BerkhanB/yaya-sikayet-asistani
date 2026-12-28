@@ -43,7 +43,7 @@ Tüm özellikler aşağıdaki modüler arayüzler üzerinden geliştirilir; UI w
    - `TemplateMatcherService`: Şimdilik hafif yerel Türkçe anahtar-kelime/skor eşleştirici (`KeywordTemplateMatcher`). İleride küçük bir yerel on-device model (TFLite / embedding) aynı arayüze takılacaktır.
 5. **Geçmiş ve Atıf Motoru:**
    - Gönderilen her kayıt tarih, koordinat, adres, şablon, plaka, hedef portal ve takip numarası ile yerel olarak saklanır.
-   - Yeni şikayet hazırlanırken aynı yakın konum (~75 m) + aynı kategori veya aynı plaka ile eşleşen geçmiş kayıtlar otomatik önerilir ve tek dokunuşla resmi atıf cümlesi üretilir.
+   - Yeni şikayet hazırlanırken aynı yakın konum (~75 m) + aynı konu veya aynı plaka ile eşleşen geçmiş kayıtlara resmi atıf cümlesi üretilir; yakındaki başka konu yalnızca önerilir.
 
 ## 4. Proje Belgeleri, Test ve İletişim Disiplini
 

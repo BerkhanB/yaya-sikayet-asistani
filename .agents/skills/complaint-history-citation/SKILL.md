@@ -24,7 +24,7 @@ Bu skill, kullanıcının geçmiş şikayetlerini cihazında güvenle saklama ve
 Yalnızca en az bir `submitted` başvurusu olan olaylar önerilir; taslak ve çözülmüş kayıtlar hariçtir. Yeni bir `ComplaintDraft` oluşturulduğunda `HistoryMatcher` aşağıdaki öncelik sırasıyla ilgili kayıtları önerir:
 
 1. **Aynı Plaka Eşleşmesi (Yüksek öncelik):** Taslakta plaka varsa, geçmişte aynı normalize plakayı içeren kayıtlar mesafeden bağımsız eşleşir.
-2. **Yakın Konum + Aynı Kategori / Şablon:** Taslakta koordinat varsa, Haversine mesafesi **≤ 75 metre** olan ve aynı `category` veya `templateId` değerine sahip geçmiş kayıtlar eşleşir.
+2. **Yakın Konum + Aynı Şablon:** Taslakta koordinat varsa, Haversine mesafesi **≤ 75 metre** olan ve aynı `templateId` değerine sahip kayıtlar eşleşir. Yalnızca `category` aynıysa kayıt başka bir sorundur (`nearbyOtherTopic`): listelenir ama kullanıcı seçmedikçe metne girmez.
 3. **Aynı İlçe + Mahalle + Sokak + Şablon (taslakta GPS yoksa):** Sokak adı ve türü (cadde/sokak) birlikte eşleşmelidir. Taslakta GPS varsa sokak eşleşmesine düşülmez.
 
 Aynı plaka eşleşmeleri önce, sonra yeniden eskiye sıralanır; kullanıcı hangi geçmiş kayıtların atıfa dahil edileceğini tek dokunuşla açıp kapatabilir.
@@ -38,6 +38,8 @@ Seçilen geçmiş kayıtlar kronolojik (eskiden yeniye) sıralanır ve aşağıd
     `Not: Bu konu/konum hakkında daha önce 14.10.2026 tarihinde (Beşiktaş Belediyesi Takip No: 45120) bildirim yapılmış olup sorun devam etmektedir.`
   - Takip no yoksa:
     `Not: Bu konu/konum hakkında daha önce 14.10.2026 tarihinde bildirim yapılmış olup sorun devam etmektedir.`
+- **Başka konu (kullanıcı seçerse, `formatOtherTopics`):** "sorun devam etmektedir" yazılmaz:
+  `Not: Bu konum için daha önce başka konuda başvuru yapılmıştır: 03.11.2026 (112 İhbar Takip No: T-1).`
 - **Birden fazla önceki kayıt (`N` adet):**
   - `Not: Bu konu/konum hakkında daha önce 14.10.2026 (Beşiktaş Belediyesi Takip No: 45120) ve 02.11.2026 (Beşiktaş Belediyesi Takip No: 48902) tarihlerinde toplam 2 kez daha bildirim yapılmış olup sorunun kalıcı olarak çözülmesini rica ederim.`
 

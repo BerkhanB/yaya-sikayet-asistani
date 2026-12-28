@@ -105,10 +105,13 @@ class PortalRegistry {
   }
 
   /// Resolves default selected portal IDs for a template at a given city/district.
+  /// [onMainRoad]: the street is an ana arter, so the metropolitan municipality
+  /// comes before the district.
   List<String> resolveDefaultPortalIds({
     required ComplaintTemplate template,
     required String city,
     required String district,
+    bool onMainRoad = false,
   }) {
     final defaults = <String>[];
 
@@ -119,10 +122,11 @@ class PortalRegistry {
 
     if (template.targetsMunicipalityByDefault) {
       // The first level that has a portal here; the others stay selectable.
+      final metropolitanFirst = template.prefersMetropolitan || onMainRoad;
       final levels = [
-        if (template.prefersMetropolitan) PortalRole.metropolitanMunicipality,
+        if (metropolitanFirst) PortalRole.metropolitanMunicipality,
         PortalRole.districtMunicipality,
-        if (!template.prefersMetropolitan) PortalRole.metropolitanMunicipality,
+        if (!metropolitanFirst) PortalRole.metropolitanMunicipality,
         PortalRole.nationalPortal,
       ];
       for (final level in levels) {

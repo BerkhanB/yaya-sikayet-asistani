@@ -222,6 +222,7 @@ class AppController extends ChangeNotifier {
         consentRepo.loadAll(),
         addressAliasRepo.loadAll(),
         addressDirectory.loadKnownNames(),
+        addressDirectory.loadMainRoads(),
       ]);
 
       profile = results[0] as UserProfile;
@@ -368,6 +369,7 @@ class AppController extends ChangeNotifier {
     ComplaintDraft draft, {
     bool manualDescriptionEdited = false,
     bool manual112Edited = false,
+    bool manualShortEdited = false,
   }) {
     // Reject new autosaves immediately while a full local data wipe is in progress.
     if (_isWipingLocalData) return Future<void>.value();
@@ -390,6 +392,7 @@ class AppController extends ChangeNotifier {
           draft,
           manualDescriptionEdited: manualDescriptionEdited,
           manual112Edited: manual112Edited,
+          manualShortEdited: manualShortEdited,
         );
       } else {
         await draftRepo.clearSaved();
@@ -434,6 +437,7 @@ class AppController extends ChangeNotifier {
       entry.draft,
       manualDescriptionEdited: entry.manualDescriptionEdited,
       manual112Edited: entry.manual112Edited,
+      manualShortEdited: entry.manualShortEdited,
     );
     pendingRecoveredDraft = entry;
     notifyListeners();

@@ -40,7 +40,7 @@ class PrivacyPage extends StatelessWidget {
             '• Galeriden seçtiğiniz fotoğraf kopyalanmaz: geçmişte galerinizdeki aslı gösterilir, galeriden silerseniz geçmişte de görünmez. Uygulamanın kamerasıyla çekilen veya başka uygulamadan paylaşılan fotoğrafın tek bir kopyası uygulamada saklanır.\n'
             '• Bulut yedeklemesi, reklam veya kullanım ölçümü yoktur.\n'
             '• Plaka telefonda okunur; bunun için hiçbir yere veri gönderilmez.\n'
-            '• Veriler yalnızca sizin açık onayınızla seçtiğiniz resmi belediye portalına, WhatsApp hattına veya 112 İhbar ekranına aktarılır.\n'
+            '• Veriler yalnızca sizin açık onayınızla seçtiğiniz resmi belediye portalına, WhatsApp hattına veya 112 İhbar ekranına aktarılır. Uygulama bazı konularda ve ana arterlerde büyükşehirin WhatsApp hattını önerir; kurumu değiştirebilirsiniz.\n'
             '• Harita ve harici adres çözümleme (OpenStreetMap) varsayılan olarak kapalıdır; açtığınızda baktığınız yerin konumu, koordinat ve aradığınız adres gönderilir (© OpenStreetMap katkıda bulunanlar).\n'
             '• "Tüm yerel verileri sil" düğmesiyle tüm kayıtları, fotoğrafları, şifreleme anahtarını, harita önbelleğini ve WebView çerezlerini tek seferde kalıcı olarak silebilirsiniz.',
         button: 'Kapat',

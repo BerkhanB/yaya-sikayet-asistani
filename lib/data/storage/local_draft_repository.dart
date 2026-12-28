@@ -12,12 +12,14 @@ class SavedDraftEntry {
   final DateTime savedAt;
   final bool manualDescriptionEdited;
   final bool manual112Edited;
+  final bool manualShortEdited;
 
   const SavedDraftEntry({
     required this.draft,
     required this.savedAt,
     required this.manualDescriptionEdited,
     this.manual112Edited = false,
+    this.manualShortEdited = false,
   });
 }
 
@@ -44,6 +46,7 @@ class LocalDraftRepository {
     ComplaintDraft draft, {
     bool manualDescriptionEdited = false,
     bool manual112Edited = false,
+    bool manualShortEdited = false,
     DateTime? now,
   }) async {
     final prefs = await SharedPreferences.getInstance();
@@ -55,6 +58,7 @@ class LocalDraftRepository {
       'savedAt': (now ?? DateTime.now()).toIso8601String(),
       'manualDescriptionEdited': manualDescriptionEdited,
       'manual112Edited': manual112Edited,
+      'manualShortEdited': manualShortEdited,
       'draft': sanitizedDraft.toJson(),
     });
     final encrypted = await _cipher.encryptString(
@@ -118,6 +122,7 @@ class LocalDraftRepository {
         manualDescriptionEdited:
             (map['manualDescriptionEdited'] ?? false) as bool,
         manual112Edited: (map['manual112Edited'] ?? false) as bool,
+        manualShortEdited: (map['manualShortEdited'] ?? false) as bool,
       );
     } catch (e) {
       _hasUnreadableData = true;
