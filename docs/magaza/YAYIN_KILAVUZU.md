@@ -2,6 +2,12 @@
 
 Mağaza metinleri: `fastlane/metadata/android/` (F-Droid kendisi okur, Play Console'a elle girilir).
 
+## GitHub (beta)
+
+1. `pubspec.yaml` içindeki sürümü yükselt; `+` işaretinden sonraki sayı her yayında artar.
+2. `flutter build apk --release --split-per-abi --target-platform android-arm64` (imza: aşağıdaki 1. madde). `--split-per-abi` hep kullanılır: sürüm kodunu 2000 artırır, onsuz derlenen sonraki sürüm kurulu olanın üstüne kurulmaz.
+3. `app-arm64-v8a-release.apk` dosyasını `yaya-sikayet-asistani-<sürüm>.apk` adıyla `v<sürüm>` etiketli Release'e ekle ve `README.md` içindeki indirme bağlantısını değiştir.
+
 ## Google Play
 
 1. **İmza:** `key.properties` ve anahtar repo dışındadır; `android/key.properties` olarak kopyalanır. Telefondaki PoC sürümü debug anahtarıyla imzalıdır: mağaza sürümü onun üstüne kurulamaz, uygulamayı silmek de yerel verileri siler.
@@ -31,5 +37,5 @@ Form gönderilmeden önce Google'ın o günkü tanımlarıyla karşılaştırıl
 
 - Google Play Services ve ML Kit yoktur; `geocoding` paketi yalnızca Android'in kendi `Geocoder` özelliğini çağırır. `third_party/geolocator_android/DEGISIKLIKLER.md` konum paketindeki farkı anlatır.
 - Plaka modellerinin kaynağı ve lisansı: `assets/models/README.md`
-- Başvuru, repo herkese açılıp sürüm etiketi (`v1.0.0`) konduktan sonra `fdroiddata` deposuna yapılır.
+- Başvuru, repo herkese açılıp sürüm etiketi (`v0.1.0-beta` gibi) konduktan sonra `fdroiddata` deposuna yapılır.
 - Resmi sitelere bağımlılık nedeniyle "Non-Free Network Services" veya "Tethered Network Services" etiketi konabilir.

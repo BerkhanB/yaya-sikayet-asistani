@@ -2,14 +2,15 @@
 
 ## Şu An (Aktif Durum)
 - **Aktif Faz:** Faz 1.5 (Güvenilirlik, Güvenlik & Saha Doğrulaması)
-- **Son Otomatik Doğrulama:** 2026-12-28, telefonun adres servisi, "gördüm" diliyle metinler ve acil uyarılar — `scripts/verify.ps1`, Android profil derlemesi ve web derlemesi geçti. Test sayılarını başka belgeye kopyalama.
+- **Son Otomatik Doğrulama:** 2026-12-28, 0.1 beta — `scripts/verify.ps1`, imzalı Android derlemesi ve web derlemesi geçti. Test sayılarını başka belgeye kopyalama.
 - **Gerçek Cihaz Doğrulaması:** Beşiktaş kullanıcının telefonunda denendi (K3). Yeni arayüz ve 112 form doldurma telefonda kısmen denendi; açık kaynak plaka okuma 4 fotoğrafta denendi (4/4), adres arama, sonraki adım oku, yeni metinler ve klavye düzeltmesi henüz denenmedi. Diğer portallar için kayıtlı cihaz denemesi yok (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
 - **Bilinen Hatalar:** `docs/ACIK_SORUNLAR.md` — açık P0, P1 ve P2 maddesi yok; canlı portal denemeleri açık.
 - **Açık Dallar:** Yok — hızlı fotoğraf, yeni arayüz ve mağaza hazırlığı `main` dalında.
 - **Sıradaki Adımlar:**
   1. Yeni arayüzü, plaka okumayı ve adres aramayı gerçek telefonda dene.
   2. 112'yi ve yeni portalları gerçek Android cihazda dene (sahte başvuru göndermeden).
-  3. Mağaza yayını: `docs/magaza/YAYIN_KILAVUZU.md` adımları (repo şimdilik gizli).
+  3. 0.1 beta geri bildirimlerini (GitHub Issues) düzelt; 0.2'ye uygulama içi "Sorun bildir" düğmesini ekle (Faz 4).
+  4. Mağaza yayını: `docs/magaza/YAYIN_KILAVUZU.md` adımları.
 - **Paralel:** Yeni portal ekleme hata düzeltmeleriyle birlikte sürer.
 
 ---
@@ -81,5 +82,7 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 - [ ] İBB Web (`/yeni-basvuru` oturumlu alan incelemesi — şimdilik İBB WhatsApp 153 ve CİMER aktif)
 - [ ] Kullanıcıların onayladığı adres yazımlarını izinle ve anonim toplayıp `address_names.json`'a ekleme (sunucu gerekir)
 - [x] Mağaza dağıtım hazırlığı (lisans, gizlilik politikası, mağaza metinleri, yayın kılavuzu)
+- [x] 0.1 beta: herkese açık repo ve GitHub Releases'te imzalı APK
+- [ ] **0.2: uygulama içi "Sorun bildir" düğmesi.** Sürüm, telefon modeli ve bulunulan adım hazır gelir; kişisel bilgi, adres, plaka ve fotoğraf eklenmez; kullanıcı metni görüp kendisi gönderir. Yol seçilecek: GitHub Issues hesap ister, e-posta istemez
 - [ ] Google Play ve F-Droid başvurusu
 - [ ] Topluluk şablon paketleri
