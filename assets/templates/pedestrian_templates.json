@@ -21,6 +21,9 @@
       "otomobil",
       "motosiklet",
       "kamyonet",
+      "minibüs",
+      "kurye",
+      "motokurye",
       "geçilmiyor"
     ],
     "subOptions": [
@@ -28,25 +31,28 @@
         "id": "on_sidewalk",
         "label": "Kaldırım üzerinde",
         "text": "yaya kaldırımı üzerine",
-        "shortText": "yaya kaldırımı üzerine"
+        "shortText": "yaya kaldırımı üzerine",
+        "actionText": "aracın kaldırılmasını"
       },
       {
         "id": "on_pedestrian_way",
         "label": "Yaya yolunda",
         "text": "yaya yoluna",
-        "shortText": "yaya yoluna"
+        "shortText": "yaya yoluna",
+        "actionText": "aracın kaldırılmasını"
       },
       {
         "id": "chronic_needs_bollard",
         "label": "Sürekli park (duba gerekli)",
-        "text": "yaya kaldırımı üzerine (kronik ihlal — duba gerekli)",
-        "shortText": "yaya kaldırımı üzerine"
+        "text": "sürekli ihlal yaşanan yaya kaldırımı üzerine",
+        "shortText": "yaya kaldırımı üzerine",
+        "actionText": "aracın kaldırılmasını, bu nokta için koruyucu duba planlanmasını"
       }
     ],
     "portalBodyTemplates": {
       "ihbar_112": "{konum_satiri} adresinde, {tarih_saat} tarihinde {arac_ifadesi} {alt_secenek} park ederek yaya geçişini engellemektedir. {kullanici_notu_inline}Gerekli trafik işleminin yapılmasını arz ederim."
     },
-    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {arac_ifadesi} {alt_secenek} park ederek yaya geçişini kapatmış; yayaların taşıt yoluna inme riski oluşturmuştur.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 61/n ve Karayolları Trafik Yön. m. 115, 119 (yaya yoluna park yasağı ve çekiciyle kaldırma); (2) Belediye Zabıta Yön. m. 10/1-ç-6 ve 5326 s. K. m. 38 (kaldırım işgaline işlem); (3) Yaya Yolları Yön. m. 4/6, m. 15/2 (TS 12716 koruyucu önlem).\n\n{plakalar_satiri}{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ekiplerince idari işlem yapılıp aracın kaldırılmasını, kronikse duba planlanmasını ve 3071 s. K. m. 7 uyarınca bilgi verilmesini talep ederim.",
+    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {arac_ifadesi} {alt_secenek} park ederek yaya geçişini kapatmış; yayaların taşıt yoluna inme riski oluşturmuştur.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 61/n ve Karayolları Trafik Yön. m. 115, 119 (yaya yoluna park yasağı ve çekiciyle kaldırma); (2) Belediye Zabıta Yön. m. 10/1-ç-6 ve 5326 s. K. m. 38 (kaldırım işgaline işlem); (3) Yaya Yolları Yön. m. 4/6, m. 15/2 (TS 12716 koruyucu önlem).\n\n{plakalar_satiri}{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ekiplerince idari işlem yapılıp {talep_aksiyonu} ve 3071 s. K. m. 7 uyarınca bilgi verilmesini talep ederim.",
     "optionalPromptHint": "Kaldırıma veya yaya yoluna park eden araç için 112 kısa ihbarı ve belediye/zabıta başvurusu."
   },
   {
@@ -168,7 +174,11 @@
       "duba koymuş",
       "kaldırım işgali",
       "işgal",
-      "tabela"
+      "tabela",
+      "dükkan önü",
+      "koni",
+      "huni",
+      "zincir"
     ],
     "subOptions": [
       {
@@ -178,8 +188,8 @@
       },
       {
         "id": "signs_stands",
-        "label": "Tabela / tezgâh / izinsiz duba",
-        "text": "tabela, tezgâh veya izinsiz duba/engellerle"
+        "label": "Tabela / tezgâh / izinsiz duba-koni",
+        "text": "tabela, tezgâh veya izinsiz duba/koni/zincir gibi engellerle"
       },
       {
         "id": "materials_goods",
@@ -272,6 +282,94 @@
     ],
     "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {alt_secenek} nedeniyle yaya güvenliği ve erişilebilirlik engellenmektedir.\n\nHUKUKİ DAYANAK: (1) Elektrikli Skuter Yön. m. 5/1-a-4, 8 ve m. 21 (yaya yolunda sürüş ve yaya/engelli hareketini engelleyen park yasağı, belediye denetimi); (2) Bisiklet Yolları Yön. m. 4/27 (yaya kaldırımında bisiklet kullanım yasağı); (3) 5326 s. Kabahatler K. m. 38/1 ve 5378 s. Engelliler K. m. 7.\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ekiplerince denetim yapılarak kaldırımdaki engellerin kaldırılmasını, ilgili işletmeci/sorumlulara yaptırım uygulanmasını ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
     "optionalPromptHint": "Kaldırımı kapatan veya kaldırımda sürülen e-skuter/bisiklet için zabıta denetimi başvurusu."
+  },
+  {
+    "id": "sidewalk_fixed_obstacle",
+    "title": "Kaldırım Ortasındaki Sabit Donatı / Pano / Direk Engeli",
+    "shortTitle": "Sabit Donatı Engeli",
+    "label": "Sabit pano veya direk engeli",
+    "category": "yaya_guvenligi",
+    "groupIds": ["kaldirim_isgali", "yaya_altyapi"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": false,
+    "keywords": [
+      "pano",
+      "reklam panosu",
+      "raket",
+      "trafo",
+      "elektrik kutusu",
+      "direk",
+      "sabit engel",
+      "dar kaldırım",
+      "kaldırım ortası",
+      "saha dolabı",
+      "telekom kutusu",
+      "kent mobilyası"
+    ],
+    "subOptions": [
+      {
+        "id": "ad_board_kiosk",
+        "label": "Reklam panosu / raket / büfe",
+        "text": "yürüyüş hattını daraltan reklam panosu, raket veya büfe"
+      },
+      {
+        "id": "utility_box_pole",
+        "label": "Elektrik/telekom kutusu veya direk",
+        "text": "yürüyüş hattında duran direk veya elektrik/telekom kutusu"
+      },
+      {
+        "id": "street_furniture",
+        "label": "Yanlış yerleştirilmiş bank / saksı / çöp kutusu",
+        "text": "yürüyüş hattını daraltan sabit bank, saksı veya çöp kutusu"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} adresindeki yaya kaldırımında, {tarih_saat} tarihinde {alt_secenek} bulunmaktadır; bebek arabası ve tekerlekli sandalye geçişini engelleyebilecek durumdadır.\n\nHUKUKİ DAYANAK: (1) Yaya Yolları Yön. m. 4/5, 4/7 ve 9/1 (engel yasağı; direk, levha ve donatıların yaya emniyet şeridinde, yürümeyi engellemeyecek şekilde yerleştirilmesi); (2) Yaya Yolları Yön. m. 5/2 (asgari net yürüme alanı); (3) 5378 s. Engelliler K. m. 7 ve 3194 s. İmar K. Ek m. 1 (erişilebilirlik).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Yerinde ölçüm yapılarak engelin ilgili kurumlarla koordinasyon içinde kaldırılmasını veya yürüyüş hattı dışına taşınmasını ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Kaldırım yürüyüş hattını daraltan reklam panosu, direk, trafo/saha dolabı veya sabit kent mobilyası başvurusu."
+  },
+  {
+    "id": "sidewalk_overhead_hazard",
+    "title": "Baş Çarpma Tehlikesi (Alçak Tente, Klima Motoru, Tabela)",
+    "shortTitle": "Alçak Tente / Klima",
+    "label": "Alçak tente, tabela veya klima",
+    "category": "yaya_guvenligi",
+    "groupIds": ["kaldirim_isgali"],
+    "defaultPortals": ["besiktas_bel"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": false,
+    "keywords": [
+      "tente",
+      "alçak tente",
+      "klima",
+      "klima motoru",
+      "dış ünite",
+      "su damlatıyor",
+      "sarkık tabela",
+      "alçak tabela",
+      "baş çarpıyor",
+      "kafa çarpıyor",
+      "kepenk",
+      "çıkıntı"
+    ],
+    "subOptions": [
+      {
+        "id": "low_awning_sign",
+        "label": "Alçak tente / sarkık tabela",
+        "text": "kaldırımın üzerine alçaktan sarkan tente veya tabela"
+      },
+      {
+        "id": "ac_unit_obstacle",
+        "label": "Alçak klima dış ünitesi / su damlatma",
+        "text": "kaldırımın üzerinde alçakta kalan veya kaldırıma su damlatan klima dış ünitesi"
+      },
+      {
+        "id": "protruding_fixture",
+        "label": "Kaldırıma taşan çıkıntı / kepenk",
+        "text": "bina cephesinden kaldırıma taşan çıkıntı, açılır pencere veya kepenk"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} adresindeki yaya kaldırımında, {tarih_saat} tarihinde {alt_secenek} bulunmaktadır; yayalar, özellikle görme engelliler için yaralanma tehlikesi oluşturabilecek durumdadır.\n\nHUKUKİ DAYANAK: (1) Yaya Yolları Yön. m. 4/5 ve m. 9/1 (engel yasağı; yaya koridorunda düşeyde en az 220 cm engelsiz yükseklik); (2) 5326 s. Kabahatler K. m. 38/1 ve Belediye Zabıta Yön. m. 10/1-a-14 (izinsiz kaldırım işgali); (3) 5378 s. Engelliler K. m. 7 (erişilebilirlik).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Yerinde ölçüm ve denetim yapılarak en az 220 cm düşey açıklığın sağlanmasını, tehlike oluşturan unsurun giderilmesini ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Kaldırıma alçaktan sarkan tente, tabela veya klima dış ünitesi kaynaklı baş çarpma tehlikesi başvurusu."
   },
   {
     "id": "pedestrian_fall_hazard",
@@ -402,6 +500,53 @@
     ],
     "bodyTemplate": "OLAY: {konum_satiri} noktasında ({tarih_saat} gözlemi) yaya yoğunluğu yüksek olmasına rağmen {alt_secenek}; karşıdan karşıya geçişlerde kaza riski oluşmaktadır.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 10/b-2 ve m. 74 (belediyenin levha/yer işaretleme görevi ve yaya ilk geçiş hakkı); (2) Trafik İşaretleri Yön. m. 3, 8, 10 (standart levha ve yol çizgileri); (3) Yaya Yolları Yön. m. 11/6, m. 17 ve UKOME yetkisi (5216 s. K. m. 9; Koord. Merk. Yön. m. 18).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Yerinde inceleme ile yaya geçidi işaretlemesi/düzenlemesi yapılmasını (gerekirse UKOME'ye iletilmesini) ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
     "optionalPromptHint": "Yaya geçidi, yol çizgisi, uyarı levhası veya hız kesici düzenlemesi talebi."
+  },
+  {
+    "id": "pedestrian_signal_fault",
+    "title": "Yaya Trafik Işığı / Buton Arızası ve Yetersiz Yeşil Süre",
+    "shortTitle": "Yaya Sinyalizasyonu",
+    "label": "Yaya ışığı arızası",
+    "category": "trafik",
+    "groupIds": ["yaya_altyapi"],
+    "defaultPortals": ["metropolitan_municipality"],
+    "besiktasContentType": "ŞİKAYET",
+    "requiresPlate": false,
+    "keywords": [
+      "trafik ışığı",
+      "yaya ışığı",
+      "sinyal",
+      "sinyalizasyon",
+      "buton",
+      "yaya butonu",
+      "yeşil ışık",
+      "kısa süre",
+      "sesli uyarı",
+      "yanmıyor",
+      "arızalı ışık",
+      "karşıya geçemiyorum"
+    ],
+    "subOptions": [
+      {
+        "id": "signal_lamp_out",
+        "label": "Yaya ışığı yanmıyor / arızalı",
+        "text": "yaya trafik ışığı yanmamakta veya hatalı çalışmaktadır",
+        "actionText": "sinyalizasyon arızasının giderilmesini"
+      },
+      {
+        "id": "button_or_audio_broken",
+        "label": "Yaya butonu / sesli uyarı çalışmıyor",
+        "text": "yaya butonu veya görme engellilere yönelik sesli uyarı çalışmamaktadır",
+        "actionText": "yaya butonunun ve sesli uyarının onarılmasını"
+      },
+      {
+        "id": "short_green_phase",
+        "label": "Yaya yeşil süresi çok kısa",
+        "text": "yayalara yanan yeşil ışığın süresi yaşlı, çocuk ve engelli yayalar için kısa kalmaktadır",
+        "actionText": "yaya yeşil ışık süresinin uzatılmasını"
+      }
+    ],
+    "bodyTemplate": "OLAY: {konum_satiri} adresindeki yaya geçidinde, {tarih_saat} tarihinde {alt_secenek}; bu durum karşıdan karşıya geçişlerde kaza riskine yol açabilir.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 10/b-1, 2 (yolu güvenli durumda bulundurma ve ışıklı işaret koyma görevi); (2) 5216 s. K. m. 7/f, m. 9 ve Koord. Merk. Yön. m. 18/1-f (sinyalizasyon aksaklığının düzeltilmesi); (3) Yaya Yolları Yön. m. 4/10, 11/6 ve 5378 s. Engelliler K. m. 7 (sesli sinyal ve erişilebilirlik).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Teknik ekiplerce yerinde kontrol yapılarak {talep_aksiyonu} ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "optionalPromptHint": "Yanmayan yaya trafik ışığı, bozuk yaya butonu/sesli uyarı veya çok kısa yeşil ışık süresi bildirimi."
   },
   {
     "id": "water_pooling_road_repair",
@@ -563,20 +708,23 @@
       {
         "id": "low_branches",
         "label": "Yaya geçişini kapatan dal/çalı",
-        "text": "yaya geçişini kapatan ve 220 cm altına sarkan ağaç dalları/çalılıklar"
+        "text": "yaya geçişini kapatan ve 220 cm altına sarkan ağaç dalları/çalılıklar",
+        "actionText": "gerekli budama yapılarak en az 220 cm düşey geçiş açıklığının sağlanmasını"
       },
       {
         "id": "blocking_streetlight",
         "label": "Sokak lambasını kapatan ağaç",
-        "text": "sokak aydınlatmasının önünü kapatarak kaldırımı karanlıkta bırakan ağaç dalları"
+        "text": "sokak aydınlatmasının önünü kapatarak kaldırımı karanlıkta bırakan ağaç dalları",
+        "actionText": "gerekli budama yapılarak aydınlatmanın önünün açılmasını"
       },
       {
         "id": "roots_slippery_leaves",
         "label": "Kaldırımı bozan kök / kaygan yaprak",
-        "text": "kaldırım taşlarını kabartan ağaç kökleri ve kaygan yaprak/meyve birikimi"
+        "text": "kaldırım taşlarını kabartan ağaç kökleri ve kaygan yaprak/meyve birikimi",
+        "actionText": "zemin onarımı ve kaygan döküntü temizliği yapılmasını"
       }
     ],
-    "bodyTemplate": "OLAY: {konum_satiri} adresindeki yaya kaldırımında, {tarih_saat} tarihinde tespit edilen {alt_secenek} yaya geçişini ve güvenliğini engellemektedir.\n\nHUKUKİ DAYANAK: (1) Yaya Yolları Yön. m. 9/1 ve m. 10/3 (yaya koridoru düşeyde en az 220 cm engelsiz baş açıklığı); (2) Yaya Yolları Yön. m. 10/4-5 (kaldırımı tahrip eden kök ve kaygan döküntü önlemi); (3) Yaya Yolları Yön. m. 11/3 ve 5393 s. Belediye K. m. 14/a (ağaçların aydınlatmaya engel olamaması ve yeşil alan bakımı).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Park ve Bahçeler ekiplerince gerekli budama/bakımın yapılarak 220 cm açıklık ve aydınlatmanın sağlanmasını, 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "bodyTemplate": "OLAY: {konum_satiri} adresindeki yaya kaldırımında, {tarih_saat} tarihinde tespit edilen {alt_secenek} yaya geçişini ve güvenliğini engellemektedir.\n\nHUKUKİ DAYANAK: (1) Yaya Yolları Yön. m. 9/1 ve m. 10/3 (yaya koridoru düşeyde en az 220 cm engelsiz baş açıklığı); (2) Yaya Yolları Yön. m. 10/4-5 (kaldırımı tahrip eden kök ve kaygan döküntü önlemi); (3) Yaya Yolları Yön. m. 11/3 ve 5393 s. Belediye K. m. 14/a (ağaçların aydınlatmaya engel olamaması ve yeşil alan bakımı).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Park ve Bahçeler ile ilgili ekiplerce {talep_aksiyonu} ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
     "optionalPromptHint": "Kaldırıma sarkan dal, aydınlatmayı kapatan ağaç veya kaldırımı bozan kök için budama/bakım başvurusu."
   },
   {
@@ -598,7 +746,8 @@
       "elektrik",
       "ışık",
       "gece",
-      "güvenlik"
+      "güvenlik",
+      "açık kablo"
     ],
     "subOptions": [
       {

@@ -2,7 +2,7 @@
 
 ## Şu An (Aktif Durum)
 - **Aktif Faz:** Faz 1.5 (Güvenilirlik, Güvenlik & Saha Doğrulaması)
-- **Son Otomatik Doğrulama:** 2026-12-28, `main` birleştirmesi — `scripts/verify.ps1`, Android profil derlemesi ve web derlemesi geçti. Test sayılarını başka belgeye kopyalama.
+- **Son Otomatik Doğrulama:** 2026-12-28, üç yeni konu (sabit engel, alçak tente/klima, yaya ışığı) — `scripts/verify.ps1`, Android profil derlemesi ve web derlemesi geçti. Test sayılarını başka belgeye kopyalama.
 - **Gerçek Cihaz Doğrulaması:** Beşiktaş kullanıcının telefonunda denendi (K3). Yeni arayüz ve 112 form doldurma telefonda kısmen denendi; açık kaynak plaka okuma 4 fotoğrafta denendi (4/4), adres arama ve sonraki adım oku henüz denenmedi. Diğer portallar için kayıtlı cihaz denemesi yok (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
 - **Bilinen Hatalar:** `docs/ACIK_SORUNLAR.md` — açık P0, P1 ve P2 maddesi yok; canlı portal denemeleri açık.
 - **Açık Dallar:** Yok — hızlı fotoğraf, yeni arayüz ve mağaza hazırlığı `main` dalında.
@@ -28,7 +28,7 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 
 ## Faz 1 — Kişisel PoC (Çekirdek İmplementasyon Tamamlandı)
 - [x] Kişisel profil ekranı (T.C. Kimlik algoritma doğrulaması, 10 haneli telefon formatı, doğum tarihi, varsayılan adresler)
-- [x] 14 yaya öncelikli şablon (`assets/templates/pedestrian_templates.json` — inşaat önü yaya yolu eksikliği dahil, doğrulanmamış kesin varsayımlar temizlenmiş)
+- [x] 17 yaya öncelikli şablon (`assets/templates/pedestrian_templates.json` — inşaat önü yaya yolu eksikliği dahil, doğrulanmamış kesin varsayımlar temizlenmiş)
 - [x] `TemplateEngine`, `KeywordTemplateMatcher` ve pasif `TextEnhancerService` (`PassthroughEnhancer`)
 - [x] Fotoğraf çekme/seçme + Android "Paylaş → Uygulama" (`ShareIntakeService`)
 - [x] EXIF GPS & çekim zamanı (`observedAt`) + canlı GPS fallback + Beşiktaş 23 mahalle & Türkçe sokak kısaltma eşleştirmesi

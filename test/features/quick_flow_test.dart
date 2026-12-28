@@ -526,6 +526,70 @@ void main() {
     expect(find.text('Plakayı kontrol edin'), findsOneWidget);
   });
 
+  for (final (topic, detail, portal, inText) in const [
+    (
+      'Sabit pano veya direk engeli',
+      'Reklam panosu / raket / büfe',
+      'besiktas_bel',
+      'reklam panosu',
+    ),
+    (
+      'Alçak tente, tabela veya klima',
+      'Alçak tente / sarkık tabela',
+      'besiktas_bel',
+      'tente',
+    ),
+    (
+      'Yaya ışığı arızası',
+      'Yaya yeşil süresi çok kısa',
+      'ibb_whatsapp',
+      'süresinin uzatılmasını',
+    ),
+  ]) {
+    testWidgets('"$topic" never deals with a plate in the photo',
+        (tester) async {
+      final gate = Completer<void>();
+      final app = await _start(
+        tester,
+        boxes: [_box('34 ABC 123', 900)],
+        takenAt: _justNow,
+        readingGate: gate,
+      );
+      final second = '${app.photoPath}.second.png';
+      await tester.runAsync(() => File(second).writeAsBytes(_png));
+      app.share.stream.add([app.photoPath, second]);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
+      await tester.ensureVisible(find.text('Tüm konuları göster'));
+      await tester.tap(find.text('Tüm konuları göster'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.enterText(find.byType(TextField).last, topic);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.ensureVisible(find.widgetWithText(ListTile, topic));
+      await tester.tap(find.widgetWithText(ListTile, topic));
+      await tester.pump(const Duration(seconds: 1));
+      gate.complete();
+      await _settleRealWork(tester);
+
+      // Only the reading that ran before the topic was known.
+      expect(app.plates.readPaths, [app.photoPath]);
+      expect(find.textContaining('Plaka'), findsNothing);
+      await _tapPlace(tester, detail);
+      expect(find.textContaining('Plaka'), findsNothing);
+      final draft = (await _prepared(tester, app)).draft;
+      expect(draft.plateCandidates, isEmpty);
+      expect(draft.detectedPlates, isEmpty);
+      expect(draft.selectedPortals, [portal]);
+      expect(draft.renderedDescription, contains(inText));
+      expect(draft.renderedDescription, isNot(contains('34 ABC 123')));
+    });
+  }
+
   testWidgets('a photo without a topic is kept and continued', (tester) async {
     final app = await _start(tester, takenAt: _justNow);
     await app.sharePhoto(tester);

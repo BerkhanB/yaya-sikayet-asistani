@@ -150,6 +150,7 @@ class TemplateEngine {
         .replaceAll('{arac_bilgisi}', cleanVehicle)
         .replaceAll('{arac_ifadesi}', aracIfadesi)
         .replaceAll('{alt_secenek}', altSecenek)
+        .replaceAll('{talep_aksiyonu}', resolvedSub?.actionText ?? '')
         .replaceAll('{kullanici_notu}', cleanNote)
         .replaceAll('{kullanici_notu_satiri}', kullaniciNotuSatiri)
         .replaceAll('{kullanici_notu_inline}', kullaniciNotuInline)

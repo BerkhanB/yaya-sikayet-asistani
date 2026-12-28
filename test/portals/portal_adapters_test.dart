@@ -291,6 +291,60 @@ void main() {
     );
   });
 
+  test('traffic lights go to the metropolitan municipality first', () {
+    const signalTemplate = ComplaintTemplate(
+      id: 'signal',
+      title: 'Yaya Işığı',
+      shortTitle: 'Yaya Işığı',
+      category: 'trafik',
+      defaultPortals: [kMetropolitanPortal],
+      besiktasContentType: 'ŞİKAYET',
+      requiresPlate: false,
+      keywords: ['ışık'],
+      bodyTemplate: 'Test',
+      optionalPromptHint: '',
+    );
+    final registry = PortalRegistry();
+    List<String> defaults(PortalRegistry r, String city, String district) =>
+        r.resolveDefaultPortalIds(
+          template: signalTemplate,
+          city: city,
+          district: district,
+        );
+
+    for (final district in ['BEŞİKTAŞ', 'KADIKÖY', 'BAĞCILAR']) {
+      expect(defaults(registry, 'İSTANBUL', district), ['ibb_whatsapp']);
+    }
+    // The district can still be chosen by the user.
+    expect(
+      registry
+          .availablePortalsFor(
+            template: signalTemplate,
+            city: 'İSTANBUL',
+            district: 'BEŞİKTAŞ',
+          )
+          .map((p) => p.id),
+      ['besiktas_bel', 'ibb_whatsapp', 'cimer'],
+    );
+    // Without a metropolitan channel the district, then a national one, is next.
+    final withoutMetropolitan = PortalRegistry(
+      adapters: [
+        for (final a in registry.all)
+          if (a.role != PortalRole.metropolitanMunicipality) a,
+      ],
+    );
+    expect(
+      defaults(withoutMetropolitan, 'İSTANBUL', 'BEŞİKTAŞ'),
+      ['besiktas_bel'],
+    );
+    expect(
+      withoutMetropolitan
+          .byId(defaults(registry, 'ANKARA', 'ÇANKAYA').single)!
+          .role,
+      PortalRole.nationalPortal,
+    );
+  });
+
   test('Bridge360PortalAdapter sets v2 and SMS OTP flags for Sisli/Beykoz/Kadikoy', () {
     final registry = PortalRegistry();
     final sisli = registry.byId('sisli_bel') as Bridge360PortalAdapter;

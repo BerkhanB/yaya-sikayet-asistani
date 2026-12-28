@@ -141,6 +141,16 @@
 | EİDF Denetim Formu (EK-II C) | Tüm Form | Toplu taşıma durakları erişilebilirlik denetim ölçütleri | `kilavuzlar/eidf_ek2_c_duraklar.md#L1-L60` |
 | Otopark Yönetmeliği | MADDE 4–5, 8; Ek-1 | Otopark ihtiyacının bina/parsel içinde karşılanması ve bahçe mesafesi kısıtı | `yonetmelikler/otopark_yonetmeligi.md#L34-L112` · `ekler/otopark_yonetmeligi_ekler.md#L1-L40` |
 
+### 1.12 Sabit Engel, Baş Çarpma ve Yaya Işığı (`sidewalk_fixed_obstacle`, `sidewalk_overhead_hazard`, `pedestrian_signal_fault`)
+
+| Mevzuat | Madde / Bölüm | Hüküm Özeti | Dosya & Satır |
+| :--- | :--- | :--- | :--- |
+| Yaya Yolları ve Kaldırımlar Yön. | MADDE 4(5), 4(7), 5(2) | Engel yasağı (5); direk, donatı ve levha yaya emniyet şeridinde (7); asgari net yürüme alanı Ek-2 Tablo-1. Durak ve konteynere özgü 5(5) ile iş yeri donanımına özgü 12(1) sabit engel için dayanak değildir | `yonetmelikler/yaya_yollari_ve_kaldirimlarin_tasarim_kurallari_yonetmeligi.md#L237-L300` · `yonetmelikler/yaya_yollari_ve_kaldirimlarin_tasarim_kurallari_yonetmeligi.md#L417-L445` |
+| Yaya Yolları ve Kaldırımlar Yön. | MADDE 9(1) | Donatılar yürümeyi engellemez; düşeyde net yükseklik **≥ 220 cm** | `yonetmelikler/yaya_yollari_ve_kaldirimlarin_tasarim_kurallari_yonetmeligi.md#L785-L801` |
+| 2918 sayılı KTK | Madde 10(b)(1, 2) | Belediyenin yolu güvenli bulundurma ve ışıklı işaret koyma görevi. **Madde 74 ışıksız geçitler içindir**, ışık arızasına dayanak olmaz | `kanunlar/karayollari_trafik_kanunu_2918.md#L251-L263` |
+| Büyükşehir Bld. Koord. Merk. Yön. | MADDE 18(1)(f) | Sinyalizasyon aksaklığında uyarma ve düzelttirme (UKOME) | `yonetmelikler/buyuksehir_belediyeleri_koordinasyon_merkezleri_yonetmeligi.md#L141-L156` |
+| 5216 sayılı Büyükşehir Bld. K. | Madde 7(f), 9 | Trafik düzenlemesinin gerektirdiği işler büyükşehirde; UKOME | `kanunlar/buyuksehir_belediyesi_kanunu_5216.md#L38-L60` |
+
 ---
 
 ## Bölüm 2: Kaldırım, Rampa ve Yaya Koridoru Sayısal Standartlar (Hızlı Referans)

@@ -32,6 +32,7 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
 - `{arac_ifadesi}` — Plaka ve opsiyonel marka/renk birleşimi (ör. `34 ABC 123 plakalı beyaz Egea araç` / `34 ABC 123 plakalı araç` / `bir araç`)
 - `{arac_bilgisi}` — Opsiyonel araç marka/renk ham metni
 - `{alt_secenek}` — Şablon içi seçili `subOptions` metni (`ihbar_112` için varsa `shortText`)
+- `{talep_aksiyonu}` — Seçili `subOptions` girdisinin `actionText` metni (her seçeneğin talebi farklıysa); kullanan şablonda her seçenekte `actionText` zorunlu, kullanmayanda yazılmaz
 - `{kullanici_notu_inline}` — Satır sonu eklemeden tek satırlık 112 kısa not bloğu
 
 **Belediye vs 112 Format Kuralı:**
@@ -63,9 +64,9 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
 }
 ```
 
-`defaultPortals` yalnızca `ihbar_112` ve `besiktas_bel` alır. `besiktas_bel` "ilgili ilçe belediyesi" demektir; gerçek kurumu konuma göre `PortalRegistry` seçer. Hatalı park şablonlarında varsayılan yalnızca 112'dir.
+`defaultPortals` yalnızca `ihbar_112`, `besiktas_bel` ve `metropolitan_municipality` alır. `besiktas_bel` "ilgili ilçe belediyesi", `metropolitan_municipality` "önce büyükşehir, yoksa ilçe" demektir (ör. trafik ışığı); gerçek kurumu konuma göre `PortalRegistry` seçer. Hatalı park şablonlarında varsayılan yalnızca 112'dir.
 
-**Olgu Kuralı:** Kalıp, kullanıcının görmediği bir olayı kesinmiş gibi anlatmamalıdır (ör. "engelli yayaları yola inmeye zorlamıştır" yerine "yayaların yola inmesine yol açabilecek durumdadır"). Yeni veya değişen şablonlarda uygula.
+**Olgu Kuralı:** Kalıp, kullanıcının görmediği bir olayı kesinmiş gibi anlatmamalıdır (ör. "engelli yayaları yola inmeye zorlamıştır" yerine "yayaların yola inmesine yol açabilecek durumdadır"). Kullanıcının ölçmediği ölçüyü (cm) olay kısmına yazma; ölçü hukuki dayanakta ve talepte ("yerinde ölçüm") kalır. Yeni veya değişen şablonlarda uygula.
 
 ## Doğrulama
 

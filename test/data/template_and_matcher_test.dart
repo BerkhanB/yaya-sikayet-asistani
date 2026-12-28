@@ -26,9 +26,9 @@ void main() {
 
   group('pedestrian_templates.json integrity', () {
     test(
-        'preserves all 9 legacy ids, has 14 unique templates, valid portals & groups, and < 750 char municipal bodies',
+        'preserves all 9 legacy ids, has 17 unique templates, valid portals & groups, and < 750 char municipal bodies',
         () {
-      expect(templates.length, 14);
+      expect(templates.length, 17);
       const legacyIds = {
         'sidewalk_parking_vehicle',
         'sidewalk_occupation_business',
@@ -41,7 +41,11 @@ void main() {
         'street_lighting_safety',
       };
       final ids = <String>{};
-      const validPortals = {'besiktas_bel', 'ihbar_112'};
+      const validPortals = {
+        'besiktas_bel',
+        'ihbar_112',
+        kMetropolitanPortal,
+      };
       final validGroupIds = kTemplateGroups.map((g) => g.id).toSet();
 
       for (final t in templates) {
@@ -110,6 +114,85 @@ void main() {
           .toList();
       expect(crosswalkPortalIds, isNot(contains('ihbar_112')));
       expect(crosswalkPortalIds, contains('besiktas_bel'));
+    });
+
+    test('every detail has its own request where the text asks for one', () {
+      for (final t in templates) {
+        final asks = t.bodyTemplate.contains('{talep_aksiyonu}');
+        for (final option in t.subOptions) {
+          expect(
+            option.actionText.isNotEmpty,
+            asks,
+            reason: '${t.id} / ${option.id}',
+          );
+          final text = engine.render(
+            template: t,
+            draft: ComplaintDraft(
+              templateId: t.id,
+              selectedSubOptionId: option.id,
+              observedAt: DateTime(2026, 12, 26, 15, 30),
+            ),
+          );
+          expect(text, contains(option.text));
+          expect(text, contains(option.actionText));
+          expect(text, isNot(contains('{')));
+        }
+      }
+    });
+
+    test('the three pavement and signal topics never ask for a plate or 112',
+        () {
+      for (final id in const [
+        'sidewalk_fixed_obstacle',
+        'sidewalk_overhead_hazard',
+        'pedestrian_signal_fault',
+      ]) {
+        final t = templates.firstWhere((t) => t.id == id);
+        expect(t.requiresPlate, isFalse, reason: id);
+        expect(t.supports112, isFalse, reason: id);
+        expect(t.isParkingTemplate, isFalse, reason: id);
+        expect(t.bodyTemplate, isNot(contains('plaka')), reason: id);
+        expect(t.bodyTemplate, isNot(contains('{arac')), reason: id);
+        // The user measured nothing, so no size is told as what happened.
+        final incident = t.bodyTemplate.split('HUKUKİ DAYANAK').first;
+        for (final text in [incident, ...t.subOptions.map((o) => o.text)]) {
+          expect(text, isNot(matches(RegExp(r'\d+ ?cm'))), reason: id);
+        }
+      }
+    });
+
+    test('only a place with constant parking asks for bollards', () {
+      final t = templates.firstWhere((t) => t.id == 'sidewalk_parking_vehicle');
+      String render(String option) => engine.render(
+            template: t,
+            draft: ComplaintDraft(
+              templateId: t.id,
+              selectedSubOptionId: option,
+              observedAt: DateTime(2026, 12, 26, 15, 30),
+            ),
+          );
+      expect(render('on_sidewalk'), isNot(contains('duba')));
+      expect(render('chronic_needs_bollard'), contains('koruyucu duba'));
+      // Was printed into the official text as a note to oneself.
+      expect(render('chronic_needs_bollard'), isNot(contains('kronik')));
+    });
+
+    test('tree roots ask for a repair, not for pruning', () {
+      final t =
+          templates.firstWhere((t) => t.id == 'sidewalk_overgrown_vegetation');
+      final request = engine
+          .render(
+            template: t,
+            draft: ComplaintDraft(
+              templateId: t.id,
+              selectedSubOptionId: 'roots_slippery_leaves',
+              observedAt: DateTime(2026, 12, 26, 15, 30),
+            ),
+          )
+          .split('TALEP:')
+          .last;
+      expect(request, contains('onarım'));
+      expect(request, isNot(contains('budama')));
     });
 
     test('renders cleanly with empty optional fields (no leftover braces)', () {
@@ -293,5 +376,33 @@ void main() {
       );
       expect(ranked.first.template.id, 'sidewalk_overgrown_vegetation');
     });
+
+    for (final (note, id) in const [
+      (
+        'Kaldırımın ortasında reklam panosu ve elektrik kutusu var',
+        'sidewalk_fixed_obstacle',
+      ),
+      (
+        'Dükkanın tentesi çok alçak, klima motoru da kafa hizasında',
+        'sidewalk_overhead_hazard',
+      ),
+      (
+        'Yaya butonu basınca trafik ışığı yanmıyor',
+        'pedestrian_signal_fault',
+      ),
+      // The new topics must not take these away from the older ones.
+      ('Sokak lambası yanmıyor, cadde karanlık', 'street_lighting_safety'),
+      ('Yaya geçidi çizgileri silinmiş', 'crosswalk_request'),
+      (
+        'Dükkan önüne koni ve zincir koymuşlar',
+        'sidewalk_occupation_business',
+      ),
+      ('Restoran kaldırıma masa ve tabela koymuş', 'sidewalk_occupation_business'),
+    ]) {
+      test('ranks $id first for "$note"', () async {
+        final ranked = await matcher.rankTemplates(note, templates);
+        expect(ranked.first.template.id, id);
+      });
+    }
   });
 }

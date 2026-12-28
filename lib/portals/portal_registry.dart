@@ -40,6 +40,26 @@ class PortalRegistry {
         .toList(growable: false);
   }
 
+  /// Portals of one level for a place. A district's own web form comes before
+  /// its WhatsApp line.
+  List<PortalAdapter> _portalsOf(
+    PortalRole role, {
+    required String city,
+    required String district,
+  }) {
+    final portals = _adapters
+        .where(
+          (a) =>
+              a.role == role &&
+              a.coverage.matchesLocation(city: city, district: district),
+        )
+        .toList();
+    if (role != PortalRole.districtMunicipality) return portals;
+    bool isForm(PortalAdapter a) =>
+        a.fillCapability == PortalFillCapability.webViewAutofill;
+    return [...portals.where(isForm), ...portals.where((a) => !isForm(a))];
+  }
+
   /// Returns relevant target portals for a template and location in priority order:
   /// 1. `ihbar_112` (when supported by template)
   /// 2. Matching `districtMunicipality` portals (WebView autofill before WhatsApp)
@@ -56,18 +76,11 @@ class PortalRegistry {
       if (p112 != null) result.add(p112);
     }
 
-    final districtMatches = _adapters
-        .where(
-          (a) =>
-              a.role == PortalRole.districtMunicipality &&
-              a.coverage.matchesLocation(city: city, district: district),
-        )
-        .toList()
-      ..sort((a, b) {
-        final aRank = a.fillCapability == PortalFillCapability.webViewAutofill ? 0 : 1;
-        final bRank = b.fillCapability == PortalFillCapability.webViewAutofill ? 0 : 1;
-        return aRank.compareTo(bRank);
-      });
+    final districtMatches = _portalsOf(
+      PortalRole.districtMunicipality,
+      city: city,
+      district: district,
+    );
     result.addAll(districtMatches);
 
     final metroMatches = _adapters.where(
@@ -105,39 +118,18 @@ class PortalRegistry {
     }
 
     if (template.targetsMunicipalityByDefault) {
-      final districtMatches = _adapters
-          .where(
-            (a) =>
-                a.role == PortalRole.districtMunicipality &&
-                a.coverage.matchesLocation(city: city, district: district),
-          )
-          .toList()
-        ..sort((a, b) {
-          final aRank = a.fillCapability == PortalFillCapability.webViewAutofill ? 0 : 1;
-          final bRank = b.fillCapability == PortalFillCapability.webViewAutofill ? 0 : 1;
-          return aRank.compareTo(bRank);
-        });
-
-      if (districtMatches.isNotEmpty) {
-        defaults.add(districtMatches.first.id);
-      } else {
-        final metroMatches = _adapters.where(
-          (a) =>
-              a.role == PortalRole.metropolitanMunicipality &&
-              a.coverage.matchesLocation(city: city, district: district),
-        );
-        if (metroMatches.isNotEmpty) {
-          defaults.add(metroMatches.first.id);
-        } else {
-          final nationalMatches = _adapters.where(
-            (a) =>
-                a.role == PortalRole.nationalPortal &&
-                a.coverage.matchesLocation(city: city, district: district),
-          );
-          if (nationalMatches.isNotEmpty) {
-            defaults.add(nationalMatches.first.id);
-          }
-        }
+      // The first level that has a portal here; the others stay selectable.
+      final levels = [
+        if (template.prefersMetropolitan) PortalRole.metropolitanMunicipality,
+        PortalRole.districtMunicipality,
+        if (!template.prefersMetropolitan) PortalRole.metropolitanMunicipality,
+        PortalRole.nationalPortal,
+      ];
+      for (final level in levels) {
+        final portals = _portalsOf(level, city: city, district: district);
+        if (portals.isEmpty) continue;
+        defaults.add(portals.first.id);
+        break;
       }
     }
 

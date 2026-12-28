@@ -108,7 +108,7 @@ sikayet_uygulamasi/
 - `label` (yalnızca uygulama ekranlarındaki ad; `title`/`shortTitle` resmi sitelere gider ve ekran için değiştirilmez)
 - `shortTitle`, `groupIds` (arayüzdeki 4 ana grup: `hatali_park`, `kaldirim_isgali`, `yaya_altyapi`, `temizlik_aydinlatma`)
 - `category` (`yaya_guvenligi`, `altyapi`, `temizlik`, `trafik`)
-- `defaultPortals` (`ihbar_112` ve/veya `besiktas_bel`; `besiktas_bel` burada "ilgili ilçe belediyesi" anlamına gelir, gerçek kurumu konuma göre `PortalRegistry` seçer)
+- `defaultPortals` (`ihbar_112`, `besiktas_bel` = "ilgili ilçe belediyesi", `metropolitan_municipality` = "önce büyükşehir"; gerçek kurumu konuma göre `PortalRegistry` seçer)
 - `besiktasContentType` (`ŞİKAYET` / `TALEP`; tüm Bridge 360 belediyelerinde kullanılır)
 - `requiresPlate` (`bool`)
 - `keywords` (yerel `KeywordTemplateMatcher` için Türkçe anahtar kelimeler; ağırlıklar kodda)

@@ -33,17 +33,25 @@ const List<TemplateGroup> kTemplateGroups = [
   ),
 ];
 
+/// Default target of topics the metropolitan municipality looks after. Any
+/// other municipal id stands for the district municipality of the place.
+const kMetropolitanPortal = 'metropolitan_municipality';
+
 class TemplateSubOption {
   final String id;
   final String label;
   final String text;
   final String shortText;
 
+  /// What is asked for with this detail, for texts with `{talep_aksiyonu}`.
+  final String actionText;
+
   const TemplateSubOption({
     required this.id,
     required this.label,
     required this.text,
     this.shortText = '',
+    this.actionText = '',
   });
 
   factory TemplateSubOption.fromJson(Map<String, dynamic> json) {
@@ -52,6 +60,7 @@ class TemplateSubOption {
       label: json['label'] as String,
       text: json['text'] as String,
       shortText: (json['shortText'] ?? '') as String,
+      actionText: (json['actionText'] ?? '') as String,
     );
   }
 }
@@ -119,6 +128,8 @@ class ComplaintTemplate {
 
   bool get targetsMunicipalityByDefault =>
       defaultPortals.any((id) => id != 'ihbar_112');
+
+  bool get prefersMetropolitan => defaultPortals.contains(kMetropolitanPortal);
 
   bool get isParkingTemplate => groupIds.contains('hatali_park');
 
