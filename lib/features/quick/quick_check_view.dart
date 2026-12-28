@@ -334,27 +334,15 @@ class _QuickCheckViewState extends State<QuickCheckView> {
     final (nextLabel, onNext) = _nextStep;
     return AppPageBody(
       nextStep: _nextStepKey,
-      bottom: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          if (_guidesToSend)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppSpacing.controlRadius),
-              child: const NoticeBar(
-                tone: NoticeTone.attention,
-                icon: Icons.arrow_downward,
-                text: 'Metin tamam. Şimdi bu butona dokunun.',
-              ),
-            )
-          else
-            Text(_status, textAlign: TextAlign.center),
-          FilledButton(
-            onPressed: onNext,
-            child: Text(nextLabel, textAlign: TextAlign.center),
-          ),
-        ],
+      bottom: MarkedAnswer(
+        isMarked: _guidesToSend,
+        text: _guidesToSend ? 'Metin tamam, sıradaki adım' : _status,
+        textAlign: TextAlign.center,
+        radius: AppSpacing.controlRadius,
+        child: FilledButton(
+          onPressed: onNext,
+          child: Text(nextLabel, textAlign: TextAlign.center),
+        ),
       ),
       children: [
         _buildIncident(context),

@@ -991,8 +991,10 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       photo: photo,
       suggestsParking: _prominent.isNotEmpty,
       isReading: _isReading,
-      mostUsed:
-          _controller.mostUsedTemplates(limit: 3, onlyFromHistory: true),
+      mostUsed: _controller.mostUsedTemplates(
+        limit: 3,
+        exceptGroupId: kParkingGroupId,
+      ),
       onTopic: _chooseTemplate,
       onParking: _startParking,
       onBrowse: ({groupId, search = false}) async {

@@ -341,6 +341,13 @@ Future<_App> _startAtCheck(
 FilledButton _button(WidgetTester tester, String label) =>
     tester.widget<FilledButton>(find.widgetWithText(FilledButton, label));
 
+/// What has a frame around it, or null.
+Widget? _markedAnswer(WidgetTester tester) => tester
+    .widgetList<MarkedAnswer>(find.byType(MarkedAnswer))
+    .where((m) => m.isMarked)
+    .firstOrNull
+    ?.child;
+
 const _submitLabel = '112 İhbar formunu aç ve doldur';
 
 /// The same button while something still waits for the user.
@@ -453,12 +460,44 @@ void main() {
     tester.view.physicalSize = const Size(700, 892);
     await app.sharePhoto(tester);
     expect(find.text('Plaka aranıyor…'), findsOneWidget);
+    // Nothing is suggested before the photo was read to its end.
+    expect(find.text('Önerilen konu'), findsNothing);
+    expect(_markedAnswer(tester), isNull);
     final before = tester.getRect(find.text('Kaldırım İşgali'));
     gate.complete();
     await _settleRealWork(tester);
     // Nothing moves away under the finger when the plate is found.
     expect(find.text('Önerilen konu'), findsOneWidget);
+    expect(_markedAnswer(tester), isA<ChoiceTile>());
     expect(tester.getRect(find.text('Kaldırım İşgali')), before);
+  });
+
+  testWidgets('frequent topics look like the others and come after parking',
+      (tester) async {
+    final app = await _start(tester, takenAt: _justNow);
+    await app.sharePhoto(tester);
+    final tiles = tester.widgetList<ChoiceTile>(find.byType(ChoiceTile));
+    expect(tiles.first.title, 'Hatalı Park');
+    final frequent = tiles.skip(1).take(3);
+    expect(frequent.map((t) => t.subtitle).toSet(), {'Sık kullanılan'});
+    // Parking has its own answer at the top.
+    expect(frequent.map((t) => t.title), isNot(contains('Kaldırıma park')));
+    expect(tiles.skip(4).map((t) => t.title), [
+      'Kaldırım İşgali',
+      'Yaya Altyapısı & Güvenlik',
+      'Temizlik, Bitki & Aydınlatma',
+    ]);
+    expect(find.byType(ActionChip), findsNothing);
+
+    // One tap chooses the topic itself.
+    final title = find.text(frequent.first.title);
+    await tester.ensureVisible(title);
+    await tester.pumpAndSettle();
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(find.text('Başvuruyu kontrol edin'), findsOneWidget);
+    // As the topic and above the summary.
+    expect(title, findsWidgets);
   });
 
   testWidgets('a plate found after the topic was chosen waits for a yes',
@@ -716,7 +755,7 @@ void main() {
     await tester.ensureVisible(find.text('Metin uygun'));
     await _save(tester, 'Metin uygun');
     expect(ready, findsNothing);
-    expect(find.text('Metin tamam. Şimdi bu butona dokunun.'), findsOneWidget);
+    expect(find.text('Metin tamam, sıradaki adım'), findsOneWidget);
   });
 
   testWidgets('a detail that changes the text is never chosen for the user',
@@ -1619,7 +1658,7 @@ void main() {
       (tester) async {
     await _startAtCheck(tester);
     final read = find.text('Metni okuyun, isterseniz değiştirebilirsiniz.');
-    final next = find.text('Metin tamam. Şimdi bu butona dokunun.');
+    final next = find.text('Metin tamam, sıradaki adım');
     expect(read, findsNothing);
 
     await _save(tester, 'Adres doğru');
@@ -1631,6 +1670,7 @@ void main() {
     );
     expect(find.textContaining('34 ABC 123 plakalı'), findsOneWidget);
     expect(next, findsNothing);
+    expect(_markedAnswer(tester), isNull);
     // Only a guide: the main button works all the time.
     expect(_button(tester, _submitLabel).onPressed, isNotNull);
 
@@ -1638,6 +1678,12 @@ void main() {
     await _save(tester, 'Metin uygun');
     expect(read, findsNothing);
     expect(find.text('Metni oku'), findsOneWidget);
+    // The button is marked; what is written above it is no button.
+    expect(_markedAnswer(tester), isA<FilledButton>());
+    expect(
+      find.ancestor(of: next, matching: find.byType(NoticeBar)),
+      findsNothing,
+    );
     expect(
       tester.getRect(next).bottom,
       lessThan(tester.getRect(find.text(_submitLabel)).top),

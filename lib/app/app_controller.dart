@@ -530,9 +530,12 @@ class AppController extends ChangeNotifier {
   /// padded with high-frequency defaults when history is sparse.
   List<ComplaintTemplate> mostUsedTemplates({
     int limit = 4,
-    bool onlyFromHistory = false,
+    String? exceptGroupId,
   }) {
-    if (templates.isEmpty) return const [];
+    final templates = [
+      for (final t in this.templates)
+        if (exceptGroupId == null || t.mainGroup?.id != exceptGroupId) t,
+    ];
     final counts = <String, int>{};
     final lastUsed = <String, DateTime>{};
     for (final rec in history) {
@@ -569,8 +572,6 @@ class AppController extends ChangeNotifier {
     for (final entry in rankedIds) {
       addById(entry.key);
     }
-
-    if (onlyFromHistory) return result;
 
     const defaults = [
       'sidewalk_parking_vehicle',

@@ -351,7 +351,7 @@ void main() {
     final controller = await _start(tester);
     expect(
       controller
-          .mostUsedTemplates(onlyFromHistory: true)
+          .mostUsedTemplates(limit: 2)
           .map((t) => t.id),
       ['water_pooling_road_repair', 'sidewalk_parking_vehicle'],
     );

@@ -282,6 +282,68 @@ class _NextStepArrowState extends State<NextStepArrow> {
       );
 }
 
+/// The answer under [text]. When marked, it gets a frame around it, as on the
+/// official forms. The text stays plain, so only the answer looks like a button.
+class MarkedAnswer extends StatelessWidget {
+  final bool isMarked;
+
+  /// Its line is kept when it is empty, so nothing moves once it is marked.
+  final String text;
+  final TextAlign textAlign;
+
+  /// Corners of [child].
+  final double radius;
+  final Widget child;
+
+  const MarkedAnswer({
+    super.key,
+    required this.isMarked,
+    required this.text,
+    required this.radius,
+    required this.child,
+    this.textAlign = TextAlign.start,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.tertiary;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        Semantics(
+          liveRegion: isMarked,
+          child: Text(
+            text,
+            textAlign: textAlign,
+            style: isMarked
+                ? theme.textTheme.titleSmall?.copyWith(color: color)
+                : null,
+          ),
+        ),
+        DecoratedBox(
+          decoration: !isMarked
+              ? const BoxDecoration()
+              : BoxDecoration(
+                  borderRadius: BorderRadius.circular(radius),
+                  // Drawn outside with a small gap, so it takes no room.
+                  border: Border.all(color: color, width: 3, strokeAlign: 3),
+                  boxShadow: [
+                    BoxShadow(
+                      color: color.withValues(alpha: 0.22),
+                      spreadRadius: 9,
+                    ),
+                  ],
+                ),
+          child: child,
+        ),
+      ],
+    );
+  }
+}
+
 /// Coloured line that says what the user has to do with the thing under it.
 class NoticeBar extends StatelessWidget {
   final NoticeTone tone;

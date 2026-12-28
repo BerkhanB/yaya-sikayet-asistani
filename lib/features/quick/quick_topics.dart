@@ -17,7 +17,7 @@ typedef TopicChoice = ({ComplaintTemplate topic, String? note});
 
 typedef TopicSuggester = Future<List<TemplateMatch>> Function(String text);
 
-IconData _groupIcon(String groupId) => switch (groupId) {
+IconData _groupIcon(String? groupId) => switch (groupId) {
       kParkingGroupId => Icons.directions_car_outlined,
       'kaldirim_isgali' => Icons.block,
       'yaya_altyapi' => Icons.construction,
@@ -302,7 +302,7 @@ class PhotoTopicStep extends StatelessWidget {
   final bool suggestsParking;
   final bool isReading;
 
-  /// Topics of the user's earlier complaints.
+  /// Frequent topics other than parking, which has its own answer.
   final List<ComplaintTemplate> mostUsed;
   final ValueChanged<ComplaintTemplate> onTopic;
   final VoidCallback onParking;
@@ -322,6 +322,9 @@ class PhotoTopicStep extends StatelessWidget {
     required this.onBrowse,
     this.extra,
   });
+
+  /// Nothing is suggested before the whole photo was read.
+  bool get _isSuggested => suggestsParking && !isReading;
 
   @override
   Widget build(BuildContext context) => AppPageBody(
@@ -350,31 +353,35 @@ class PhotoTopicStep extends StatelessWidget {
             decoration: _searchDecoration,
             onTap: () => onBrowse(search: true),
           ),
-          for (final group in kTemplateGroups) ...[
-            if (group.id == kParkingGroupId)
-              PartHeader(suggestsParking ? 'Önerilen konu' : 'Araç sorunu'),
-            ChoiceTile(
-              icon: _groupIcon(group.id),
-              title: group.title,
-              subtitle: group.id != kParkingGroupId
-                  ? null
-                  : suggestsParking
+          MarkedAnswer(
+            isMarked: _isSuggested,
+            text: _isSuggested ? 'Önerilen konu' : '',
+            radius: AppSpacing.radius,
+            child: ChoiceTile(
+              icon: _groupIcon(kParkingGroupId),
+              title: 'Hatalı Park',
+              subtitle: isReading
+                  ? 'Plaka aranıyor…'
+                  : _isSuggested
                       ? 'Plaka tespit edildi'
-                      : isReading
-                          ? 'Plaka aranıyor…'
-                          : 'Yanlış yere park eden araç',
-              onTap: group.id == kParkingGroupId
-                  ? onParking
-                  : () => onBrowse(groupId: group.id),
+                      : 'Yanlış yere park eden araç',
+              onTap: onParking,
             ),
-            if (group.id == kParkingGroupId) ...[
-              if (mostUsed.isNotEmpty) ...[
-                const PartHeader('Sık kullandıklarınız'),
-                TopicChips(topics: mostUsed, onTap: onTopic),
-              ],
-              const PartHeader('Diğer konular'),
-            ],
-          ],
+          ),
+          for (final topic in mostUsed)
+            ChoiceTile(
+              icon: _groupIcon(topic.mainGroup?.id),
+              title: topic.label,
+              subtitle: 'Sık kullanılan',
+              onTap: () => onTopic(topic),
+            ),
+          for (final group in kTemplateGroups)
+            if (group.id != kParkingGroupId)
+              ChoiceTile(
+                icon: _groupIcon(group.id),
+                title: group.title,
+                onTap: () => onBrowse(groupId: group.id),
+              ),
           OutlinedButton(
             onPressed: onBrowse,
             child: const Text('Tüm konuları göster'),
