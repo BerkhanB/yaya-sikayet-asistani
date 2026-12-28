@@ -669,6 +669,7 @@ class _StubGeocodingService implements GeocodingService {
   Future<ResolvedAddress?> resolveCurrentLocation(
     List<String> officialNeighborhoods, {
     bool allowExternalService = false,
+    bool usePhoneService = false,
   }) async =>
       nextGps;
 
@@ -680,6 +681,7 @@ class _StubGeocodingService implements GeocodingService {
     LocationSource source = LocationSource.gps,
     DateTime? takenAt,
     bool allowExternalService = false,
+    bool usePhoneService = false,
   }) async {
     return ResolvedAddress(
       latitude: latitude,

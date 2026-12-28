@@ -71,7 +71,17 @@ void main() {
           matching: find.textContaining(text),
         );
     expect(inDialog('Plaka telefonda okunur'), findsOneWidget);
-    expect(inDialog('Google'), findsNothing);
+    expect(inDialog('bunun için hiçbir yere veri gönderilmez'), findsOneWidget);
+    // Changed by the user's decision: the phone's address service is used after
+    // permission, so the text must name Google and say how to switch it off.
+    expect(
+      inDialog('telefonunuzun adres servisine (çoğu telefonda Google)'),
+      findsOneWidget,
+    );
+    expect(
+      inDialog('Google adres servisini bu sayfadan kapatabilirsiniz'),
+      findsOneWidget,
+    );
     expect(inDialog('hiçbir kurumla bağlantısı yoktur'), findsOneWidget);
   });
 }

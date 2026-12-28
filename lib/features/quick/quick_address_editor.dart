@@ -504,7 +504,7 @@ class _QuickAddressEditorState extends State<QuickAddressEditor> {
         child: NoticeCard(
           title: 'Haritadan seçin',
           text:
-              'Harita OpenStreetMap\'ten gelir. Baktığınız yerin konumu bu servise gönderilir. İzni Ayarlar\'dan kapatabilirsiniz.',
+              'Harita OpenStreetMap\'ten gelir. Baktığınız yerin konumu bu servise ve telefonunuzun adres servisine (çoğu telefonda Google) gönderilir. İkisini de Ayarlar\'dan kapatabilirsiniz.',
           actions: [
             FilledButton(
               onPressed: _allowMap,
@@ -662,9 +662,9 @@ class _QuickAddressEditorState extends State<QuickAddressEditor> {
               icon: const Icon(Icons.map_outlined),
               label: const Text('Haritada bul'),
             ),
-          if (_mapAllowed && _latitude != null && _door.text.trim().isEmpty)
+          if (_door.text.trim().isEmpty)
             Text(
-              'Haritada çoğu binanın kapı numarası yok. Biliyorsanız kendiniz yazın, zorunlu değil.',
+              'Birçok kurum kapı no ister. Bulunamadıysa en yakın binanın numarasını yazın.',
               style: text.bodySmall,
             ),
           Row(

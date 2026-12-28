@@ -19,7 +19,7 @@ Tek **Flutter** kod tabanı 3 hedefe derlenir; yetenek matrisi platform sınırl
 | :--- | :--- | :--- | :--- |
 | Profil & Şablon Motoru | Tam (yerel şifreli) | Tam (yerel şifreli) | Tam (tarayıcı `localStorage`, şifreli) |
 | Geçmiş & Atıf Motoru | Tam (şifreli SharedPreferences kaydı) | Tam (şifreli SharedPreferences kaydı) | Hafif (`localStorage` + JSON dışa aktarım) |
-| GPS + EXIF Konum | GPS + Nominatim (adres çözme izni varsayılan kapalı) | GPS + Nominatim (aynı izin) | Browser GPS + EXIF + Nominatim (aynı izin) |
+| GPS + EXIF Konum | GPS + telefonun adres servisi + Nominatim (izin varsayılan kapalı) | Aynı | Browser GPS + EXIF + Nominatim (aynı izin) |
 | Fotoğraf Paylaşma | Native Share Intent | iOS Share Extension | Dosya seç / sürükle-bırak |
 | Plaka Tanıma | Cihaz içi açık kaynak modeller (ONNX Runtime) | Aynı modeller (iOS 16+; henüz derlenmedi) | Manuel giriş (veya opsiyonel eklenti) |
 | Portal Gönderimi | Gömülü WebView + JS otomatik doldurma (CAPTCHA kullanıcıda) | Gömülü WebView + JS otomatik doldurma (CAPTCHA kullanıcıda) | **"Metni Kopyala & Portalı Yeni Sekmede Aç"** (tarayıcı Same-Origin kısıtı nedeniyle) |
@@ -68,7 +68,7 @@ sikayet_uygulamasi/
     │   ├── share/                    # Paylaşılan fotoğrafı alma (ve Web stub)
     │   ├── templates/                # JSON yükleyici, TemplateEngine, KeywordTemplateMatcher
     │   ├── enhancers/                # PassthroughEnhancer (Faz 1), gelecekteki AiHandoffEnhancer (Faz 3)
-    │   ├── geo/                      # EXIF + GPS + Nominatim servisleri
+    │   ├── geo/                      # EXIF + GPS + telefonun adres servisi + Nominatim
     │   └── alpr/                     # Plaka modelleri + TR plaka ayrıştırıcı (ve Web stub)
     ├── portals/
     │   ├── portal_adapter.dart       # PortalAdapter kontratı
@@ -100,7 +100,7 @@ sikayet_uygulamasi/
 - `phoneNumber` (10 hane `5XXXXXXXXX` normalize)
 - `email` (112 için zorunlu, Beşiktaş için opsiyonel)
 - `defaultCity` (varsayılan `İSTANBUL`), `defaultDistrict` (`BEŞİKTAŞ`), `defaultNeighborhood`, `defaultStreet`, `defaultAddress`
-- Gizlilik tercihleri: `allowExternalGeocoding` (**varsayılan `false`** — açıkça izin verilmedikçe GPS koordinatları harici adres servisine gönderilmez, harita ve adres arama da açılmaz), `shareFullAddressWith112` (**varsayılan `false`** — kapalıyken 112 "Adresiniz" alanına yalnızca ilçe yazılır), `autoCheckConsents` (varsayılan `true`)
+- Gizlilik tercihleri: `allowExternalGeocoding` (**varsayılan `false`** — açıkça izin verilmedikçe GPS koordinatları harici adres servisine gönderilmez, harita ve adres arama da açılmaz), `usePhoneAddressService` (varsayılan `true`; yalnızca bu izinle birlikte geçerli, adresi önce telefonun servisine sorar), `shareFullAddressWith112` (**varsayılan `false`** — kapalıyken 112 "Adresiniz" alanına yalnızca ilçe yazılır), `autoCheckConsents` (varsayılan `true`)
 
 ### 4.2 `ComplaintTemplate` (`assets/templates/pedestrian_templates.json`)
 - `id` (örn. `sidewalk_parking_vehicle`)

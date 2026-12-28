@@ -6,7 +6,7 @@ THIS IS NOT AN OFFICIAL GOVERNMENT APP. It is not affiliated with any municipali
 - Prepares the text from Turkish regulations
 - You complete the security check and send the form yourself on the official site
 - No server, ads or analytics; your details stay encrypted on the phone
-- Map and address lookup use OpenStreetMap and are off by default
+- Map and address lookup are off by default; they use OpenStreetMap and your phone's address service (often Google, can be switched off)
 
 The interface is in Turkish.
 

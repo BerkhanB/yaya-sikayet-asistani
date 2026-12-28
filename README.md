@@ -6,7 +6,7 @@ Yaya güvenliği ve kent düzeni ihlallerini (kaldırım işgali, hatalı park, 
 
 ## Temel Özellikler
 
-- **Cihaz-Öncelikli Mahremiyet:** Kişisel profil, olay geçmişi ve yarım kalan taslaklar yalnızca cihazda **AES-256-GCM + Android Keystore / iOS Keychain** ile şifreli saklanır (`allowBackup=false`). Harici adres çözümleme varsayılan olarak kapalıdır.
+- **Cihaz-Öncelikli Mahremiyet:** Kişisel profil, olay geçmişi ve yarım kalan taslaklar yalnızca cihazda **AES-256-GCM + Android Keystore / iOS Keychain** ile şifreli saklanır (`allowBackup=false`). Harici adres çözümleme varsayılan olarak kapalıdır; açılınca telefonun adres servisi (kapatılabilir) ve OpenStreetMap kullanılır.
 - **İnsan Onaylı Resmi Portal Adaptörleri:**
   - **Bridge 360 kullanan 21 İstanbul ilçe belediyesi** (Beşiktaş dahil)
   - **112 İhbar Web** (`ihbar.ng112.gov.tr`, 3 adımlı sihirbaz)

@@ -701,7 +701,12 @@ class _QuickCheckViewState extends State<QuickCheckView> {
       return row(
         state: _mustConfirmAddress ? PartState.attention : PartState.done,
         value: place.isEmpty ? address.neighborhood : place,
-        detail: '$area\n$origin',
+        detail: [
+          area,
+          origin,
+          if (address.doorNo.isEmpty)
+            'Kapı no yok. Birçok kurum zorunlu tutar, biliyorsanız ekleyin.',
+        ].join('\n'),
         children: [
           if (_mustConfirmAddress)
             Wrap(
@@ -728,7 +733,7 @@ class _QuickCheckViewState extends State<QuickCheckView> {
         state: PartState.attention,
         value: 'Adresi sizin için bulalım mı?',
         detail:
-            'Yalnızca koordinatlar OpenStreetMap\'e gönderilir. Bu izni Ayarlar\'dan kapatabilirsiniz.',
+            'Yalnızca koordinatlar telefonunuzun adres servisine (çoğu telefonda Google) ve OpenStreetMap\'e gönderilir. İkisini de Ayarlar\'dan kapatabilirsiniz.',
         children: [
           FilledButton.tonal(
             onPressed: widget.onAllowAddressLookup,

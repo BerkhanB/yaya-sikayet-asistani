@@ -12,8 +12,18 @@ void main() {
     }
   });
 
-  test('geocoding asks OpenStreetMap only, not the phone (often Google)', () {
-    expect(lock, isNot(contains('\n  geocoding')));
+  // Changed by the user's decision: the phone's address service (often
+  // Google's) is used after permission and can be switched off, see
+  // phone_address_test.dart. Its use stays in one file.
+  test('the phone address service is called in one place only', () {
+    final users = [
+      for (final file in Directory('lib').listSync(recursive: true))
+        if (file is File &&
+            file.path.endsWith('.dart') &&
+            file.readAsStringSync().contains('package:geocoding/'))
+          file.uri.pathSegments.last,
+    ];
+    expect(users, ['phone_address_mobile.dart']);
   });
 
   // The exclusion in build.gradle.kts became unnecessary: the package that

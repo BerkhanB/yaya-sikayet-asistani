@@ -20,6 +20,9 @@ class UserProfile {
   final String defaultAddress;
   final bool autoCheckConsents;
   final bool allowExternalGeocoding;
+
+  /// Only counts together with [allowExternalGeocoding].
+  final bool usePhoneAddressService;
   final bool shareFullAddressWith112;
 
   const UserProfile({
@@ -40,6 +43,7 @@ class UserProfile {
     this.defaultAddress = '',
     this.autoCheckConsents = true,
     this.allowExternalGeocoding = false,
+    this.usePhoneAddressService = true,
     this.shareFullAddressWith112 = false,
   });
 
@@ -128,6 +132,7 @@ class UserProfile {
     String? defaultAddress,
     bool? autoCheckConsents,
     bool? allowExternalGeocoding,
+    bool? usePhoneAddressService,
     bool? shareFullAddressWith112,
   }) {
     return UserProfile(
@@ -150,6 +155,8 @@ class UserProfile {
       autoCheckConsents: autoCheckConsents ?? this.autoCheckConsents,
       allowExternalGeocoding:
           allowExternalGeocoding ?? this.allowExternalGeocoding,
+      usePhoneAddressService:
+          usePhoneAddressService ?? this.usePhoneAddressService,
       shareFullAddressWith112:
           shareFullAddressWith112 ?? this.shareFullAddressWith112,
     );
@@ -173,6 +180,7 @@ class UserProfile {
         'defaultAddress': defaultAddress,
         'autoCheckConsents': autoCheckConsents,
         'allowExternalGeocoding': allowExternalGeocoding,
+        'usePhoneAddressService': usePhoneAddressService,
         'shareFullAddressWith112': shareFullAddressWith112,
       };
 
@@ -196,6 +204,8 @@ class UserProfile {
         autoCheckConsents: (json['autoCheckConsents'] ?? true) as bool,
         allowExternalGeocoding:
             (json['allowExternalGeocoding'] ?? false) as bool,
+        usePhoneAddressService:
+            (json['usePhoneAddressService'] ?? true) as bool,
         shareFullAddressWith112:
             (json['shareFullAddressWith112'] ?? false) as bool,
       );

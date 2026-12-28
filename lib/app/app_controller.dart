@@ -739,6 +739,7 @@ class AppController extends ChangeNotifier {
         source: LocationSource.exif,
         takenAt: exif.takenAt,
         allowExternalService: profile.allowExternalGeocoding,
+        usePhoneService: profile.usePhoneAddressService,
       );
     }
     return PhotoExifAnalysis(takenAt: exif.takenAt, address: addr);
@@ -754,6 +755,7 @@ class AppController extends ChangeNotifier {
       source: point.source,
       takenAt: point.takenAt,
       allowExternalService: profile.allowExternalGeocoding,
+      usePhoneService: profile.usePhoneAddressService,
     );
   }
 
@@ -781,6 +783,7 @@ class AppController extends ChangeNotifier {
     return geocodingService.resolveCurrentLocation(
       besiktasNeighborhoods,
       allowExternalService: profile.allowExternalGeocoding,
+      usePhoneService: profile.usePhoneAddressService,
     );
   }
 

@@ -41,7 +41,7 @@ class PrivacyPage extends StatelessWidget {
             '• Bulut yedeklemesi, reklam veya kullanım ölçümü yoktur.\n'
             '• Plaka telefonda okunur; bunun için hiçbir yere veri gönderilmez.\n'
             '• Veriler yalnızca sizin açık onayınızla seçtiğiniz resmi belediye portalına, WhatsApp hattına veya 112 İhbar ekranına aktarılır. Uygulama bazı konularda ve ana arterlerde büyükşehirin WhatsApp hattını önerir; kurumu değiştirebilirsiniz.\n'
-            '• Harita ve harici adres çözümleme (OpenStreetMap) varsayılan olarak kapalıdır; açtığınızda baktığınız yerin konumu, koordinat ve aradığınız adres gönderilir (© OpenStreetMap katkıda bulunanlar).\n'
+            '• Harita ve adres bulma varsayılan olarak kapalıdır. Açtığınızda koordinat telefonunuzun adres servisine (çoğu telefonda Google) ve OpenStreetMap\'e gönderilir; haritada baktığınız yer ve aradığınız adres yalnızca OpenStreetMap\'e gider (© OpenStreetMap katkıda bulunanlar). Google adres servisini bu sayfadan kapatabilirsiniz.\n'
             '• "Tüm yerel verileri sil" düğmesiyle tüm kayıtları, fotoğrafları, şifreleme anahtarını, harita önbelleğini ve WebView çerezlerini tek seferde kalıcı olarak silebilirsiniz.',
         button: 'Kapat',
       );
@@ -80,13 +80,24 @@ class PrivacyPage extends StatelessWidget {
             for (final (title, subtitle, value, onChanged) in [
               (
                 'Harita ve adres bulma',
-                'Haritada baktığınız yerin konumu, koordinat ve aradığınız adres OpenStreetMap\'e gönderilir. © OpenStreetMap katkıda bulunanlar',
+                'Koordinat telefonunuzun adres servisine (çoğu telefonda Google) ve OpenStreetMap\'e, haritada baktığınız yer ve aradığınız adres OpenStreetMap\'e gönderilir. © OpenStreetMap katkıda bulunanlar',
                 profile.allowExternalGeocoding,
                 (bool on) => _apply(
                       context,
                       controller.profile.copyWith(allowExternalGeocoding: on),
                     ),
               ),
+              if (profile.allowExternalGeocoding)
+                (
+                  'Google adres servisini kapat',
+                  'Açarsanız adres yalnızca OpenStreetMap\'te aranır. Kapı numarası çoğu yerde bulunmaz.',
+                  !profile.usePhoneAddressService,
+                  (bool off) => _apply(
+                        context,
+                        controller.profile
+                            .copyWith(usePhoneAddressService: !off),
+                      ),
+                ),
               (
                 'Onayladığım KVKK kutularını hatırla',
                 'İlk başvuruda kutuyu kendiniz işaretlersiniz; aynı belediyede metin değişmedikçe sonrakilerde kendiliğinden işaretlenir.',

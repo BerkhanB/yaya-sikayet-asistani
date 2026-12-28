@@ -76,6 +76,7 @@ class _ControllableGeocodingService implements GeocodingService {
   Future<ResolvedAddress?> resolveCurrentLocation(
     List<String> officialNeighborhoods, {
     bool allowExternalService = false,
+    bool usePhoneService = false,
   }) async {
     resolveCurrentLocationCalls++;
     if (gpsCompleter != null) return gpsCompleter!.future;
@@ -90,6 +91,7 @@ class _ControllableGeocodingService implements GeocodingService {
     LocationSource source = LocationSource.gps,
     DateTime? takenAt,
     bool allowExternalService = false,
+    bool usePhoneService = false,
   }) async {
     return ResolvedAddress(
       latitude: latitude,

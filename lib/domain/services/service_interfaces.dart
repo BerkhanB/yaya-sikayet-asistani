@@ -98,12 +98,15 @@ abstract class PlateRecognitionService {
   Future<List<DetectedPlateBox>> recognizePlateBoxesFromPath(String imagePath);
 }
 
-/// Free GPS + EXIF + reverse geocoding service (optional OSM Nominatim).
+/// Free GPS + EXIF + reverse geocoding service. Asks nobody outside the app
+/// unless [allowExternalService]; then the phone's own address service (often
+/// Google's) if [usePhoneService], and OpenStreetMap.
 abstract class GeocodingService {
   Future<ExifPhotoInfo> readPhotoExif(Uint8List imageBytes);
   Future<ResolvedAddress?> resolveCurrentLocation(
     List<String> officialNeighborhoods, {
     bool allowExternalService = false,
+    bool usePhoneService = false,
   });
   Future<ResolvedAddress?> reverseGeocode(
     double latitude,
@@ -112,6 +115,7 @@ abstract class GeocodingService {
     LocationSource source = LocationSource.gps,
     DateTime? takenAt,
     bool allowExternalService = false,
+    bool usePhoneService = false,
   });
 
   /// Places matching a text the user submitted, best first. Uses an external

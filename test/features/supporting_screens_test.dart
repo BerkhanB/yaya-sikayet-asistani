@@ -277,11 +277,22 @@ void main() {
     await _tap(tester, find.byTooltip('Ayarlar'));
     await _tap(tester, find.text('Gizlilik ve izinler'));
     expect(controller.profile.allowExternalGeocoding, isFalse);
+    expect(find.text('Google adres servisini kapat'), findsNothing);
     await tester.runAsync(() async {
       await tester.tap(find.text('Harita ve adres bulma'));
       await Future<void>.delayed(const Duration(milliseconds: 80));
     });
     await tester.pumpAndSettle();
+    expect(controller.profile.allowExternalGeocoding, isTrue);
+
+    // Allowed lookup uses the phone's service until it is switched off.
+    expect(controller.profile.usePhoneAddressService, isTrue);
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Google adres servisini kapat'));
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    });
+    await tester.pumpAndSettle();
+    expect(controller.profile.usePhoneAddressService, isFalse);
     expect(controller.profile.allowExternalGeocoding, isTrue);
     await _back(tester);
     expect(find.text('Veri yönetimi'), findsOneWidget);

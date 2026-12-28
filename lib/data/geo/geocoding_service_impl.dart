@@ -9,14 +9,20 @@ import '../../core/geo/geo_utils.dart';
 import '../../core/validators/turkish_validators.dart';
 import '../../domain/models/complaint_draft.dart';
 import '../../domain/services/service_interfaces.dart';
+import 'address_fields.dart';
+import 'phone_address_factory.dart';
 
 /// Zero-API-cost GPS + EXIF + Reverse Geocoding service.
 /// Respects user's `allowExternalService` privacy preference.
 class FreeGeocodingService implements GeocodingService {
   final http.Client _httpClient;
 
-  FreeGeocodingService({http.Client? httpClient})
-      : _httpClient = httpClient ?? http.Client();
+  final PhoneAddressLookup _askPhone;
+
+  FreeGeocodingService({
+    http.Client? httpClient,
+    this._askPhone = lookUpOnPhone,
+  }) : _httpClient = httpClient ?? http.Client();
 
   @override
   Future<ExifPhotoInfo> readPhotoExif(Uint8List imageBytes) async {
@@ -81,6 +87,7 @@ class FreeGeocodingService implements GeocodingService {
   Future<ResolvedAddress?> resolveCurrentLocation(
     List<String> officialNeighborhoods, {
     bool allowExternalService = false,
+    bool usePhoneService = false,
   }) async {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) return null;
@@ -107,6 +114,7 @@ class FreeGeocodingService implements GeocodingService {
       officialNeighborhoods,
       source: LocationSource.gps,
       allowExternalService: allowExternalService,
+      usePhoneService: usePhoneService,
     );
   }
 
@@ -118,6 +126,7 @@ class FreeGeocodingService implements GeocodingService {
     LocationSource source = LocationSource.gps,
     DateTime? takenAt,
     bool allowExternalService = false,
+    bool usePhoneService = false,
   }) async {
     if (!allowExternalService) {
       return ResolvedAddress(
@@ -128,8 +137,7 @@ class FreeGeocodingService implements GeocodingService {
       );
     }
 
-    // Never the phone's own address service: on most phones that is Google's.
-    final raw = await _reverseGeocodeNominatim(latitude, longitude);
+    final raw = await _lookUp(latitude, longitude, usePhoneService);
     if (raw == null) {
       return ResolvedAddress(
         latitude: latitude,
@@ -177,7 +185,43 @@ class FreeGeocodingService implements GeocodingService {
     );
   }
 
-  Future<_AddressFields?> _reverseGeocodeNominatim(
+  /// The phone's service first, since OpenStreetMap lacks most door numbers in
+  /// Türkiye; OpenStreetMap is only asked for what is still missing.
+  Future<AddressFields?> _lookUp(
+    double latitude,
+    double longitude,
+    bool usePhoneService,
+  ) async {
+    // ~1.1 m; no service needs the point more exactly.
+    double rounded(double degrees) => double.parse(degrees.toStringAsFixed(5));
+    final phone = usePhoneService
+        ? await _askPhone(rounded(latitude), rounded(longitude))
+        : null;
+    if (phone != null &&
+        [phone.city, phone.district, phone.neighborhood, phone.street]
+            .every((part) => part.isNotEmpty)) {
+      return phone;
+    }
+    final map = await _reverseGeocodeNominatim(latitude, longitude);
+    if (phone == null || map == null) return map ?? phone;
+    String either(String first, String second) =>
+        first.isNotEmpty ? first : second;
+    final street = either(phone.street, map.street);
+    return AddressFields(
+      city: either(phone.city, map.city),
+      district: either(phone.district, map.district),
+      neighborhood: either(phone.neighborhood, map.neighborhood),
+      street: street,
+      // A number is worthless in another street.
+      doorNo: either(
+        phone.doorNo,
+        GeoUtils.isSameStreet(map.street, street) ? map.doorNo : '',
+      ),
+      displayAddress: either(map.displayAddress, phone.displayAddress),
+    );
+  }
+
+  Future<AddressFields?> _reverseGeocodeNominatim(
     double latitude,
     double longitude,
   ) async {
@@ -246,7 +290,7 @@ class FreeGeocodingService implements GeocodingService {
     }
   }
 
-  static _AddressFields _nominatimFields(Map<String, dynamic> data) {
+  static AddressFields _nominatimFields(Map<String, dynamic> data) {
     final addr = (data['address'] as Map<String, dynamic>?) ?? const {};
     String first(List<String> keys) {
       for (final key in keys) {
@@ -265,7 +309,7 @@ class FreeGeocodingService implements GeocodingService {
         if (addr[key] != null) addr[key].toString(),
     ];
     bool isNeighborhood(String name) => name.endsWith('Mahallesi');
-    return _AddressFields(
+    return AddressFields(
       city: city,
       district: [
         for (final key in [
@@ -289,23 +333,4 @@ class FreeGeocodingService implements GeocodingService {
       displayAddress: (data['display_name'] ?? '').toString(),
     );
   }
-}
-
-/// Parts of an address as OpenStreetMap names them.
-class _AddressFields {
-  final String city;
-  final String district;
-  final String neighborhood;
-  final String street;
-  final String doorNo;
-  final String displayAddress;
-
-  const _AddressFields({
-    this.city = '',
-    this.district = '',
-    this.neighborhood = '',
-    this.street = '',
-    this.doorNo = '',
-    this.displayAddress = '',
-  });
 }

@@ -13,7 +13,7 @@ Mağaza metinleri: `fastlane/metadata/android/` (F-Droid kendisi okur, Play Cons
 
 ### Veri güvenliği formu (taslak)
 
-Form gönderilmeden önce Google'ın o günkü tanımlarıyla karşılaştırılır. Uygulama verileri geliştiriciye göndermez; aşağıdakiler kullanıcının seçtiği kuruma veya OpenStreetMap'e gider. Temkinli yanıt "toplanıyor"dur.
+Form gönderilmeden önce Google'ın o günkü tanımlarıyla karşılaştırılır. Uygulama verileri geliştiriciye göndermez; aşağıdakiler kullanıcının seçtiği kuruma, izin verirse OpenStreetMap'e ve telefonun adres servisine (çoğunlukla Google) gider. Temkinli yanıt "toplanıyor"dur.
 
 | Veri | Yanıt | Zorunlu mu | Amaç |
 |---|---|---|---|
@@ -29,7 +29,7 @@ Form gönderilmeden önce Google'ın o günkü tanımlarıyla karşılaştırıl
 
 ## F-Droid
 
-- Google Play Services ve ML Kit yoktur; `third_party/geolocator_android/DEGISIKLIKLER.md` konum paketindeki farkı anlatır.
+- Google Play Services ve ML Kit yoktur; `geocoding` paketi yalnızca Android'in kendi `Geocoder` özelliğini çağırır. `third_party/geolocator_android/DEGISIKLIKLER.md` konum paketindeki farkı anlatır.
 - Plaka modellerinin kaynağı ve lisansı: `assets/models/README.md`
 - Başvuru, repo herkese açılıp sürüm etiketi (`v1.0.0`) konduktan sonra `fdroiddata` deposuna yapılır.
 - Resmi sitelere bağımlılık nedeniyle "Non-Free Network Services" veya "Tethered Network Services" etiketi konabilir.

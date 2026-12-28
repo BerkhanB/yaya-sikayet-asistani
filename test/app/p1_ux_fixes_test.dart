@@ -29,6 +29,7 @@ class _FakeGeocodingService implements GeocodingService {
   Future<ResolvedAddress?> resolveCurrentLocation(
     List<String> officialNeighborhoods, {
     bool allowExternalService = false,
+    bool usePhoneService = false,
   }) async {
     gpsCalls++;
     return nextGps;
@@ -42,6 +43,7 @@ class _FakeGeocodingService implements GeocodingService {
     LocationSource source = LocationSource.gps,
     DateTime? takenAt,
     bool allowExternalService = false,
+    bool usePhoneService = false,
   }) async =>
       nextGps;
 }

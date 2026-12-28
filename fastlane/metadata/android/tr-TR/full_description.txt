@@ -16,7 +16,7 @@ Nasıl çalışır?
 Gizlilik
 - Uygulamanın sunucusu, reklamı ve kullanım ölçümü yoktur.
 - Kişisel bilgileriniz telefonunuzda şifreli saklanır.
-- Harita ve adres bulma varsayılan olarak kapalıdır; açarsanız OpenStreetMap kullanılır.
+- Harita ve adres bulma varsayılan olarak kapalıdır; açarsanız OpenStreetMap ve telefonunuzun adres servisi (çoğu telefonda Google; kapatılabilir) kullanılır.
 
 Resmi kaynaklar
 Uygulama başvuruyu şu gibi resmi sitelerde açar; bu sitelere doğrudan da gidebilirsiniz:
