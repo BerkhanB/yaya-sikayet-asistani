@@ -1,6 +1,6 @@
 # Açık Sorunlar
 
-Kaynak: 2026-12-27 incelemesi, commit `190709f` (satır numaraları bu commit'e göredir).
+Kaynak: 2026-12-27 incelemesi, commit `76dcb47` (satır numaraları bu commit'e göredir).
 Kanıt: 🔬 çalıştırılarak doğrulandı · 📖 kod okumasıyla bulundu · 📱 gerçek cihazda ayrıca doğrulanmalı.
 
 ## Düzeltecek ajan için kurallar
@@ -28,7 +28,7 @@ Açık P2 maddesi yok (S-25 – S-32 kapatıldı).
 - Uygulama başkalarına açılmadan önce S-33 akışını ve gizlilik metnini bir KVKK uzmanına kontrol ettirmek.
 - Yaklaşık 84 MB'lık mevzuat PDF'lerinin depoda kalıp kalmayacağı.
 
-## Yayin oncesi canli dogrulama (4b01ff2 sonrasi)
+## Yayin oncesi canli dogrulama (da1595a sonrasi)
 
 - e-Belediye: ayni isimli belediyeler, gecikmeli AJAX ve tek aday senaryolari.
 - Android/iOS: WebView navigasyon/token ve dosya secici; gercek fotograf yukleme sonucu, 112 dosya boyutu/formati.
