@@ -41,6 +41,8 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
 
 **Kısa metin (`TemplateEngine.shortText`):** Az yer olan formlara (e-Devlet e-Belediye, 500 karakter) `bodyTemplate`, `HUKUKİ DAYANAK` bölümü, 3071 atfı, ilçe/il ve koordinat olmadan gider. Şablona ayrıca yazılmaz; yeni konuda sığdığını `quick_flow_test.dart` denetler.
 
+**Uygulamada kalan bilgiler:** `subOptions[].safetyAlert` (beklenemeyecek tehlikede kimin aranacağı) ve `authorityNote` (kurum seçiminde kimin sorumlu olduğu) yalnızca ekranda görünür, başvuru metnine girmez.
+
 **Büyükşehir olmayan iller (`elsewhere`):** Metinde 5216, UKOME veya AYKOME geçiyorsa `elsewhere` o parçanın büyükşehirsiz illerdeki karşılığını verir (ör. 5393 m. 15/p). Anahtar, `bodyTemplate` içindeki metnin aynısı olmalıdır.
 
 **Mevzuat Atıf Kuralı:** Şablonlara kanun/yönetmelik atıfı eklenirken yalnızca gerçek ve doğrulanmış Türkiye mevzuatı kullan (ör. 2918 sayılı KTK, 5326 sayılı Kabahatler Kanunu, 5393 sayılı Belediye Kanunu, Yaya Yolları ve Kaldırımların Tasarım Kuralları Hakkında Yönetmelik, Belediye Zabıta Yönetmeliği, Planlı Alanlar İmar Yönetmeliği, Erişilebilirlik İzleme ve Denetleme Yönetmeliği / TS 12576). Minimum token kullanımı için önce `docs/mevzuat/KONU_MADDE_INDEKSI.md` dosyasını oku; madde teyidi için yalnızca indeksin işaret ettiği `docs/mevzuat/{kanunlar,yonetmelikler,ekler,kilavuzlar}/*.md` satır aralığını aç (`docs/mevzuat/pdf/` yalnızca görsel çizim gerekirse kullanılır; link/katalog: `docs/mevzuat/mevzuat_kaynaklari.csv`). Doğrulanamayan madde/fıkra numarası uydurma.

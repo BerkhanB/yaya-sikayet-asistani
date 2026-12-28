@@ -518,6 +518,18 @@ class _QuickCheckViewState extends State<QuickCheckView> {
                 ),
             ],
           ),
+        if (isChosen && chosen!.safetyAlert.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.gap),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppSpacing.controlRadius),
+              child: NoticeBar(
+                tone: NoticeTone.error,
+                icon: Icons.warning_amber_rounded,
+                text: chosen.safetyAlert,
+              ),
+            ),
+          ),
       ],
     );
   }

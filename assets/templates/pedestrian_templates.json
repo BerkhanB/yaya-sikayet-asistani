@@ -24,7 +24,8 @@
       "minibüs",
       "kurye",
       "motokurye",
-      "geçilmiyor"
+      "geçilmiyor",
+      "ticari"
     ],
     "subOptions": [
       {
@@ -178,7 +179,9 @@
       "dükkan önü",
       "koni",
       "huni",
-      "zincir"
+      "zincir",
+      "vale",
+      "otoparkçı"
     ],
     "subOptions": [
       {
@@ -349,7 +352,9 @@
       "baş çarpıyor",
       "kafa çarpıyor",
       "kepenk",
-      "çıkıntı"
+      "çıkıntı",
+      "220 cm",
+      "görme engelli"
     ],
     "subOptions": [
       {
@@ -403,7 +408,8 @@
       {
         "id": "open_broken_cover",
         "label": "Açık / kırık rögar-kapak",
-        "text": "açık, kırık veya çökmüş rögar/altyapı kapağı"
+        "text": "açık, kırık veya çökmüş rögar/altyapı kapağı",
+        "safetyAlert": "Birinin düşme tehlikesi varsa beklemeyin, önce 112'yi arayın."
       },
       {
         "id": "missing_guardrail",
@@ -461,6 +467,7 @@
     "elsewhere": {
       "UKOME yetkisi (5216 s. K. m. 9; Koord. Merk. Yön. m. 18)": "5393 s. Belediye K. m. 15/p (trafik düzenlemesi görevi)"
     },
+    "authorityNote": "Büyükşehirlerde ana arterlerden büyükşehir belediyesi, ara sokaklardan ilçe belediyesi sorumludur.",
     "optionalPromptHint": "Sürekli araç park edilen kaldırıma TS 12716 uyumlu metal duba talebi."
   },
   {
@@ -509,6 +516,7 @@
       "UKOME yetkisi (5216 s. K. m. 9; Koord. Merk. Yön. m. 18)": "5393 s. Belediye K. m. 15/p (trafik düzenlemesi görevi)",
       "UKOME'ye iletilmesini": "trafik komisyonuna iletilmesini"
     },
+    "authorityNote": "Büyükşehirlerde yaya geçidi, hız kesici ve trafik ışığı kararlarını büyükşehir belediyesi (UKOME) verir.",
     "optionalPromptHint": "Yaya geçidi, yol çizgisi, uyarı levhası veya hız kesici düzenlemesi talebi."
   },
   {
@@ -561,6 +569,7 @@
     "elsewhere": {
       "5216 s. K. m. 7/f, m. 9 ve Koord. Merk. Yön. m. 18/1-f (sinyalizasyon aksaklığının düzeltilmesi)": "5393 s. Belediye K. m. 14/a ve 15/p (kentsel altyapı ve trafik düzenlemesi görevi)"
     },
+    "authorityNote": "Büyükşehirlerde trafik ışıklarına büyükşehir belediyesi bakar.",
     "optionalPromptHint": "Yanmayan yaya trafik ışığı, bozuk yaya butonu/sesli uyarı veya çok kısa yeşil ışık süresi bildirimi."
   },
   {
@@ -600,7 +609,7 @@
       {
         "id": "roadside_puddle",
         "label": "Kaldırım yanı yolda su birikintisi",
-        "text": "kaldırım yanındaki taşıt yolunda yoğun su birikmekte, geçen araçlar yayalara su sıçratmaktadır"
+        "text": "kaldırım yanındaki taşıt yolunda yoğun su birikmekte, geçen araçların yayalara su sıçratma riski oluşmaktadır"
       },
       {
         "id": "broken_pavement",
@@ -612,6 +621,7 @@
     "elsewhere": {
       "5216 s. K. m. 8 ve AYKOME Yön. m. 8 (altyapı/kazı sonrası onarım)": "2918 s. KTK m. 13 (yolun güvenli durumda tutulması ve kazı sonrası onarım)"
     },
+    "authorityNote": "Ana arterlerde ve tıkalı yağmur suyu mazgallarında büyükşehir belediyesi ve su idaresi (İstanbul'da İSKİ) de yetkilidir.",
     "optionalPromptHint": "Kaldırımda veya kaldırım yanı yolda su birikintisi, tıkalı mazgal ya da bozuk zemin onarımı başvurusu."
   },
   {
@@ -767,7 +777,8 @@
       "ışık",
       "gece",
       "güvenlik",
-      "açık kablo"
+      "açık kablo",
+      "186"
     ],
     "subOptions": [
       {
@@ -783,10 +794,12 @@
       {
         "id": "damaged_pole_cable",
         "label": "Hasarlı direk / açıkta kablo",
-        "text": "hasarlı aydınlatma direği veya açıkta kablo tehlike oluşturmaktadır"
+        "text": "hasarlı aydınlatma direği veya açıkta kablo tehlike oluşturmaktadır",
+        "safetyAlert": "Açıkta kablo veya devrilebilecek direk varsa yaklaşmayın. Önce Alo 186'yı (elektrik arıza) veya 112'yi arayın."
       }
     ],
     "bodyTemplate": "OLAY: {konum_satiri} güzergâhında ({tarih_saat} tespiti) {alt_secenek}; akşam saatlerinde yaya güvenliği ve trafik görünürlüğü açısından ciddi risk oluşmaktadır.\n\nHUKUKİ DAYANAK: (1) Genel Aydınlatma Yön. m. 5, 6, 7 (cadde, sokak, yürüyüş yolu ve yaya geçidi aydınlatması ile bakım-onarım yükümlülüğü); (2) Yaya Yolları Yön. m. 11/1, 5 (karanlık alan kalmama ve TSE CEN/TR 13201-1 standardı); (3) Elektrik Dağıtım Kalite Yön. m. 22 (başvuru kayıt ve hizmet kalitesi takibi).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: İlgili birim ve elektrik dağıtım şirketi koordinasyonuyla arızanın giderilmesini ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "authorityNote": "Sokak lambası arızasından önce elektrik dağıtım şirketi sorumludur (Alo 186). Belediyeye başvuru, arızanın takibi içindir.",
     "optionalPromptHint": "Yanmayan sokak lambası, karanlık yaya geçidi veya hasarlı direk için aydınlatma başvurusu."
   }
 ]

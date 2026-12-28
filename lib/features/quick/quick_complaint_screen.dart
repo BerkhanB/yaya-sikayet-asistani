@@ -567,6 +567,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
         ),
         onMainRoad: _isOnMainRoad,
         isParking: _template!.isParkingTemplate,
+        authorityNote: _template!.authorityNote,
       ),
     );
     if (!mounted || picked == null) return;

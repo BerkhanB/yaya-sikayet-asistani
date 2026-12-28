@@ -46,12 +46,16 @@ class TemplateSubOption {
   /// What is asked for with this detail, for texts with `{talep_aksiyonu}`.
   final String actionText;
 
+  /// Shown when the danger cannot wait for a written complaint.
+  final String safetyAlert;
+
   const TemplateSubOption({
     required this.id,
     required this.label,
     required this.text,
     this.shortText = '',
     this.actionText = '',
+    this.safetyAlert = '',
   });
 
   factory TemplateSubOption.fromJson(Map<String, dynamic> json) {
@@ -61,6 +65,7 @@ class TemplateSubOption {
       text: json['text'] as String,
       shortText: (json['shortText'] ?? '') as String,
       actionText: (json['actionText'] ?? '') as String,
+      safetyAlert: (json['safetyAlert'] ?? '') as String,
     );
   }
 }
@@ -86,6 +91,9 @@ class ComplaintTemplate {
   /// Parts of the text about the metropolitan municipality, and what they say
   /// in a province without one.
   final Map<String, String> elsewhere;
+
+  /// Who looks after this problem, shown where the institution is chosen.
+  final String authorityNote;
   final String optionalPromptHint;
 
   /// Main category the topic is listed under; a topic in several categories
@@ -112,6 +120,7 @@ class ComplaintTemplate {
     this.portalBodyTemplates = const {},
     this.subOptions = const [],
     this.elsewhere = const {},
+    this.authorityNote = '',
     required this.optionalPromptHint,
   }) : label = label ?? shortTitle;
 
@@ -175,6 +184,7 @@ class ComplaintTemplate {
       elsewhere: Map<String, String>.from(
         (json['elsewhere'] ?? const <String, String>{}) as Map,
       ),
+      authorityNote: (json['authorityNote'] ?? '') as String,
       optionalPromptHint: (json['optionalPromptHint'] ?? '') as String,
     );
   }

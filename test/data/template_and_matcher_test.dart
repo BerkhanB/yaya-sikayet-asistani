@@ -469,6 +469,7 @@ void main() {
       ('Trafik lambası bozuk', 'pedestrian_signal_fault'),
       ('Yaya lambası yanmıyor', 'pedestrian_signal_fault'),
       ('Sokak ışığı yanmıyor', 'street_lighting_safety'),
+      ('Vale kaldırımı kapatıyor', 'sidewalk_occupation_business'),
       // The new topics must not take these away from the older ones.
       ('Sokak lambası yanmıyor, cadde karanlık', 'street_lighting_safety'),
       ('Yaya geçidi çizgileri silinmiş', 'crosswalk_request'),

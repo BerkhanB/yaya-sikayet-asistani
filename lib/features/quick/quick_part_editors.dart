@@ -17,6 +17,9 @@ class QuickPortalPicker extends StatefulWidget {
   final bool isParking;
   final bool onMainRoad;
 
+  /// Who looks after this topic; empty when there is nothing to explain.
+  final String authorityNote;
+
   const QuickPortalPicker({
     super.key,
     required this.available,
@@ -24,6 +27,7 @@ class QuickPortalPicker extends StatefulWidget {
     required this.recommendedIds,
     required this.isParking,
     required this.onMainRoad,
+    this.authorityNote = '',
   });
 
   @override
@@ -130,6 +134,7 @@ class _QuickPortalPickerState extends State<QuickPortalPicker> {
             tone: NoticeTone.error,
             title: 'En az bir kurum seçin',
           ),
+        if (widget.authorityNote.isNotEmpty) Text(widget.authorityNote),
         if (recommended.isNotEmpty) ...[
           PartHeader(
             recommended.length > 1 ? 'Önerilen kurumlar' : 'Önerilen kurum',

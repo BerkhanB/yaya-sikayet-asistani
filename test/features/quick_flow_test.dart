@@ -1445,6 +1445,22 @@ void main() {
     expect(find.text('Hangisi? Birini seçin'), findsNothing);
   });
 
+  testWidgets('a danger that cannot wait says whom to call first',
+      (tester) async {
+    final app = await _start(tester, takenAt: _justNow);
+    await app.sharePhoto(tester);
+    await _chooseTopicByName(tester, 'Sokak aydınlatması');
+    expect(find.textContaining('Alo 186'), findsNothing);
+    await _tapPlace(tester, 'Hasarlı direk / açıkta kablo');
+    expect(find.textContaining('Önce Alo 186'), findsOneWidget);
+    // It is advice to the user, not part of the complaint.
+    final draft = (await _prepared(tester, app)).draft;
+    expect(draft.renderedDescription, isNot(contains('186')));
+
+    await _edit(tester, 'Kurumu değiştir');
+    expect(find.textContaining('elektrik dağıtım şirketi'), findsOneWidget);
+  });
+
   testWidgets('S-06: the first dated photo sets the time and later ones do not',
       (tester) async {
     final app = await _start(tester);
