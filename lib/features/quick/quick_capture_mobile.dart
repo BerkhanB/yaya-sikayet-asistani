@@ -35,7 +35,13 @@ class QuickCameraScreen extends StatefulWidget {
 class _QuickCameraScreenState extends State<QuickCameraScreen>
     with WidgetsBindingObserver {
   CameraController? _camera;
-  int _openAttempt = 0;
+
+  /// False while another app or the gallery is in front.
+  bool _isWanted = false;
+
+  /// Two cameras opened at the same time would close each other.
+  bool _isOpening = false;
+  Future<void> _released = Future.value();
   String? _cameraError;
   bool _isBusy = false;
   bool _torchOn = false;
@@ -47,42 +53,58 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _openCamera();
+    _startCamera();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _openAttempt++;
-    _camera?.dispose();
+    _isWanted = false;
+    _release(_camera);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      if (_camera == null && !_galleryOpen) _openCamera();
+      // Also after the question for the permission; it is being opened then.
+      if (!_galleryOpen) _startCamera();
     } else if (state == AppLifecycleState.paused) {
       // Release the camera so other apps can use it while we are hidden.
       _closeCamera();
     }
   }
 
+  void _startCamera() {
+    if (_isWanted) return;
+    _isWanted = true;
+    if (!_isOpening) _openCamera();
+  }
+
   void _closeCamera() {
-    _openAttempt++;
+    _isWanted = false;
     final camera = _camera;
     if (camera == null) return;
     setState(() {
       _camera = null;
       _torchOn = false;
     });
-    camera.dispose();
+    _released = _release(camera);
+  }
+
+  /// A camera that never started cannot be released, and need not be.
+  Future<void> _release(CameraController? camera) async {
+    try {
+      await camera?.dispose();
+    } catch (_) {}
   }
 
   Future<void> _openCamera() async {
-    final attempt = ++_openAttempt;
+    _isOpening = true;
     CameraController? opened;
+    String? error;
     try {
+      await _released;
       final cameras = await availableCameras();
       if (cameras.isEmpty) throw CameraException('none', 'no camera');
       final back = cameras.firstWhere(
@@ -96,24 +118,26 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
       );
       await opened.initialize();
       await opened.setFlashMode(FlashMode.off);
-      if (!mounted || attempt != _openAttempt) {
-        await opened.dispose();
-        return;
-      }
-      setState(() {
-        _camera = opened;
-        _cameraError = null;
-      });
     } catch (e) {
-      await opened?.dispose();
-      if (!mounted || attempt != _openAttempt) return;
-      final denied = e is CameraException && e.code.contains('AccessDenied');
-      setState(() {
-        _cameraError = denied
-            ? 'Kamera izni verilmedi. İzni telefon ayarlarından açabilir veya galeriden fotoğraf seçebilirsiniz.'
-            : 'Kamera açılamadı. Galeriden fotoğraf seçebilirsiniz.';
-      });
+      error = e is CameraException && e.code.contains('AccessDenied')
+          ? 'Kamera izni verilmedi. İzni telefon ayarlarından açabilir veya galeriden fotoğraf seçebilirsiniz.'
+          : 'Kamera açılamadı. Galeriden fotoğraf seçebilirsiniz.';
     }
+    if (!_isWanted || error != null) {
+      await _release(opened);
+      opened = null;
+    }
+    _isOpening = false;
+    if (!mounted) return;
+    if (opened == null && error == null) {
+      // Left while it was opening, and maybe back again since.
+      if (_isWanted) await _openCamera();
+      return;
+    }
+    setState(() {
+      _camera = opened;
+      _cameraError = error;
+    });
   }
 
   Future<void> _finishWith(String path, {bool fromCamera = false}) async {
@@ -155,7 +179,7 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
           photo = await pickQuickPhoto();
         } finally {
           _galleryOpen = false;
-          if (mounted && photo == null) _openCamera();
+          if (mounted && photo == null) _startCamera();
         }
         if (photo != null && mounted) Navigator.of(context).pop(photo);
       });
