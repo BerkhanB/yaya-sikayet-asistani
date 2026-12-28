@@ -285,6 +285,23 @@ void main() {
         expect(rendered, contains('ABBASAĞA Mahallesi'));
         expect(rendered, contains('26.12.2026 15:30'));
 
+        // The citizen says what they saw themselves, whatever the detail; only
+        // an authority "tespit eder".
+        for (final option in t.subOptions) {
+          final incident = engine
+              .render(
+                template: t,
+                draft: draft.copyWith(selectedSubOptionId: option.id),
+              )
+              .split('\n\n')
+              .first;
+          final reason = '${t.id}/${option.id}: $incident';
+          expect('gördüm'.allMatches(incident), hasLength(1), reason: reason);
+          expect(incident, isNot(contains('tespit')), reason: reason);
+          expect(incident, isNot(matches(r'(dır|dir|dur|dür|tadır|tedir) gördüm')),
+              reason: reason);
+        }
+
         if (t.portalBodyTemplates.containsKey('ihbar_112')) {
           final short112 = engine.render(
             template: t,
@@ -294,7 +311,9 @@ void main() {
           expect(short112.contains('{'), isFalse);
           expect(short112.contains('}'), isFalse);
           expect(short112, contains('ABBASAĞA Mahallesi'));
-          expect(short112, contains('bir araç'));
+          // Citizen's own words since 2026-12-28: "… aracın … gördüm".
+          expect(short112, contains('bir aracın'));
+          expect(short112, contains('gördüm'));
         }
       }
     });
@@ -316,7 +335,7 @@ void main() {
       final text112 = map['ihbar_112']!;
       final textBel = map['besiktas_bel']!;
 
-      expect(text112, contains('34 ABC 123 plakalı beyaz Fiat Egea araç'));
+      expect(text112, contains('34 ABC 123 plakalı beyaz Fiat Egea aracın'));
       expect(text112, contains('engelli rampasının önüne'));
       expect(text112, contains('Geçiş tamamen kapalı.'));
       expect(text112.contains('HUKUKİ DAYANAK'), isFalse);
@@ -343,7 +362,7 @@ void main() {
       final roadsideText = engine.render(template: water, draft: roadsideDraft);
 
       expect(sidewalkText, contains('yaya kaldırımı üzerinde yoğun su birikintisi'));
-      expect(roadsideText, contains('kaldırım yanındaki taşıt yolunda yoğun su birikmekte'));
+      expect(roadsideText, contains('kaldırım yanındaki taşıt yolunda yoğun su biriktiğini'));
     });
 
     test('includes GPS coordinates in konum_satiri when available and enabled',

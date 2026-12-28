@@ -13,7 +13,7 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
 
 ## Şablon Tasarım İlkeleri
 
-1. **Resmi, net ve ölçülü Türkçe dil:** Belediyelerin ve Emniyet/112 birimlerinin hızlı işlem yapabileceği, duygusal/hakaret içeren ifadelerden uzak, somut olgu ve talep odaklı metinler yaz.
+1. **Resmi, net ve ölçülü Türkçe dil:** Belediyelerin ve Emniyet/112 birimlerinin hızlı işlem yapabileceği, duygusal/hakaret içeren ifadelerden uzak, somut olgu ve talep odaklı metinler yaz. Olay, vatandaşın kendi gözlemidir: "… olduğunu gördüm"; "tespit edilmiştir" yazılmaz. `alt_secenek` metni "gördüm" ile bitecek biçimdedir.
 2. **Yaya güvenliği ve erişilebilirlik vurgusu:** Çocuk arabası, yaşlı ve engelli erişimi ile yaya güvenliği riskini kısa ve nesnel biçimde vurgula.
 3. **Sıfır yapay zeka bağımlılığı (Faz 1):** Her şablon, AI olmadan tek başına eksiksiz ve gönderime hazır resmi dilekçe üretebilmelidir.
 4. **Gelecek uyumluluğu:** Her şablon, Faz 3 AI yönlendirmesi için `optionalPromptHint` ve yerel eşleştirici için `keywords` alanını taşır.
@@ -29,7 +29,7 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
 - `{kullanici_notu_satiri}` — Varsa `"Ek Açıklama: ...\n\n"` bloğu (yoksa boş)
 - `{onceki_sikayetler_satiri}` — Varsa `CitationFormatter` resmi atıf bloğu (yoksa boş)
 - `{plakalar}`, `{kullanici_notu}`, `{onceki_sikayetler}` — Satır sonu eklemeden ham metin karşılıkları
-- `{arac_ifadesi}` — Plaka ve opsiyonel marka/renk birleşimi (ör. `34 ABC 123 plakalı beyaz Egea araç` / `34 ABC 123 plakalı araç` / `bir araç`)
+- `{aracin_ifadesi}` — Plaka ve opsiyonel marka/renk birleşimi (ör. `34 ABC 123 plakalı beyaz Egea aracın` / `34 ABC 123 plakalı aracın` / `bir aracın`)
 - `{arac_bilgisi}` — Opsiyonel araç marka/renk ham metni
 - `{alt_secenek}` — Şablon içi seçili `subOptions` metni (`ihbar_112` için varsa `shortText`)
 - `{talep_aksiyonu}` — Seçili `subOptions` girdisinin `actionText` metni (her seçeneğin talebi farklıysa); kullanan şablonda her seçenekte `actionText` zorunlu, kullanmayanda yazılmaz
@@ -37,7 +37,7 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
 
 **Belediye vs 112 Format Kuralı:**
 - **Belediye (`bodyTemplate`):** Ham şablon `< 750` karakter olmalı; resmi portallarda satır sonları silindiği için `OLAY:` / `HUKUKİ DAYANAK: (1) ...; (2) ...; (3) ....` / `TALEP:` yapısını kullan ve sonuna `3071 s. K. m. 7` bilgilendirme talebi ekle.
-- **112 İhbar Web (`portalBodyTemplates["ihbar_112"]`):** 1–2 kısa cümle (`< 320` karakter), `{arac_ifadesi}` ve `{alt_secenek}` ile doğrudan olgu+konum+saat; `3071` veya uzun hukuki alıntı yazma.
+- **112 İhbar Web (`portalBodyTemplates["ihbar_112"]`):** 1–2 kısa cümle (`< 320` karakter), `{aracin_ifadesi}` ve `{alt_secenek}` ile doğrudan olgu+konum+saat; `3071` veya uzun hukuki alıntı yazma.
 
 **Kısa metin (`TemplateEngine.shortText`):** Az yer olan formlara (e-Devlet e-Belediye, 500 karakter) `bodyTemplate`, `HUKUKİ DAYANAK` bölümü, 3071 atfı, ilçe/il ve koordinat olmadan gider. Şablona ayrıca yazılmaz; yeni konuda sığdığını `quick_flow_test.dart` denetler.
 

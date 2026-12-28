@@ -1258,7 +1258,7 @@ void main() {
     final draft = (await _prepared(tester, app)).draft;
     expect(draft.detectedPlates, ['34 ABC 123', '06 XY 456']);
     final text = draft.descriptionForPortal('ihbar_112');
-    expect(text, contains('34 ABC 123, 06 XY 456 plakalı Beyaz Renault araç'));
+    expect(text, contains('34 ABC 123, 06 XY 456 plakalı Beyaz Renault aracın'));
   });
 
   testWidgets('each related open record can be left out of the text',

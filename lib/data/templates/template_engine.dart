@@ -115,15 +115,16 @@ class TemplateEngine {
       plakalarSatiri = '';
     }
 
-    final String aracIfadesi;
+    // "… aracın park ettiğini gördüm".
+    final String aracinIfadesi;
     if (cleanPlates.isNotEmpty && cleanVehicle.isNotEmpty) {
-      aracIfadesi = '${cleanPlates.join(', ')} plakalı $cleanVehicle araç';
+      aracinIfadesi = '${cleanPlates.join(', ')} plakalı $cleanVehicle aracın';
     } else if (cleanPlates.isNotEmpty) {
-      aracIfadesi = '${cleanPlates.join(', ')} plakalı araç';
+      aracinIfadesi = '${cleanPlates.join(', ')} plakalı aracın';
     } else if (cleanVehicle.isNotEmpty) {
-      aracIfadesi = '$cleanVehicle araç';
+      aracinIfadesi = '$cleanVehicle aracın';
     } else {
-      aracIfadesi = 'bir araç';
+      aracinIfadesi = 'bir aracın';
     }
 
     final resolvedSub = template.resolveSubOption(draft.selectedSubOptionId);
@@ -180,7 +181,7 @@ class TemplateEngine {
         .replaceAll('{plakalar}', cleanPlates.join(', '))
         .replaceAll('{plakalar_satiri}', plakalarSatiri)
         .replaceAll('{arac_bilgisi}', cleanVehicle)
-        .replaceAll('{arac_ifadesi}', aracIfadesi)
+        .replaceAll('{aracin_ifadesi}', aracinIfadesi)
         .replaceAll('{alt_secenek}', altSecenek)
         .replaceAll('{talep_aksiyonu}', resolvedSub?.actionText ?? '')
         .replaceAll('{kullanici_notu}', cleanNote)
