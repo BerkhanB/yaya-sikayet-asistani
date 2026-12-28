@@ -1,0 +1,17 @@
+Prepares complaints about blocked pavements, illegal parking and damaged walkways in Istanbul from a photo, and opens the right authority's own form.
+
+THIS IS NOT AN OFFICIAL GOVERNMENT APP. It is not affiliated with any municipality or public body and does not act for them. In an emergency, call 112.
+
+- Reads the number plate on the phone
+- Prepares the text from Turkish regulations
+- You complete the security check and send the form yourself on the official site
+- No server, ads or analytics; your details stay encrypted on the phone
+- Map and address lookup use OpenStreetMap and are off by default
+
+The interface is in Turkish.
+
+Official sources
+- 112 reports: https://ihbar.ng112.gov.tr
+- Beşiktaş Municipality: https://bridge360.besiktas.bel.tr
+- Kadıköy Municipality: https://bridge.kadikoy.bel.tr
+- Legislation: https://www.mevzuat.gov.tr

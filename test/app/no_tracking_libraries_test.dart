@@ -16,11 +16,18 @@ void main() {
     expect(lock, isNot(contains('\n  geocoding')));
   });
 
-  test('Android builds leave out Google Play services', () {
-    expect(
-      File('android/app/build.gradle.kts').readAsStringSync(),
-      contains('exclude(group = "com.google.android.gms")'),
-    );
+  // The exclusion in build.gradle.kts became unnecessary: the package that
+  // needed Google Play services is now a copy without them.
+  test('the GPS code is the copy without Google Play services', () {
+    expect(lock, contains('path: "third_party/geolocator_android"'));
+    final android = Directory('third_party/geolocator_android/android');
+    for (final file in android.listSync(recursive: true).whereType<File>()) {
+      expect(
+        file.readAsStringSync(),
+        isNot(contains('com.google.android.gms')),
+        reason: file.path,
+      );
+    }
   });
 
   test('ONNX Runtime stays on the version without Microsoft telemetry', () {

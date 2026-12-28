@@ -56,6 +56,11 @@ dependencies:
   local_auth: ^3.0.4
   camera: ^0.12.2
 
+dependency_overrides:
+  # The original pulls in Google Play services; see DEGISIKLIKLER.md there.
+  geolocator_android:
+    path: third_party/geolocator_android
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

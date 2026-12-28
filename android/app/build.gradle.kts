@@ -33,6 +33,12 @@ android {
         versionName = flutter.versionName
     }
 
+    lint {
+        // Lint calls a Java 21 method (List.removeLast) and crashes on older
+        // JDKs, which would stop every release build there.
+        checkReleaseBuilds = JavaVersion.current() >= JavaVersion.VERSION_21
+    }
+
     signingConfigs {
         if (keystorePropertiesFile.exists()) {
             create("release") {
@@ -68,10 +74,4 @@ flutter {
 dependencies {
     // Kamera ekranındaki "son fotoğraflar" alanı (Android 14+, izin gerektirmez).
     implementation("androidx.photopicker:photopicker-embedded:1.0.0-beta01")
-}
-
-// No Google Play services in the app. geolocator is made to work without them
-// and then uses Android's own location service.
-configurations.configureEach {
-    exclude(group = "com.google.android.gms")
 }

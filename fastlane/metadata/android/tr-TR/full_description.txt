@@ -1,0 +1,26 @@
+Yaya Şikayet Asistanı, kaldırım işgali, hatalı park, bozuk kaldırım ve benzeri sorunlar için şikayetinizi fotoğraftan hazırlar ve doğru kurumun formunu açar.
+
+BU UYGULAMA RESMİ BİR DEVLET UYGULAMASI DEĞİLDİR. Hiçbir belediye veya kamu kurumuyla bağlantısı yoktur ve onlar adına hizmet vermez. Acil durumda 112'yi arayın.
+
+Nasıl çalışır?
+1. Fotoğrafı çekin veya galeriden seçin.
+2. Konuyu, adresi, plakayı ve metni kontrol edin.
+3. Kurumun kendi sitesinde güvenlik doğrulamasını yapıp başvuruyu kendiniz gönderin.
+
+Özellikler
+- Yaya sorunları için mevzuata dayalı hazır metinler
+- Fotoğraftaki plakayı telefonda okuma
+- Mahalle ve sokak seçimi
+- Geçmiş başvurular ve takip numaraları
+
+Gizlilik
+- Uygulamanın sunucusu, reklamı ve kullanım ölçümü yoktur.
+- Kişisel bilgileriniz telefonunuzda şifreli saklanır.
+- Harita ve adres bulma varsayılan olarak kapalıdır; açarsanız OpenStreetMap kullanılır.
+
+Resmi kaynaklar
+Uygulama başvuruyu şu gibi resmi sitelerde açar; bu sitelere doğrudan da gidebilirsiniz:
+- 112 İhbar: https://ihbar.ng112.gov.tr
+- Beşiktaş Belediyesi: https://bridge360.besiktas.bel.tr
+- Kadıköy Belediyesi: https://bridge.kadikoy.bel.tr
+- Mevzuat: https://www.mevzuat.gov.tr
