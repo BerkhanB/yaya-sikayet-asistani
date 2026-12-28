@@ -757,11 +757,25 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  /// Empty until the user allows the map and address services.
-  Future<List<ResolvedAddress>> searchPlaces(String query) =>
-      profile.allowExternalGeocoding
-          ? geocodingService.searchPlaces(query)
-          : Future.value(const []);
+  /// Empty until the user allows the map and address services. The app's own
+  /// street list comes first: OpenStreetMap does not find a name that it spells
+  /// with other spaces ("Ethemefendi" / "Ethem Efendi").
+  Future<List<ResolvedAddress>> searchPlaces(
+    String query, {
+    String istanbulDistrict = '',
+  }) async {
+    if (!profile.allowExternalGeocoding) return const [];
+    final found = [
+      if (istanbulDistrict.isNotEmpty)
+        ...await addressDirectory.searchStreets(
+          query,
+          district: istanbulDistrict,
+          limit: 5,
+        ),
+      ...await geocodingService.searchPlaces(query),
+    ];
+    return found.isNotEmpty ? found : addressDirectory.searchStreets(query);
+  }
 
   Future<ResolvedAddress?> detectCurrentGpsLocation() {
     return geocodingService.resolveCurrentLocation(

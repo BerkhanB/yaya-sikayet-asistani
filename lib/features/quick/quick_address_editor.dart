@@ -371,13 +371,42 @@ class _QuickAddressEditorState extends State<QuickAddressEditor> {
 
   /// Shows the written address on the map without changing what is written.
   Future<void> _showOnMap() => _look((isCurrent) async {
-        final places = await _controller.searchPlaces(
-          [_street.text, _neighborhood.text, _district.text, _city.text]
-              .map((part) => part.trim())
-              .where((part) => part.isNotEmpty)
-              .join(', '),
-        );
+        final written = _read();
+        final directory = _controller.addressDirectory;
+        final known = _isIstanbul
+            ? await directory.placeOfStreet(
+                district: written.district,
+                neighborhood: written.neighborhood,
+                street: written.street,
+              )
+            : null;
+        final places = known != null
+            ? [known]
+            : await _controller.geocodingService.searchPlaces(
+                [
+                  written.street,
+                  written.neighborhood,
+                  written.district,
+                  written.city,
+                ].where((part) => part.isNotEmpty).join(', '),
+              );
+        final area = places.isEmpty && _isIstanbul
+            ? await directory.placeOfNeighborhood(
+                district: written.district,
+                neighborhood: written.neighborhood,
+              )
+            : null;
         if (!mounted || !isCurrent()) return;
+        if (area != null) {
+          // Only near the place: the address gets no coordinates from this.
+          setState(_clearPoint);
+          _moveMap(area.latitude, area.longitude);
+          showMessage(
+            context,
+            '${written.street.isEmpty ? 'Mahalle' : 'Bu sokak haritada yok, mahalle'} gösteriliyor. İğneyi sorunun yerine siz getirin.',
+          );
+          return;
+        }
         if (places.isEmpty) {
           showMessage(
             context,
@@ -513,7 +542,10 @@ class _QuickAddressEditorState extends State<QuickAddressEditor> {
           onMoving: _mapMoves,
           onMoved: _usePoint,
           onLocate: _useCurrentLocation,
-          onSearch: _controller.searchPlaces,
+          onSearch: (query) => _controller.searchPlaces(
+            query,
+            istanbulDistrict: _isIstanbul ? _district.text.trim() : '',
+          ),
           onPlaceChosen: _choosePlace,
         ),
       ),
@@ -632,7 +664,7 @@ class _QuickAddressEditorState extends State<QuickAddressEditor> {
             ),
           if (_mapAllowed && _latitude != null && _door.text.trim().isEmpty)
             Text(
-              'Kapı no için haritadaki iğneyi binanın üzerine getirin. Haritada numarası olmayan binaları elle yazın.',
+              'Haritada çoğu binanın kapı numarası yok. Biliyorsanız kendiniz yazın, zorunlu değil.',
               style: text.bodySmall,
             ),
           Row(

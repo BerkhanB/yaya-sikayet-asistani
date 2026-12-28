@@ -66,6 +66,53 @@ void main() {
       );
     });
 
+    test('knows where streets lie, however the map spells them', () async {
+      final dir = IstanbulAddressDirectory();
+      Future<(double, double)?> place(String street) async {
+        final found = await dir.placeOfStreet(
+          district: 'KADIKÖY',
+          neighborhood: 'ERENKÖY',
+          street: street,
+        );
+        return found == null ? null : (found.latitude, found.longitude);
+      }
+
+      // The map writes "Ethem Efendi Caddesi".
+      final (latitude, longitude) = (await place('ETHEMEFENDİ CADDESİ'))!;
+      expect(latitude, closeTo(40.972, 0.01));
+      expect(longitude, closeTo(29.076, 0.01));
+      expect(await place('Ethem Efendi Cd.'), (latitude, longitude));
+      expect(await place('Ethem Efendi'), (latitude, longitude));
+      expect(await place('Ethem Efendi Sokak'), isNull);
+      expect(await place(''), isNull);
+      expect(await dir.searchStreets('çi'), isEmpty);
+    });
+
+    test('street places belong to the official lists and lie in İstanbul',
+        () async {
+      final dir = IstanbulAddressDirectory();
+      for (final district in kIstanbulDistricts) {
+        final slug = IstanbulAddressDirectory.districtSlug(district);
+        final areas = jsonDecode(
+          await rootBundle.loadString(
+            '${IstanbulAddressDirectory.streetPointsAssetDir}/$slug.json',
+          ),
+        ) as Map<String, dynamic>;
+        final streets = await dir.loadDistrictStreets(district);
+        for (final MapEntry(key: neighborhood, :value) in areas.entries) {
+          final reason = '$district/$neighborhood';
+          final [lat, lon] = List<int>.from((value as Map)['at'] as List);
+          expect(lat / 1e5, inInclusiveRange(40.7, 41.65), reason: reason);
+          expect(lon / 1e5, inInclusiveRange(27.9, 29.95), reason: reason);
+          expect(
+            streets[neighborhood],
+            containsAll((value['streets'] as Map).keys),
+            reason: reason,
+          );
+        }
+      }
+    });
+
     test('the ana arter list uses the official neighbourhood names', () async {
       final dir = IstanbulAddressDirectory();
       await dir.loadNeighborhoods();

@@ -5,6 +5,9 @@ import 'package:flutter/services.dart';
 import '../../core/geo/geo_utils.dart';
 import '../../core/validators/turkish_validators.dart';
 import '../../domain/models/address_alias.dart';
+import '../../domain/models/complaint_draft.dart';
+import '../../domain/services/service_interfaces.dart';
+import '../../portals/istanbul_portals.dart';
 
 /// Offline Istanbul neighborhood and lazy-loaded per-district street directory
 /// backed by bundled NVİ UAVT JSON assets (zero network calls, Web-safe).
@@ -28,6 +31,12 @@ class IstanbulAddressDirectory {
   /// District -> neighbourhood -> the UKOME main roads (ana arter) running
   /// through it; built by `scripts/build_main_roads.py`.
   Map<String, Map<String, List<String>>> _mainRoads = const {};
+
+  static const String streetPointsAssetDir = 'assets/geo/istanbul_street_points';
+
+  /// District slug -> neighbourhood -> its middle and where its streets lie on
+  /// the map; built by `scripts/build_street_points.py`.
+  final Map<String, Map<String, _AreaPlaces>> _placesByDistrict = {};
 
   bool get isLoaded => _neighborhoodsLoaded;
 
@@ -158,6 +167,115 @@ class IstanbulAddressDirectory {
     return roads.any((road) => GeoUtils.isSameStreet(road, street));
   }
 
+  Future<Map<String, _AreaPlaces>> _placesOf(String district) async {
+    final slug = districtSlug(district);
+    if (slug.isEmpty) return const {};
+    final cached = _placesByDistrict[slug];
+    if (cached != null) return cached;
+    try {
+      // Kept once, as places, and not a second time as text.
+      final raw = await rootBundle.loadString(
+        '$streetPointsAssetDir/$slug.json',
+        cache: false,
+      );
+      return _placesByDistrict[slug] = {
+        for (final MapEntry(:key, :value)
+            in (jsonDecode(raw) as Map<String, dynamic>).entries)
+          key: _AreaPlaces.fromJson(value as Map<String, dynamic>),
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<_AreaPlaces?> _areaOf(String district, String neighborhood) async {
+    final areas = await _placesOf(district);
+    return areas[GeoUtils.matchOfficialNeighborhood(
+      neighborhood,
+      areas.keys.toList(),
+    )];
+  }
+
+  ResolvedAddress _place(
+    (double, double) at,
+    String district,
+    String neighborhood, [
+    String street = '',
+  ]) =>
+      ResolvedAddress(
+        latitude: at.$1,
+        longitude: at.$2,
+        city: 'İSTANBUL',
+        district: district,
+        neighborhood: neighborhood,
+        street: street,
+        displayAddress: [street, neighborhood, district]
+            .where((part) => part.isNotEmpty)
+            .join(', '),
+        source: LocationSource.manual,
+      );
+
+  /// Where a street of an İstanbul neighbourhood lies, however the map spells
+  /// it. Null when the map does not have it.
+  Future<ResolvedAddress?> placeOfStreet({
+    required String district,
+    required String neighborhood,
+    required String street,
+  }) async {
+    final streets = (await _areaOf(district, neighborhood))?.streets ??
+        const <String, (double, double)>{};
+    final type = GeoUtils.parseStreetCanonical(street).type;
+    final same =
+        streets.keys.where((s) => GeoUtils.isSameStreet(s, street)).toList();
+    final exact = [
+      for (final s in same)
+        if (GeoUtils.parseStreetCanonical(s).type == type) s,
+    ];
+    // "Çınar" alone may be a street and an avenue.
+    final match = exact.isNotEmpty ? exact : same;
+    return match.length == 1
+        ? _place(streets[match.single]!, district, neighborhood, match.single)
+        : null;
+  }
+
+  Future<ResolvedAddress?> placeOfNeighborhood({
+    required String district,
+    required String neighborhood,
+  }) async {
+    final area = await _areaOf(district, neighborhood);
+    return area == null ? null : _place(area.middle, district, neighborhood);
+  }
+
+  /// Streets whose name starts with [query], spaces aside; the ones with exactly
+  /// that name come first. Without a [district], all of İstanbul.
+  Future<List<ResolvedAddress>> searchStreets(
+    String query, {
+    String? district,
+    int limit = 20,
+  }) async {
+    final wanted = GeoUtils.joinedStreetName(query);
+    final type = GeoUtils.parseStreetCanonical(query).type;
+    if (wanted.length < 3) return const [];
+    final exact = <ResolvedAddress>[];
+    final longer = <ResolvedAddress>[];
+    for (final name in district == null ? kIstanbulDistricts : [district]) {
+      for (final MapEntry(key: neighborhood, value: area)
+          in (await _placesOf(name)).entries) {
+        for (final MapEntry(key: street, value: at) in area.streets.entries) {
+          final joined = GeoUtils.joinedStreetName(street);
+          if (!joined.startsWith(wanted)) continue;
+          final sameType =
+              type == null || GeoUtils.parseStreetCanonical(street).type == type;
+          if (sameType) {
+            (joined == wanted ? exact : longer)
+                .add(_place(at, name, neighborhood, street));
+          }
+        }
+      }
+    }
+    return [...exact, ...longer].take(limit).toList();
+  }
+
   /// Returns official neighborhoods for any Istanbul district (empty outside Istanbul).
   List<String> neighborhoodsForDistrict(String district) {
     final key = TurkishValidators.foldToAsciiUpper(district);
@@ -242,5 +360,25 @@ class IstanbulAddressDirectory {
       return map[matchedKey] ?? const [];
     }
     return const [];
+  }
+}
+
+class _AreaPlaces {
+  final (double, double) middle;
+  final Map<String, (double, double)> streets;
+
+  const _AreaPlaces(this.middle, this.streets);
+
+  /// Whole numbers of 1/100000 degree; streets count from the middle.
+  factory _AreaPlaces.fromJson(Map<String, dynamic> json) {
+    final [lat, lon] = List<int>.from(json['at'] as List);
+    return _AreaPlaces((lat / 1e5, lon / 1e5), {
+      for (final MapEntry(:key, :value)
+          in (json['streets'] as Map<String, dynamic>).entries)
+        key: (
+          (lat + (value as List)[0] as int) / 1e5,
+          (lon + value[1] as int) / 1e5,
+        ),
+    });
   }
 }

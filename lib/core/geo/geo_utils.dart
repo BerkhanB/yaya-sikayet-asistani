@@ -153,6 +153,10 @@ class GeoUtils {
       .replaceAllMapped(RegExp(r'(\d) (?=\d)'), (m) => '${m[1]}/')
       .replaceAll(' ', '');
 
+  /// Name of a street without its type and spaces, for comparing spellings.
+  static String joinedStreetName(String raw) =>
+      _joinLetters(parseStreetCanonical(raw).core);
+
   /// Two spellings of one street. A name without a type ("Barbaros") fits every
   /// type.
   static bool isSameStreet(String a, String b) {

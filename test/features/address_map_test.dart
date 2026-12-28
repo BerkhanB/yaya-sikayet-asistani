@@ -20,6 +20,7 @@ import 'package:sikayet_uygulamasi/features/quick/quick_address_editor.dart';
 class _FakeGeo implements GeocodingService {
   final List<(double, double)> lookups = [];
   final List<String> searches = [];
+  bool findsPlaces = true;
 
   /// Holds the answer of a lookup back until it is completed.
   Completer<void>? hold;
@@ -60,6 +61,7 @@ class _FakeGeo implements GeocodingService {
   @override
   Future<List<ResolvedAddress>> searchPlaces(String query) async {
     searches.add(query);
+    if (!findsPlaces) return const [];
     return const [
       ResolvedAddress(
         latitude: 40.98,
@@ -255,6 +257,79 @@ void main() {
     await tester.pumpAndSettle();
     expect(editor.saved!.latitude, 40.98);
     expect(editor.saved!.neighborhood, 'BEBEK');
+  });
+
+  Future<void> showOnMap(
+    WidgetTester tester, {
+    required String street,
+  }) async {
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Cadde / Sokak'),
+      street,
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Haritada bul'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Haritada bul'));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pump();
+  }
+
+  testWidgets('"Haritada bul" knows streets the map spells differently',
+      (tester) async {
+    final editor = await _open(tester);
+    // The official list says NİSBETİYE, the map Nispetiye.
+    await showOnMap(tester, street: 'nisbetiye cd');
+    expect(editor.geo.searches, isEmpty);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Adresi onayla'));
+    await tester.pumpAndSettle();
+    expect(editor.saved!.latitude, closeTo(41.08, 0.02));
+    expect(editor.saved!.longitude, closeTo(29.04, 0.02));
+    expect(editor.saved!.street, 'nisbetiye cd');
+  });
+
+  testWidgets('a street the map lacks shows its neighbourhood, no coordinate',
+      (tester) async {
+    final editor = await _open(tester);
+    editor.geo.findsPlaces = false;
+    await showOnMap(tester, street: 'OLMAYAN SOKAK');
+    expect(find.textContaining('Bu sokak haritada yok'), findsOneWidget);
+    final camera = tester
+        .widget<FlutterMap>(find.byType(FlutterMap))
+        .mapController!
+        .camera;
+    expect(camera.center.latitude, closeTo(41.08, 0.02));
+    // The message goes away by itself and frees the button.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Adresi onayla'));
+    await tester.pumpAndSettle();
+    expect(editor.saved!.latitude, isNull);
+    expect(editor.saved!.street, 'OLMAYAN SOKAK');
+  });
+
+  testWidgets('the search box finds a street however its spaces are written',
+      (tester) async {
+    final editor = await _open(tester);
+    editor.geo.findsPlaces = false;
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Cadde, mahalle veya yer ara'),
+      'ethem efendi',
+    );
+    await tester.runAsync(() async {
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      // Another district than the written one: all lists are read.
+      await Future<void>.delayed(const Duration(seconds: 2));
+    });
+    await tester.pumpAndSettle();
+    expect(
+      find.text('ETHEMEFENDİ CADDESİ, ERENKÖY, KADIKÖY'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a place is searched only when the user submits the search',

@@ -114,7 +114,7 @@ class _Sources extends StatelessWidget {
         children: [
           PartHeader('Kaynaklar'),
           Text(
-            'Harita, adres ve mahalle sınırları: © OpenStreetMap katkıda bulunanlar (ODbL, openstreetmap.org/copyright).',
+            'Harita, adres, mahalle sınırları ve sokakların yerleri: © OpenStreetMap katkıda bulunanlar (ODbL, openstreetmap.org/copyright).',
           ),
           SizedBox(height: 8),
           Text(

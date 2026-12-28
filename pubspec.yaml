@@ -89,6 +89,7 @@ flutter:
     - assets/templates/
     - assets/geo/
     - assets/geo/istanbul_streets/
+    - assets/geo/istanbul_street_points/
     - assets/adapters/
     - assets/models/plate_detector.onnx
     - assets/models/plate_ocr.onnx
