@@ -88,7 +88,7 @@ abstract class TextEnhancerService {
   });
 }
 
-/// On-device Turkish license plate OCR abstraction (ML Kit on mobile, stub on Web).
+/// On-device Turkish license plate OCR abstraction (open-source models on mobile, stub on Web).
 abstract class PlateRecognitionService {
   bool get isSupported;
 
@@ -98,7 +98,7 @@ abstract class PlateRecognitionService {
   Future<List<DetectedPlateBox>> recognizePlateBoxesFromPath(String imagePath);
 }
 
-/// Free GPS + EXIF + reverse geocoding service (OS Geocoder + optional OSM Nominatim).
+/// Free GPS + EXIF + reverse geocoding service (optional OSM Nominatim).
 abstract class GeocodingService {
   Future<ExifPhotoInfo> readPhotoExif(Uint8List imageBytes);
   Future<ResolvedAddress?> resolveCurrentLocation(

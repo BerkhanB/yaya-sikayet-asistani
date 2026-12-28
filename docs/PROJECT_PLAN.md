@@ -19,9 +19,9 @@ Tek **Flutter** kod tabanı 3 hedefe derlenir; yetenek matrisi platform sınırl
 | :--- | :--- | :--- | :--- |
 | Profil & Şablon Motoru | Tam (yerel şifreli) | Tam (yerel şifreli) | Tam (tarayıcı `localStorage`, şifreli) |
 | Geçmiş & Atıf Motoru | Tam (şifreli SharedPreferences kaydı) | Tam (şifreli SharedPreferences kaydı) | Hafif (`localStorage` + JSON dışa aktarım) |
-| GPS + EXIF Konum | Native Geocoder + Nominatim (adres çözme izni varsayılan kapalı) | Native CLGeocoder + Nominatim (aynı izin) | Browser GPS + EXIF + Nominatim (aynı izin) |
+| GPS + EXIF Konum | GPS + Nominatim (adres çözme izni varsayılan kapalı) | GPS + Nominatim (aynı izin) | Browser GPS + EXIF + Nominatim (aynı izin) |
 | Fotoğraf Paylaşma | Native Share Intent | iOS Share Extension | Dosya seç / sürükle-bırak |
-| Plaka Tanıma | On-device ML Kit (ücretsiz) | On-device ML Kit (ücretsiz) | Manuel giriş (veya opsiyonel eklenti) |
+| Plaka Tanıma | Cihaz içi açık kaynak modeller (ONNX Runtime) | Aynı modeller (iOS 16+; henüz derlenmedi) | Manuel giriş (veya opsiyonel eklenti) |
 | Portal Gönderimi | Gömülü WebView + JS otomatik doldurma (CAPTCHA kullanıcıda) | Gömülü WebView + JS otomatik doldurma (CAPTCHA kullanıcıda) | **"Metni Kopyala & Portalı Yeni Sekmede Aç"** (tarayıcı Same-Origin kısıtı nedeniyle) |
 
 **Kural:** Web derlemesi her zaman çalışır durumda tutulur; `dart:io` ve mobile-only paketler yalnızca koşullu export ile seçilen `*_mobile.dart` dosyalarında import edilir.
@@ -68,8 +68,8 @@ sikayet_uygulamasi/
     │   ├── share/                    # Paylaşılan fotoğrafı alma (ve Web stub)
     │   ├── templates/                # JSON yükleyici, TemplateEngine, KeywordTemplateMatcher
     │   ├── enhancers/                # PassthroughEnhancer (Faz 1), gelecekteki AiHandoffEnhancer (Faz 3)
-    │   ├── geo/                      # EXIF + OS Geocoder + Nominatim servisleri
-    │   └── alpr/                     # ML Kit OCR + TR plaka ayrıştırıcı (ve Web stub)
+    │   ├── geo/                      # EXIF + GPS + Nominatim servisleri
+    │   └── alpr/                     # Plaka modelleri + TR plaka ayrıştırıcı (ve Web stub)
     ├── portals/
     │   ├── portal_adapter.dart       # PortalAdapter kontratı
     │   ├── portal_registry.dart      # Konum & kategoriye göre portal çözümleyici

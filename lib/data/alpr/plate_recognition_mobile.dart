@@ -1,220 +1,267 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
 import '../../core/validators/turkish_validators.dart';
 import '../../domain/services/service_interfaces.dart';
 
-/// On-device, zero-cost Turkish license plate OCR via Google ML Kit.
-/// Performs line merging across blocks, OCR-aware Turkish plate repair,
-/// and a multi-crop high-resolution fallback when full-frame OCR finds nothing.
-/// Returns plates with pixel bounding boxes sorted from largest (closest) to smallest.
-class PlatformPlateRecognitionService implements PlateRecognitionService {
-  static bool get _isMobileOs => Platform.isAndroid || Platform.isIOS;
+/// Text on one plate as the model read it, before the Turkish plate rules.
+class PlateReading {
+  final String text;
+  final ui.Rect rect;
 
-  static const List<({double x, double y, double w, double h})> _fallbackCrops =
-      [
-    (x: 0.15, y: 0.05, w: 0.70, h: 0.45), // upper-center
-    (x: 0.10, y: 0.25, w: 0.80, h: 0.45), // center
-    (x: 0.00, y: 0.08, w: 0.55, h: 0.48), // upper-left
-    (x: 0.45, y: 0.08, w: 0.55, h: 0.48), // upper-right
+  const PlateReading(this.text, this.rect);
+}
+
+/// Reads Turkish plates on the phone without sending anything anywhere: one
+/// model finds the plates (YOLOv9-t, 384 px), another reads them (CCT-XS). Both
+/// are the defaults of the open-source FastALPR project.
+class PlatformPlateRecognitionService implements PlateRecognitionService {
+  static const _detectorSize = 384;
+  static const _minScore = 0.4;
+  static const _ocrWidth = 128;
+  static const _ocrHeight = 64;
+  static const _slots = 10;
+  static const _alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_';
+
+  /// Parts looked at more closely when the whole photo shows no plate.
+  static const _closerLooks = [
+    ui.Rect.fromLTWH(0.15, 0.05, 0.70, 0.45),
+    ui.Rect.fromLTWH(0.10, 0.25, 0.80, 0.45),
+    ui.Rect.fromLTWH(0.00, 0.08, 0.55, 0.48),
+    ui.Rect.fromLTWH(0.45, 0.08, 0.55, 0.48),
   ];
 
+  /// Loaded with the first photo and kept, because loading takes longer than
+  /// reading.
+  static Future<(OrtSession, OrtSession)>? _models;
+
+  static Future<(OrtSession, OrtSession)> _load() async {
+    final runtime = OnnxRuntime();
+    return (
+      await runtime.createSessionFromAsset('assets/models/plate_detector.onnx'),
+      await runtime.createSessionFromAsset('assets/models/plate_ocr.onnx'),
+    );
+  }
+
   @override
-  bool get isSupported => _isMobileOs;
+  bool get isSupported => Platform.isAndroid || Platform.isIOS;
 
-  Future<ui.Image> _decodeImage(Uint8List bytes) {
-    final completer = Completer<ui.Image>();
-    ui.decodeImageFromList(bytes, completer.complete);
-    return completer.future;
-  }
-
-  Future<ui.Image> _renderCroppedImage(
-    ui.Image source,
-    ui.Rect srcRect,
-    double scale,
-  ) async {
-    final dstW = math.max(1, (srcRect.width * scale).round());
-    final dstH = math.max(1, (srcRect.height * scale).round());
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder);
-    final dstRect = ui.Rect.fromLTWH(0, 0, dstW.toDouble(), dstH.toDouble());
-    canvas.drawImageRect(source, srcRect, dstRect, ui.Paint());
-    final picture = recorder.endRecording();
-    try {
-      return await picture.toImage(dstW, dstH);
-    } finally {
-      picture.dispose();
-    }
-  }
-
-  void _extractBoxesFromRecognized(
-    RecognizedText recognized,
-    ui.Size imgSize,
-    Map<String, DetectedPlateBox> bestByCanonical, {
-    double offsetX = 0,
-    double offsetY = 0,
-    double scale = 1.0,
-  }) {
-    void registerCandidate(String rawText, ui.Rect rect) {
-      final plates = TurkishValidators.extractTurkishPlatesFromOcr(rawText);
-      for (final p in plates) {
-        final key = TurkishValidators.canonicalPlate(p);
-        final mappedLeft = (rect.left / scale) + offsetX;
-        final mappedTop = (rect.top / scale) + offsetY;
-        final mappedWidth = rect.width / scale;
-        final mappedHeight = rect.height / scale;
-        final box = DetectedPlateBox(
-          plate: p,
-          left: mappedLeft.clamp(0.0, imgSize.width),
-          top: mappedTop.clamp(0.0, imgSize.height),
-          width: mappedWidth.clamp(1.0, imgSize.width),
-          height: mappedHeight.clamp(1.0, imgSize.height),
-          imageWidth: imgSize.width,
-          imageHeight: imgSize.height,
-        );
-        final prev = bestByCanonical[key];
-        if (prev == null || box.area > prev.area) {
-          bestByCanonical[key] = box;
-        }
-      }
-    }
-
-    final allLines = <TextLine>[];
-    for (final block in recognized.blocks) {
-      for (final line in block.lines) {
-        allLines.add(line);
-        registerCandidate(line.text, line.boundingBox);
-      }
-      registerCandidate(
-        block.text.replaceAll('\n', ' '),
-        block.boundingBox,
-      );
-    }
-
-    // Merge horizontally adjacent TextLines across blocks on the same plate row.
-    allLines.sort((a, b) => a.boundingBox.left.compareTo(b.boundingBox.left));
-    for (var i = 0; i < allLines.length; i++) {
-      final l1 = allLines[i];
-      var mergedText = l1.text;
-      var mergedRect = l1.boundingBox;
-      var lastRect = l1.boundingBox;
-      var mergedCount = 1;
-
-      for (var j = i + 1; j < allLines.length && mergedCount < 3; j++) {
-        final l2 = allLines[j];
-        final r2 = l2.boundingBox;
-        final h1 = lastRect.height;
-        final h2 = r2.height;
-        final maxH = math.max(h1, h2);
-        final minH = math.min(h1, h2);
-        if (maxH <= 0) continue;
-
-        final yCenterDiff = (lastRect.center.dy - r2.center.dy).abs();
-        final xGap = r2.left - lastRect.right;
-        if (yCenterDiff <= maxH * 0.85 &&
-            xGap >= -minH * 0.35 &&
-            xGap <= maxH * 2.5) {
-          mergedText = '$mergedText ${l2.text}';
-          mergedRect = mergedRect.expandToInclude(r2);
-          lastRect = r2;
-          mergedCount++;
-          registerCandidate(mergedText, mergedRect);
-        }
-      }
-    }
-  }
+  @override
+  Future<List<String>> recognizePlatesFromPath(String imagePath) async =>
+      [for (final box in await recognizePlateBoxesFromPath(imagePath)) box.plate];
 
   @override
   Future<List<DetectedPlateBox>> recognizePlateBoxesFromPath(
     String imagePath,
   ) async {
-    if (!_isMobileOs || imagePath.trim().isEmpty) return const [];
-    final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
-    ui.Image? fullImg;
+    if (!isSupported || imagePath.trim().isEmpty) return const [];
+    ui.Image? photo;
     try {
-      final bytes = await File(imagePath).readAsBytes();
-      fullImg = await _decodeImage(bytes);
-      final imgSize =
-          ui.Size(fullImg.width.toDouble(), fullImg.height.toDouble());
-
-      final bestByCanonical = <String, DetectedPlateBox>{};
-
-      // Pass 1: Full-frame OCR.
-      final inputImage = InputImage.fromFilePath(imagePath);
-      final recognized = await recognizer.processImage(inputImage);
-      _extractBoxesFromRecognized(recognized, imgSize, bestByCanonical);
-
-      // Pass 2: High-res overlapping crop fallback when full-frame misses.
-      if (bestByCanonical.isEmpty &&
-          imgSize.width >= 200 &&
-          imgSize.height >= 200) {
-        final stamp = DateTime.now().microsecondsSinceEpoch;
-        for (var idx = 0; idx < _fallbackCrops.length; idx++) {
-          final crop = _fallbackCrops[idx];
-          final srcLeft = (crop.x * imgSize.width).clamp(0.0, imgSize.width);
-          final srcTop = (crop.y * imgSize.height).clamp(0.0, imgSize.height);
-          final srcW =
-              (crop.w * imgSize.width).clamp(1.0, imgSize.width - srcLeft);
-          final srcH =
-              (crop.h * imgSize.height).clamp(1.0, imgSize.height - srcTop);
-          final srcRect = ui.Rect.fromLTWH(srcLeft, srcTop, srcW, srcH);
-          final scale =
-              srcW < 900 ? (900.0 / srcW).clamp(1.0, 2.0) : 1.0;
-
-          final tempPath =
-              '${Directory.systemTemp.path}${Platform.pathSeparator}plate_crop_${stamp}_$idx.png';
-          final tempFile = File(tempPath);
-          ui.Image? croppedImg;
-          try {
-            croppedImg = await _renderCroppedImage(fullImg, srcRect, scale);
-            final byteData =
-                await croppedImg.toByteData(format: ui.ImageByteFormat.png);
-            if (byteData == null) continue;
-            await tempFile.writeAsBytes(
-              byteData.buffer.asUint8List(),
-              flush: true,
-            );
-            final cropRecognized =
-                await recognizer.processImage(InputImage.fromFilePath(tempPath));
-            _extractBoxesFromRecognized(
-              cropRecognized,
-              imgSize,
-              bestByCanonical,
-              offsetX: srcLeft,
-              offsetY: srcTop,
-              scale: scale,
-            );
-            if (bestByCanonical.isNotEmpty) break;
-          } finally {
-            croppedImg?.dispose();
-            if (tempFile.existsSync()) {
-              try {
-                tempFile.deleteSync();
-              } catch (_) {}
-            }
-          }
+      photo = await _decode(imagePath);
+      final whole =
+          ui.Rect.fromLTWH(0, 0, photo.width.toDouble(), photo.height.toDouble());
+      var boxes = turkishPlates(await _read(photo, whole), whole.size);
+      if (photo.width >= 200 && photo.height >= 200) {
+        for (final part in _closerLooks) {
+          if (boxes.isNotEmpty) break;
+          final area = ui.Rect.fromLTWH(
+            part.left * whole.width,
+            part.top * whole.height,
+            part.width * whole.width,
+            part.height * whole.height,
+          );
+          boxes = turkishPlates(await _read(photo, area), whole.size);
         }
       }
-
-      final sorted = bestByCanonical.values.toList()
-        ..sort((a, b) => b.area.compareTo(a.area));
-      return sorted;
+      return boxes;
     } catch (_) {
+      // Without a plate the user types it in.
       return const [];
     } finally {
-      fullImg?.dispose();
-      await recognizer.close();
+      photo?.dispose();
     }
   }
 
-  @override
-  Future<List<String>> recognizePlatesFromPath(String imagePath) async {
-    final boxes = await recognizePlateBoxesFromPath(imagePath);
-    return boxes.map((b) => b.plate).toList(growable: false);
+  static Future<ui.Image> _decode(String path) async {
+    final codec = await ui.instantiateImageCodec(await File(path).readAsBytes());
+    try {
+      return (await codec.getNextFrame()).image;
+    } finally {
+      codec.dispose();
+    }
+  }
+
+  @visibleForTesting
+  static List<DetectedPlateBox> turkishPlates(
+    List<PlateReading> readings,
+    ui.Size photo,
+  ) {
+    final largest = <String, DetectedPlateBox>{};
+    for (final reading in readings) {
+      // The text has no spaces, so the repair of misread letters can also split
+      // it another way: 34H8074 is 34 H 8074, not 34 HBO 74. An exact plate
+      // comes first, and one plate has one text.
+      final plates =
+          TurkishValidators.extractTurkishPlatesFromOcr(reading.text);
+      for (final plate in plates.take(1)) {
+        final box = DetectedPlateBox(
+          plate: plate,
+          left: reading.rect.left,
+          top: reading.rect.top,
+          width: reading.rect.width,
+          height: reading.rect.height,
+          imageWidth: photo.width,
+          imageHeight: photo.height,
+        );
+        final other = largest[plate];
+        if (other == null || box.area > other.area) largest[plate] = box;
+      }
+    }
+    return largest.values.toList()..sort((a, b) => b.area.compareTo(a.area));
+  }
+
+  static Future<List<PlateReading>> _read(ui.Image photo, ui.Rect area) async {
+    final OrtSession detector;
+    final OrtSession ocr;
+    try {
+      (detector, ocr) = await (_models ??= _load());
+    } catch (_) {
+      _models = null;
+      rethrow;
+    }
+    return [
+      for (final rect in await _findPlates(detector, photo, area))
+        PlateReading(await _readPlate(ocr, photo, rect), rect),
+    ];
+  }
+
+  static Future<List<ui.Rect>> _findPlates(
+    OrtSession detector,
+    ui.Image photo,
+    ui.Rect area,
+  ) async {
+    const size = _detectorSize;
+    final scale = math.min(size / area.width, size / area.height);
+    final target = ui.Rect.fromCenter(
+      center: const ui.Offset(size / 2, size / 2),
+      width: (area.width * scale).roundToDouble(),
+      height: (area.height * scale).roundToDouble(),
+    );
+    final pixels = await _draw(photo, area, target, size, size);
+    final input = Float32List(3 * size * size);
+    for (var i = 0; i < size * size; i++) {
+      for (var channel = 0; channel < 3; channel++) {
+        input[channel * size * size + i] = pixels[i * 4 + channel] / 255;
+      }
+    }
+    // Each row: photo number, left, top, right, bottom, class, score.
+    final rows = await _run(detector, input, [1, 3, size, size]);
+    final bounds =
+        ui.Rect.fromLTWH(0, 0, photo.width.toDouble(), photo.height.toDouble());
+    ui.Offset toPhoto(num x, num y) => ui.Offset(
+          (x - target.left) / scale + area.left,
+          (y - target.top) / scale + area.top,
+        );
+    return [
+      for (var i = 0; i + 7 <= rows.length; i += 7)
+        if (rows[i + 6] >= _minScore)
+          if (ui.Rect.fromPoints(
+            toPhoto(rows[i + 1], rows[i + 2]),
+            toPhoto(rows[i + 3], rows[i + 4]),
+          ).intersect(bounds)
+              case final rect when rect.width >= 1 && rect.height >= 1)
+            rect,
+    ];
+  }
+
+  static Future<String> _readPlate(
+    OrtSession ocr,
+    ui.Image photo,
+    ui.Rect plate,
+  ) async {
+    final pixels = await _draw(
+      photo,
+      plate,
+      ui.Rect.fromLTWH(0, 0, _ocrWidth.toDouble(), _ocrHeight.toDouble()),
+      _ocrWidth,
+      _ocrHeight,
+    );
+    final input = Uint8List(_ocrWidth * _ocrHeight * 3);
+    for (var i = 0; i < _ocrWidth * _ocrHeight; i++) {
+      for (var channel = 0; channel < 3; channel++) {
+        input[i * 3 + channel] = pixels[i * 4 + channel];
+      }
+    }
+    final scores = await _run(
+      ocr,
+      input,
+      [1, _ocrHeight, _ocrWidth, 3],
+      output: 'plate',
+    );
+    final text = StringBuffer();
+    for (var slot = 0; slot < _slots; slot++) {
+      final start = slot * _alphabet.length;
+      var best = 0;
+      for (var i = 1; i < _alphabet.length; i++) {
+        if (scores[start + i] > scores[start + best]) best = i;
+      }
+      text.write(_alphabet[best]);
+    }
+    return text.toString().replaceAll('_', '');
+  }
+
+  static Future<List<num>> _run(
+    OrtSession session,
+    TypedData input,
+    List<int> shape, {
+    String? output,
+  }) async {
+    final tensor = await OrtValue.fromList(input, shape);
+    var outputs = const <String, OrtValue>{};
+    try {
+      outputs = await session.run({session.inputNames.first: tensor});
+      final value = outputs[output ?? session.outputNames.first]!;
+      return (await value.asFlattenedList()).cast<num>();
+    } finally {
+      await tensor.dispose();
+      for (final value in outputs.values) {
+        await value.dispose();
+      }
+    }
+  }
+
+  /// RGBA pixels of a grey [width] x [height] picture with [source] of the
+  /// photo drawn into [target].
+  static Future<Uint8List> _draw(
+    ui.Image photo,
+    ui.Rect source,
+    ui.Rect target,
+    int width,
+    int height,
+  ) async {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder)
+      ..drawColor(const ui.Color(0xFF727272), ui.BlendMode.src)
+      ..drawImageRect(
+        photo,
+        source,
+        target,
+        // Plain linear scaling, as the models were made for: smoother scaling
+        // changed the text of 5 out of 27 test photos.
+        ui.Paint()..filterQuality = ui.FilterQuality.low,
+      );
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(width, height);
+    picture.dispose();
+    try {
+      return (await image.toByteData())!.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
   }
 }

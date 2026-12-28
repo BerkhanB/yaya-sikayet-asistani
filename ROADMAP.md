@@ -32,7 +32,7 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 - [x] `TemplateEngine`, `KeywordTemplateMatcher` ve pasif `TextEnhancerService` (`PassthroughEnhancer`)
 - [x] Fotoğraf çekme/seçme + Android "Paylaş → Uygulama" (`ShareIntakeService`)
 - [x] EXIF GPS & çekim zamanı (`observedAt`) + canlı GPS fallback + Beşiktaş 23 mahalle & Türkçe sokak kısaltma eşleştirmesi
-- [x] On-device ML Kit plaka tanıma + kullanıcı doğrulamalı `PlateCandidate` akışı
+- [x] Cihaz içi plaka tanıma (28 Aralık'tan beri ML Kit yerine açık kaynak modeller) + kullanıcı doğrulamalı `PlateCandidate` akışı
 - [x] Beşiktaş Belediyesi (`besiktas_bel`) ve 112 İhbar Web (`ihbar_112`) WebView adaptörleri
 
 ---

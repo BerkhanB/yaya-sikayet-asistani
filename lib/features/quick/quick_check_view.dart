@@ -470,7 +470,7 @@ class QuickCheckView extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Yalnızca koordinatlar telefonunuzun adres servisine veya OpenStreetMap\'e gönderilir. Bu izni Profil\'den kapatabilirsiniz.',
+              'Yalnızca koordinatlar OpenStreetMap\'e gönderilir. Bu izni Profil\'den kapatabilirsiniz.',
             ),
             const SizedBox(height: 10),
             FilledButton.tonal(

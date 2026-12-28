@@ -2,7 +2,7 @@
 name: flutter-cross-platform
 description: >-
   Use this skill when adding Flutter dependencies, implementing platform-specific
-  services (Android/iOS WebView, ML Kit, Share Intent, Geocoder, storage) while
+  services (Android/iOS WebView, plate models, Share Intent, storage) while
   keeping Flutter Web compatible, or running analyze, test, and Android/Web builds.
 ---
 
@@ -12,7 +12,7 @@ Bu skill, tek Flutter kod tabanının **Android (tam özellikli PoC)**, **iOS (F
 
 ## Platform Soyutlama Kuralları
 
-1. **UI'da doğrudan native import yasak:** `dart:io`, `webview_flutter`, `google_mlkit_text_recognition`, `receive_sharing_intent`, `camera` ve `geocoding` yalnızca `*_mobile.dart` dosyalarında import edilir (ör. `lib/features/submission/portal_webview_mobile.dart`); diğer dosyalar `*_factory.dart` üzerinden erişir.
+1. **UI'da doğrudan native import yasak:** `dart:io`, `webview_flutter`, `flutter_onnxruntime`, `receive_sharing_intent` ve `camera` yalnızca `*_mobile.dart` dosyalarında import edilir (ör. `lib/features/submission/portal_webview_mobile.dart`); diğer dosyalar `*_factory.dart` üzerinden erişir.
 2. **Servis Arayüzü + Conditional Export:**
    - Arayüz `lib/domain/services/` içinde tanımlanır.
    - Mobil ve Web implementasyonları ayrı dosyalarda yazılır ve Dart conditional import ile bağlanır:

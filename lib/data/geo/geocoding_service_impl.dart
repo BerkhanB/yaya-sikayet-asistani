@@ -9,7 +9,6 @@ import '../../core/geo/geo_utils.dart';
 import '../../core/validators/turkish_validators.dart';
 import '../../domain/models/complaint_draft.dart';
 import '../../domain/services/service_interfaces.dart';
-import 'native_geocoder_factory.dart';
 
 /// Zero-API-cost GPS + EXIF + Reverse Geocoding service.
 /// Respects user's `allowExternalService` privacy preference.
@@ -129,12 +128,8 @@ class FreeGeocodingService implements GeocodingService {
       );
     }
 
-    RawGeocodeFields? raw = await reverseGeocodeNative(latitude, longitude);
-    if (raw == null ||
-        (raw.neighborhood.trim().isEmpty && raw.street.trim().isEmpty)) {
-      raw = await _reverseGeocodeNominatim(latitude, longitude) ?? raw;
-    }
-
+    // Never the phone's own address service: on most phones that is Google's.
+    final raw = await _reverseGeocodeNominatim(latitude, longitude);
     if (raw == null) {
       return ResolvedAddress(
         latitude: latitude,
@@ -182,7 +177,7 @@ class FreeGeocodingService implements GeocodingService {
     );
   }
 
-  Future<RawGeocodeFields?> _reverseGeocodeNominatim(
+  Future<_AddressFields?> _reverseGeocodeNominatim(
     double latitude,
     double longitude,
   ) async {
@@ -203,38 +198,72 @@ class FreeGeocodingService implements GeocodingService {
       ).timeout(const Duration(seconds: 10));
 
       if (resp.statusCode != 200) return null;
-      final data = jsonDecode(resp.body) as Map<String, dynamic>;
-      final addr = (data['address'] as Map<String, dynamic>?) ?? const {};
-
-      final city = (addr['province'] ?? addr['city'] ?? addr['state'] ?? '')
-          .toString();
-      final district = (addr['town'] ??
-              addr['county'] ??
-              addr['city_district'] ??
-              addr['municipality'] ??
-              '')
-          .toString();
-      final neighborhood = (addr['suburb'] ??
-              addr['neighbourhood'] ??
-              addr['quarter'] ??
-              '')
-          .toString();
-      final street =
-          (addr['road'] ?? addr['pedestrian'] ?? addr['footway'] ?? '')
-              .toString();
-      final doorNo = (addr['house_number'] ?? '').toString();
-      final display = (data['display_name'] ?? '').toString();
-
-      return RawGeocodeFields(
-        city: city,
-        district: district,
-        neighborhood: neighborhood,
-        street: street,
-        doorNo: doorNo,
-        displayAddress: display,
-      );
+      return _nominatimFields(jsonDecode(resp.body) as Map<String, dynamic>);
     } catch (_) {
       return null;
     }
   }
+
+  static _AddressFields _nominatimFields(Map<String, dynamic> data) {
+    final addr = (data['address'] as Map<String, dynamic>?) ?? const {};
+    String first(List<String> keys) {
+      for (final key in keys) {
+        final value = addr[key];
+        if (value != null) return value.toString();
+      }
+      return '';
+    }
+
+    // Which name stands where differs by place: Kadıköy is a "city" and
+    // Beyoğlu a "town" of İstanbul, and the official neighbourhood ("...
+    // Mahallesi") can be in any of four fields.
+    final city = first(['province', 'city', 'state']);
+    final areas = [
+      for (final key in ['suburb', 'neighbourhood', 'quarter', 'city_district'])
+        if (addr[key] != null) addr[key].toString(),
+    ];
+    bool isNeighborhood(String name) => name.endsWith('Mahallesi');
+    return _AddressFields(
+      city: city,
+      district: [
+        for (final key in [
+          'town',
+          'city',
+          'county',
+          'municipality',
+          'city_district',
+        ])
+          if (addr[key] != null) addr[key].toString(),
+      ].firstWhere(
+        (name) => name != city && !isNeighborhood(name),
+        orElse: () => '',
+      ),
+      neighborhood: areas.firstWhere(
+        isNeighborhood,
+        orElse: () => areas.firstOrNull ?? '',
+      ),
+      street: first(['road', 'pedestrian', 'footway']),
+      doorNo: first(['house_number']),
+      displayAddress: (data['display_name'] ?? '').toString(),
+    );
+  }
+}
+
+/// Parts of an address as OpenStreetMap names them.
+class _AddressFields {
+  final String city;
+  final String district;
+  final String neighborhood;
+  final String street;
+  final String doorNo;
+  final String displayAddress;
+
+  const _AddressFields({
+    this.city = '',
+    this.district = '',
+    this.neighborhood = '',
+    this.street = '',
+    this.doorNo = '',
+    this.displayAddress = '',
+  });
 }

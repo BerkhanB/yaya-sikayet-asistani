@@ -40,11 +40,13 @@ dependencies:
   shared_preferences: ^2.5.6
   http: ^1.7.0
   geolocator: ^14.2.0
-  geocoding: ^5.1.0
   exif: ^3.3.0
   image_picker: ^1.2.4
   url_launcher: ^6.3.3
-  google_mlkit_text_recognition: ^1.0.3
+  # Reads plates (lib/data/alpr). 1.10.0 brings ONNX Runtime 1.28.0; 1.32.0
+  # reports usage to Microsoft, so look for "OneCollector" in
+  # libonnxruntime.so before raising this.
+  flutter_onnxruntime: 1.10.0
   receive_sharing_intent: ^1.9.0
   webview_flutter: ^4.14.1
   webview_flutter_android: ^4.14.1
@@ -81,6 +83,8 @@ flutter:
     - assets/geo/
     - assets/geo/istanbul_streets/
     - assets/adapters/
+    - assets/models/plate_detector.onnx
+    - assets/models/plate_ocr.onnx
 
   # To add assets to your application, add an assets section, like this:
   # assets:

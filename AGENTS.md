@@ -22,16 +22,17 @@ Bu kurallar **hiçbir koşulda esnetilemez**:
 2. **e-Devlet / Resmi Kimlik Bilgisi Saklanmaz:** CİMER gibi e-Devlet girişi gerektiren sistemlerde şifre/giriş otomasyonu yapılmaz; kullanıcı resmi oturumu kendisi açar.
 3. **Kişisel Veri Cihazda Kalır (Zero-Backend PII):** T.C. Kimlik No, doğum tarihi, telefon, adres ve şikayet geçmişi hiçbir harici sunucuya gönderilmez. Yerel güvenli depolama kullanılır.
 4. **Gerçek Kişisel Veri Repoya Girmez:** Testlerde sadece sahte/örnek veriler kullanılır. Üst dizindeki `personal_info.json` dosyası okunmaz veya kopyalanmaz.
-5. **Ücretli Harici API Zorunluluğu Yok:** Konum (EXIF + OS Geocoder / OSM Nominatim), plaka tanıma (on-device ML Kit) ve şablon metin üretimi varsayılan olarak **sıfır API maliyetiyle** çalışmalıdır.
+5. **Ücretli Harici API Zorunluluğu Yok:** Konum (EXIF + GPS + OSM Nominatim), plaka tanıma (cihaz içi açık kaynak modeller) ve şablon metin üretimi varsayılan olarak **sıfır API maliyetiyle** çalışmalıdır.
+6. **Kullanım Verisi Gönderilmez:** Kullanım/hata verisi gönderen kütüphane (ML Kit, Firebase vb.) eklenmez (`no_tracking_libraries_test.dart`).
 
 ## 3. Mimari İlkeler (Bozulmaması Gereken Kontratlar)
 
 Tüm özellikler aşağıdaki modüler arayüzler üzerinden geliştirilir; UI widget'ları doğrudan platform/portal detayına bağlanmaz:
 
 1. **Platform Soyutlaması (Android + iOS + Web):**
-   - Native-only eklentiler (`dart:io`, `webview_flutter`, `google_mlkit_text_recognition`, `receive_sharing_intent`, `camera`, `geocoding`) yalnızca `*_mobile.dart` dosyalarında import edilir; Web karşılığı `*_stub.dart` / `*_web.dart`, seçim `*_factory.dart` koşullu export'u ile yapılır.
+   - Native-only eklentiler (`dart:io`, `webview_flutter`, `flutter_onnxruntime`, `receive_sharing_intent`, `camera`) yalnızca `*_mobile.dart` dosyalarında import edilir; Web karşılığı `*_stub.dart` / `*_web.dart`, seçim `*_factory.dart` koşullu export'u ile yapılır.
    - Her yetenek `lib/domain/services/service_interfaces.dart` içindeki bir arayüzün arkasında durur (`PlateRecognitionService`, `GeocodingService`, `ProfileRepository`, `HistoryRepository`, `ShareIntakeService`). Portal gönderimi ekran düzeyinde ayrılır (`PortalSubmissionScreen`, mobil/web).
-   - **Web (hafif mod) kuralı:** Uygulama Web'de derlendiğinde derleme hatası veya runtime crash vermemelidir. Web'de desteklenmeyen yetenekler (ör. cross-origin WebView JS enjeksiyonu, ML Kit) temiz fallback'e düşer (ör. *"Metni Kopyala & Portalı Aç"*, manuel plaka girişi).
+   - **Web (hafif mod) kuralı:** Uygulama Web'de derlendiğinde derleme hatası veya runtime crash vermemelidir. Web'de desteklenmeyen yetenekler (ör. cross-origin WebView JS enjeksiyonu, plaka modelleri) temiz fallback'e düşer (ör. *"Metni Kopyala & Portalı Aç"*, manuel plaka girişi).
 2. **Portal Adaptör Sistemi:**
    - Her resmi kurum (`besiktas_bel`, `ihbar_112`, ileride `ibb`, `cimer` vb.) `PortalAdapter` arayüzünü uygular ve kendi metadata + WebView JS betiğini taşır.
    - Yeni belediye/kurum eklemek çekirdek akışı değiştirmeden yalnızca yeni bir adaptör kaydetmekle mümkün olmalıdır. (Detay: `docs/PORTAL_ADAPTERS.md`)

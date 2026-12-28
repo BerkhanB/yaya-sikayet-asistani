@@ -8,12 +8,9 @@ class PlatformCapabilities {
   /// Web falls back to "Copy Text & Open Portal" due to browser SOP.
   static bool get supportsWebViewAutofill => !kIsWeb;
 
-  /// On-device Google ML Kit OCR runs on Android/iOS only.
+  /// The on-device plate reader runs on Android/iOS only.
   static bool get supportsOnDeviceAlpr => !kIsWeb;
 
   /// Native "Share Photo -> App" intent runs on Android/iOS.
   static bool get supportsNativeShareIntake => !kIsWeb;
-
-  /// Native OS Geocoder (free, no rate limit) runs on Android/iOS.
-  static bool get supportsNativeGeocoder => !kIsWeb;
 }
