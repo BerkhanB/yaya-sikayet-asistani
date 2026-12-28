@@ -2,14 +2,14 @@
 
 ## Şu An (Aktif Durum)
 - **Aktif Faz:** Faz 1.5 (Güvenilirlik, Güvenlik & Saha Doğrulaması)
-- **Son Otomatik Doğrulama:** 2026-12-27, commit `259482a` — analiz temiz, 97 Flutter + 19 JS testi geçti. Güncel sonuç için `scripts/verify.ps1` çalıştır; test sayılarını başka belgeye kopyalama.
-- **Gerçek Cihaz Doğrulaması:** Beşiktaş kullanıcının telefonunda denendi (K3). 112 ve yeni eklenen portallar (ulakBELL, Universal, Esenler, CİMER, e-Devlet e-Belediye) için kayıtlı cihaz denemesi yok (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
-- **Bilinen Hatalar:** `docs/ACIK_SORUNLAR.md` — S-02 kapatıldı; kalan P0 maddeleri (`S-01`, `S-03`–`S-08`) kapanmadan gerçek başvuru yapılmamalı.
-- **Açık Dallar:** Yok — `fix/hardening-round2`, süreç düzeltme dalı (docs/surec-duzeltme) ve `feat/ulakbel-universal` `main` dalına birleştirildi.
+- **Son Otomatik Doğrulama:** 2026-12-28, `main` birleştirmesi — `scripts/verify.ps1`, Android profil derlemesi ve web derlemesi geçti. Test sayılarını başka belgeye kopyalama.
+- **Gerçek Cihaz Doğrulaması:** Beşiktaş kullanıcının telefonunda denendi (K3). Yeni arayüz ve 112 form doldurma telefonda kısmen denendi; açık kaynak plaka okuma 4 fotoğrafta denendi (4/4), adres arama ve sonraki adım oku henüz denenmedi. Diğer portallar için kayıtlı cihaz denemesi yok (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
+- **Bilinen Hatalar:** `docs/ACIK_SORUNLAR.md` — açık P0, P1 ve P2 maddesi yok; canlı portal denemeleri açık.
+- **Açık Dallar:** Yok — hızlı fotoğraf, yeni arayüz ve mağaza hazırlığı `main` dalında.
 - **Sıradaki Adımlar:**
-  1. Kalan P0 (`S-01`, `S-03`–`S-08`), ardından P1 hatalarını yeni `fix/` dalında testleriyle düzelt.
+  1. Yeni arayüzü, plaka okumayı ve adres aramayı gerçek telefonda dene.
   2. 112'yi ve yeni portalları gerçek Android cihazda dene (sahte başvuru göndermeden).
-  3. Kullanıcı onayıyla `main` dalını `origin`'e push et ve birleşmiş worktree'yi temizle.
+  3. Mağaza yayını: `docs/magaza/YAYIN_KILAVUZU.md` adımları (repo şimdilik gizli).
 - **Paralel:** Yeni portal ekleme hata düzeltmeleriyle birlikte sürer.
 
 ---
@@ -51,7 +51,7 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 - [x] **Fotoğrafla hızlı şikayet:** kamera düğmesi, plaka/konu sorusu, tek kontrol ekranı; paylaşılan fotoğraf yeni şikayet açar
 - [x] **Arayüz yenilemesi (28 Aralık şartnamesi):** plaka yalnızca konu önerir, özet satırlı kontrol ekranı, aranabilir konular ve geçmiş, kayıt ayrıntısı, alt sayfalı ayarlar, konusuz fotoğraflı taslak
 - [ ] Hızlı akışın ve yeni arayüzün gerçek cihaz denemesi (kamera, araç çerçevesi, harita, geçmişte galeri fotoğrafı)
-- [ ] `docs/ACIK_SORUNLAR.md` P0 ve P1 maddelerinin testleriyle kapatılması
+- [x] `docs/ACIK_SORUNLAR.md` P0 ve P1 maddelerinin testleriyle kapatılması
 - [x] Gerçek Android cihazda Beşiktaş Belediyesi denemesi (kullanıcı)
 - [ ] Gerçek Android cihazda 112 İhbar Web canlı form doldurma, dosya seçici ve CAPTCHA doğrulaması (sahte başvuru göndermeden)
 
@@ -62,7 +62,7 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 - [ ] iOS izin/yapılandırma düzenlemeleri (`Info.plist`, Share Extension) ve iOS derlemesi
 - [ ] Opsiyonel tamamen çevrimdışı Beşiktaş mahalle/sokak GeoJSON veritabanı & harita pin ince ayarı (`flutter_map`)
 - [ ] Release APK boyut optimizasyonu (`--split-per-abi`, R8/ProGuard)
-- [ ] Opsiyonel yüksek doğruluklu plaka tanıma desteği (on-device ONNX FastALPR veya yerel FastAPI köprüsü)
+- [x] Cihaz içi açık kaynak plaka tanıma (FastALPR modelleri, ONNX Runtime)
 
 ---
 
@@ -80,4 +80,6 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 - [x] **CİMER ve e-Devlet e-Belediye:** Manuel e-Devlet girişi (`authHostnames` sadece navigasyon), 1-dokunuş kopyala çipleri ve CİMER giriş sonrası `"Metni Doldur"` yardımcısı (kalan 6 İstanbul ilçesi + tüm Türkiye kapsandı)
 - [ ] İBB Web (`/yeni-basvuru` oturumlu alan incelemesi — şimdilik İBB WhatsApp 153 ve CİMER aktif)
 - [ ] Kullanıcıların onayladığı adres yazımlarını izinle ve anonim toplayıp `address_names.json`'a ekleme (sunucu gerekir)
-- [ ] Topluluk şablon paketleri ve mağaza dağıtım hazırlığı
+- [x] Mağaza dağıtım hazırlığı (lisans, gizlilik politikası, mağaza metinleri, yayın kılavuzu)
+- [ ] Google Play ve F-Droid başvurusu
+- [ ] Topluluk şablon paketleri

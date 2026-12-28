@@ -2,7 +2,7 @@
 
 Yaya güvenliği ve kent düzeni ihlallerini (kaldırım işgali, hatalı park, yaya geçidi / metal duba talebi, inşaat önü yaya yolu eksikliği, su birikintisi vb.) fotoğraf, konum ve doğrulanmış mevzuat şablonlarıyla hızlıca resmi kurumlara iletmeye yardımcı olan **cihaz-öncelikli, sunucusuz, Flutter tabanlı** mobil ve web uygulaması.
 
-> **Durum:** Kişisel PoC. Otomatik testler geçiyor, gerçek cihazda şimdilik yalnızca Beşiktaş denendi ve bilinen hatalar var: [docs/ACIK_SORUNLAR.md](docs/ACIK_SORUNLAR.md). Lisans henüz belirlenmedi.
+> **Durum:** Kişisel PoC. Otomatik testler geçiyor, gerçek cihazda şimdilik yalnızca Beşiktaş denendi ve bilinen hatalar var: [docs/ACIK_SORUNLAR.md](docs/ACIK_SORUNLAR.md). Resmi bir devlet uygulaması değildir.
 
 ## Temel Özellikler
 
@@ -19,7 +19,7 @@ Yaya güvenliği ve kent düzeni ihlallerini (kaldırım işgali, hatalı park, 
 
 ## Geliştirme ve Doğrulama
 
-Gereksinimler: Flutter 3.50.4, JDK 17, Node.js ve PowerShell 7 (`pwsh`).
+Gereksinimler: Flutter 3.50.4, JDK 17 veya 21 (yayın denetimi `lintVitalRelease` yalnızca 21 ile çalışır), Node.js ve PowerShell 7 (`pwsh`).
 
 ```powershell
 # Tüm denetimler: analiz, Flutter testleri, JS adaptör testleri, belge tutarlılığı
@@ -38,3 +38,9 @@ flutter build web --no-tree-shake-icons
 - [docs/PORTAL_ADAPTERS.md](docs/PORTAL_ADAPTERS.md) — Portal adaptör standardı
 - [docs/DECISIONS.md](docs/DECISIONS.md) — Alınan ürün ve mimari kararlar
 - [docs/ACIK_SORUNLAR.md](docs/ACIK_SORUNLAR.md) — Bilinen hatalar ve kabul ölçütleri
+- [docs/magaza/YAYIN_KILAVUZU.md](docs/magaza/YAYIN_KILAVUZU.md) — Google Play ve F-Droid yayın adımları
+- [docs/magaza/GIZLILIK_POLITIKASI.md](docs/magaza/GIZLILIK_POLITIKASI.md) — Gizlilik politikası
+
+## Lisans
+
+[GPL-3.0](LICENSE). Plaka modelleri: [assets/models/README.md](assets/models/README.md). Google'sız konum paketi (MIT): [third_party/geolocator_android/DEGISIKLIKLER.md](third_party/geolocator_android/DEGISIKLIKLER.md).

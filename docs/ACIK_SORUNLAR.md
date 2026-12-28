@@ -26,7 +26,7 @@ Açık P2 maddesi yok (S-25 – S-32 kapatıldı).
 
 - Üst klasördeki `personal_info.json` dosyasını kaldırmak ve OneDrive paylaşım ayarını kontrol etmek.
 - Uygulama başkalarına açılmadan önce S-33 akışını ve gizlilik metnini bir KVKK uzmanına kontrol ettirmek.
-- Lisans seçimi ve yaklaşık 84 MB'lık mevzuat PDF'lerinin depoda kalıp kalmayacağı.
+- Yaklaşık 84 MB'lık mevzuat PDF'lerinin depoda kalıp kalmayacağı.
 
 ## Yayin oncesi canli dogrulama (4b01ff2 sonrasi)
 
