@@ -113,6 +113,10 @@ abstract class GeocodingService {
     DateTime? takenAt,
     bool allowExternalService = false,
   });
+
+  /// Places matching a text the user submitted, best first. Uses an external
+  /// service, so call it only when the user allowed that.
+  Future<List<ResolvedAddress>> searchPlaces(String query);
 }
 
 /// Local-only encrypted profile storage.

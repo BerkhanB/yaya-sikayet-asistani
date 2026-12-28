@@ -1,3 +1,4 @@
+import '../../core/geo/geo_utils.dart';
 import '../../domain/models/complaint_draft.dart';
 import '../../domain/models/complaint_record.dart';
 import '../../domain/services/service_interfaces.dart';
@@ -33,12 +34,23 @@ class QuickAddress {
     this.origin = AddressOrigin.found,
   });
 
-  factory QuickAddress.found(ResolvedAddress found) {
-    final district = found.district.trim();
+  /// [neighborhoodsOf] gives a district's official names, so that "Caferağa
+  /// Mahallesi" and "CAFERAĞA" end up as the same neighbourhood.
+  factory QuickAddress.found(
+    ResolvedAddress found, {
+    required List<String> Function(String district) neighborhoodsOf,
+  }) {
+    final foundDistrict = found.district.trim();
+    final district = resolveIstanbulDistrict(foundDistrict) ?? foundDistrict;
+    final neighborhood = found.neighborhood.trim();
     return QuickAddress(
       city: found.city.trim(),
-      district: resolveIstanbulDistrict(district) ?? district,
-      neighborhood: found.neighborhood.trim(),
+      district: district,
+      neighborhood: GeoUtils.matchOfficialNeighborhood(
+            neighborhood,
+            neighborhoodsOf(district),
+          ) ??
+          neighborhood,
       street: found.street.trim(),
       doorNo: found.doorNo.trim(),
       latitude: found.latitude,
@@ -78,6 +90,19 @@ class QuickAddress {
             : LocationSource.manual,
         origin: AddressOrigin.previousRecord,
       );
+
+  bool get isEmpty =>
+      district.isEmpty && neighborhood.isEmpty && street.isEmpty;
+
+  /// Street and door number, empty when no street is known.
+  String get place => [
+        if (street.isNotEmpty) street,
+        if (doorNo.isNotEmpty) 'No: $doorNo',
+      ].join(' ');
+
+  String get oneLine => [place, neighborhood, district, city]
+      .where((part) => part.isNotEmpty)
+      .join(', ');
 
   bool get isComplete =>
       city.isNotEmpty && district.isNotEmpty && neighborhood.isNotEmpty;

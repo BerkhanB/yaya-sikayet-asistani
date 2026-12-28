@@ -22,7 +22,7 @@ void main() {
       approvedAt: DateTime(2026, 12, 27),
       labelPreview: 'KVKK Aydınlatma Metni',
     );
-    await repo.recordApproval(rec);
+    await repo.record(rec);
 
     final loaded = await repo.loadAll();
     expect(loaded, hasLength(1));
@@ -66,9 +66,9 @@ void main() {
     );
     final a = record('a');
     final b = record('b');
-    await Future.wait([repo.recordApproval(a), repo.recordApproval(b)]);
+    await Future.wait([repo.record(a), repo.record(b)]);
     expect((await repo.loadAll()).map((r) => r.checkboxKey), unorderedEquals(['a','b']));
-    await Future.wait([repo.recordApproval(a), repo.revokeApproval(a.compositeKey)]);
+    await Future.wait([repo.record(a), repo.remove(a.compositeKey)]);
     expect((await repo.loadAll()).map((r) => r.checkboxKey), ['b']);
   });
 

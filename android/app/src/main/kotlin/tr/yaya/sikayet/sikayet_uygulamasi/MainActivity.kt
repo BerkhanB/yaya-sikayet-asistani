@@ -1,24 +1,24 @@
 package tr.yaya.sikayet.sikayet_uygulamasi
 
+import android.os.Bundle
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
+    private val galleryPhotos by lazy { GalleryPhotos(this) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        galleryPhotos
+        super.onCreate(savedInstanceState)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val messenger = flutterEngine.dartExecutor.binaryMessenger
-        MethodChannel(messenger, "${GalleryStrip.VIEW_TYPE}/support")
-            .setMethodCallHandler { call, result ->
-                if (call.method == "isSupported") {
-                    result.success(GalleryStrip.isSupported())
-                } else {
-                    result.notImplemented()
-                }
-            }
-        flutterEngine.platformViewsController.registry.registerViewFactory(
-            GalleryStrip.VIEW_TYPE,
-            GalleryStripFactory(this, messenger),
-        )
+        galleryPhotos.listen(flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun onDestroy() {
+        galleryPhotos.close()
+        super.onDestroy()
     }
 }

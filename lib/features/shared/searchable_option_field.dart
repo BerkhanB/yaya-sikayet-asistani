@@ -11,6 +11,7 @@ class SearchableOptionField extends StatefulWidget {
   final String labelText;
   final String? hintText;
   final String? helperText;
+  final String? errorText;
   final List<String> options;
   final List<String> prioritizedOptions;
   final bool isLoadingOptions;
@@ -26,6 +27,7 @@ class SearchableOptionField extends StatefulWidget {
     required this.labelText,
     this.hintText,
     this.helperText,
+    this.errorText,
     required this.options,
     this.prioritizedOptions = const [],
     this.isLoadingOptions = false,
@@ -128,7 +130,7 @@ class _SearchableOptionFieldState extends State<SearchableOptionField> {
             labelText: widget.labelText,
             hintText: widget.hintText,
             helperText: widget.helperText,
-            border: const OutlineInputBorder(),
+            errorText: widget.errorText,
             suffixIcon: IconButton(
               key: widget.dropdownButtonKey,
               tooltip: widget.pickerTitle,
@@ -153,7 +155,7 @@ class _SearchableOptionFieldState extends State<SearchableOptionField> {
                       padding: const EdgeInsets.only(right: 6),
                       child: ActionChip(
                         visualDensity: VisualDensity.compact,
-                        label: Text(s, style: const TextStyle(fontSize: 12)),
+                        label: Text(s),
                         onPressed: () {
                           _applySelection(s);
                           _focusNode.unfocus();
@@ -238,10 +240,7 @@ class _SearchableOptionPickerSheetState
                       children: [
                         Text(
                           widget.title,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w600),
+                          style: Theme.of(context).textTheme.titleMedium,
                         ),
                         if (widget.options.isNotEmpty)
                           Text(
@@ -252,6 +251,7 @@ class _SearchableOptionPickerSheetState
                     ),
                   ),
                   IconButton(
+                    tooltip: 'Kapat',
                     icon: const Icon(Icons.close),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
@@ -266,7 +266,6 @@ class _SearchableOptionPickerSheetState
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
                   hintText: widget.searchHint,
-                  border: const OutlineInputBorder(),
                   isDense: true,
                   suffixIcon: query.isEmpty
                       ? null

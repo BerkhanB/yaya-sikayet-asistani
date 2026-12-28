@@ -410,7 +410,7 @@ void main() {
   });
 
   group('AutofillExecutionReport.parse', () {
-    test('reports mandatory failure and counts field states accurately', () {
+    test('reports mandatory failure and names only the first problem', () {
       const json = '''
       {
         "ok": false,
@@ -424,8 +424,11 @@ void main() {
       ''';
       final report = AutofillExecutionReport.parse(json);
       expect(report.ok, isFalse);
-      expect(report.filledCount, 1);
-      expect(report.attentionCount, 2);
+      expect(report.problem!.key, 'street');
+      expect(
+        report.guidance,
+        'Cadde / Sokak: sayfada işaretli kutuyu tamamlayın.',
+      );
       expect(report.warnings, contains('Açıklama doldurulamadı'));
     });
   });

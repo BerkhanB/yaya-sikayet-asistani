@@ -87,6 +87,38 @@ void main() {
       expect(res.matched, 'BÜYÜKDERE CADDESİ');
     });
 
+    test('the last type word is the type, the ones before it are the name', () {
+      // Kept in step with test/adapters/js_adapters_test.mjs.
+      expect(
+        GeoUtils.parseStreetCanonical('Çınar Meydanı Sk'),
+        (core: 'CINAR MEYDANI', type: 'SOKAK'),
+      );
+      expect(
+        GeoUtils.parseStreetCanonical('Haraççı Yolu Çıkmazı'),
+        (core: 'HARACCI YOLU', type: 'CIKMAZI'),
+      );
+      expect(
+        GeoUtils.parseStreetCanonical('Meydan'),
+        (core: 'MEYDANI', type: null),
+      );
+    });
+
+    test('finds an official name that is written as one word', () {
+      final res = GeoUtils.matchOfficialStreet(
+        'Çınar Meydanı Sk',
+        const ['ÇINARMEYDANI SOKAK', 'BÜYÜKDERE CADDESİ'],
+      );
+      expect(res.matched, 'ÇINARMEYDANI SOKAK');
+    });
+
+    test('16/1 and 161 are two streets', () {
+      final res = GeoUtils.matchOfficialStreet('161 Sokak', const [
+        '16/1 SOKAK',
+        '161 SOKAK',
+      ]);
+      expect(res.matched, '161 SOKAK');
+    });
+
     test('flags ambiguity instead of picking first option when street type omitted',
         () {
       const options = ['BÜYÜKDERE SOKAK', 'BÜYÜKDERE CADDESİ'];

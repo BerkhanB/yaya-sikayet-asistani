@@ -60,6 +60,10 @@ class ComplaintTemplate {
   final String id;
   final String title;
   final String shortTitle;
+
+  /// Name on the app's own screens. [title] and [shortTitle] go to the official
+  /// sites and stay as they are.
+  final String label;
   final String category;
   final List<String> groupIds;
   final List<String> defaultPortals;
@@ -71,10 +75,20 @@ class ComplaintTemplate {
   final List<TemplateSubOption> subOptions;
   final String optionalPromptHint;
 
+  /// Main category the topic is listed under; a topic in several categories
+  /// belongs to its first one.
+  TemplateGroup? get mainGroup {
+    for (final group in kTemplateGroups) {
+      if (group.id == groupIds.firstOrNull) return group;
+    }
+    return null;
+  }
+
   const ComplaintTemplate({
     required this.id,
     required this.title,
     required this.shortTitle,
+    String? label,
     required this.category,
     this.groupIds = const [],
     required this.defaultPortals,
@@ -85,7 +99,7 @@ class ComplaintTemplate {
     this.portalBodyTemplates = const {},
     this.subOptions = const [],
     required this.optionalPromptHint,
-  });
+  }) : label = label ?? shortTitle;
 
   String templateForPortal(String? portalId) {
     if (portalId != null) {
@@ -130,6 +144,7 @@ class ComplaintTemplate {
       id: json['id'] as String,
       title: json['title'] as String,
       shortTitle: (json['shortTitle'] ?? json['title']) as String,
+      label: json['label'] as String?,
       category: json['category'] as String,
       groupIds: List<String>.from((json['groupIds'] ?? const []) as List),
       defaultPortals: List<String>.from(json['defaultPortals'] as List),

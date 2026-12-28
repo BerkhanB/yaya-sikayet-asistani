@@ -1,120 +1,14 @@
 (function (globalScope) {
   "use strict";
 
-  const STREET_TYPE_ALIASES = {
-    CD: "CADDESI",
-    CAD: "CADDESI",
-    CADDE: "CADDESI",
-    CADDESI: "CADDESI",
-    SK: "SOKAK",
-    SOK: "SOKAK",
-    SOKAK: "SOKAK",
-    SOKAGI: "SOKAK",
-    BLV: "BULVARI",
-    BUL: "BULVARI",
-    BULVAR: "BULVARI",
-    BULVARI: "BULVARI",
-    MEY: "MEYDANI",
-    MEYDAN: "MEYDANI",
-    MEYDANI: "MEYDANI",
-    CKM: "CIKMAZI",
-    CIKM: "CIKMAZI",
-    CIKMAZ: "CIKMAZI",
-    CIKMAZI: "CIKMAZI",
-    YOL: "YOLU",
-    YOLU: "YOLU",
-    GEC: "GECIDI",
-    GECIT: "GECIDI",
-    GECIDI: "GECIDI",
-    YKS: "YOKUSU",
-    YOKUS: "YOKUSU",
-    YOKUSU: "YOKUSU",
-  };
+  // Loaded before this script by the app; Node tests load it here.
+  const guide = globalScope.__sikayetGuide || require("./form_guide.js");
+  const { highlightField, clearElementGuide, clearGuides, goTo } = guide;
+  const { normAscii } = guide;
 
   function messageBridge() {
     return globalScope.__sikayetBridge ||
       (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
-  }
-
-  function normAscii(str) {
-    return String(str || "")
-      .replace(/[ıİ]/g, "I")
-      .replace(/[şŞ]/g, "S")
-      .replace(/[ğĞ]/g, "G")
-      .replace(/[üÜ]/g, "U")
-      .replace(/[öÖ]/g, "O")
-      .replace(/[çÇ]/g, "C")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toUpperCase()
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function normalizeNeighborhood(str) {
-    return normAscii(str)
-      .replace(/\b(MAHALLESI|MAHALLE|MAH\.?|MH\.?)\b/g, "")
-      .replace(/[^A-Z0-9\s]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function parseStreetCanonical(raw) {
-    const fold = normAscii(raw).replace(/[^A-Z0-9\s]/g, " ");
-    const tokens = fold.split(/\s+/).filter(Boolean);
-    let streetType = null;
-    const coreTokens = [];
-    for (const t of tokens) {
-      if (STREET_TYPE_ALIASES[t]) {
-        if (!streetType) streetType = STREET_TYPE_ALIASES[t];
-      } else {
-        coreTokens.push(t);
-      }
-    }
-    return { core: coreTokens.join(" "), type: streetType };
-  }
-
-  function pickBestStreetOption(rawQuery, optionTexts) {
-    const q = parseStreetCanonical(rawQuery);
-    if (!q.core || !optionTexts || optionTexts.length === 0) {
-      return { status: "missing", index: -1, candidates: [] };
-    }
-
-    const scored = [];
-    optionTexts.forEach((opt, index) => {
-      const o = parseStreetCanonical(opt);
-      if (!o.core) return;
-      let score = 0;
-      if (o.core === q.core) {
-        if (q.type && o.type === q.type) score = 100;
-        else if (!q.type) score = 80;
-        else score = 40;
-      } else if (o.core.includes(q.core) || q.core.includes(o.core)) {
-        if (q.type && o.type === q.type) score = 70;
-        else if (!q.type) score = 55;
-      }
-      if (score >= 55) scored.push({ opt, index, score });
-    });
-
-    if (scored.length === 0) {
-      return { status: "missing", index: -1, candidates: [] };
-    }
-    scored.sort((a, b) => b.score - a.score);
-    const topScore = scored[0].score;
-    const tied = scored.filter((s) => s.score === topScore);
-    if (tied.length > 1) {
-      return {
-        status: "ambiguous",
-        index: -1,
-        candidates: tied.map((t) => t.opt),
-      };
-    }
-    return {
-      status: "matched",
-      index: scored[0].index,
-      matchedText: scored[0].opt,
-      candidates: scored.map((s) => s.opt),
-    };
   }
 
   function sleep(ms) {
@@ -129,102 +23,6 @@
       await sleep(150);
     }
     return null;
-  }
-
-  let captchaWatcherId = null;
-
-  function stopCaptchaWatcher() {
-    if (captchaWatcherId !== null) {
-      clearInterval(captchaWatcherId);
-      captchaWatcherId = null;
-    }
-  }
-
-  function clearGuides() {
-    stopCaptchaWatcher();
-    if (typeof document === "undefined") return;
-    document.querySelectorAll(".sikayet-guide-pill").forEach((el) => el.remove());
-    document.querySelectorAll("[data-sikayet-highlighted]").forEach((el) => {
-      if (el.style) {
-        el.style.outline = "";
-        el.style.outlineOffset = "";
-        el.style.boxShadow = "";
-        el.style.borderRadius = "";
-      }
-      if (typeof el.removeAttribute === "function") {
-        el.removeAttribute("data-sikayet-highlighted");
-      }
-    });
-  }
-
-  function clearElementGuide(el) {
-    if (!el) return;
-    if (
-      el.previousElementSibling &&
-      el.previousElementSibling.classList?.contains("sikayet-guide-pill")
-    ) {
-      el.previousElementSibling.remove();
-    }
-    if (el.style) {
-      el.style.outline = "";
-      el.style.outlineOffset = "";
-      el.style.boxShadow = "";
-      el.style.borderRadius = "";
-    }
-    if (typeof el.removeAttribute === "function") {
-      el.removeAttribute("data-sikayet-highlighted");
-    }
-  }
-
-  function scrollToElement(el) {
-    if (!el || typeof el.scrollIntoView !== "function") return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    if (typeof window !== "undefined" && typeof setTimeout === "function") {
-      setTimeout(() => {
-        if (typeof el.scrollIntoView === "function") {
-          el.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
-      }, 350);
-    }
-  }
-
-  function highlightField(el, message, kind) {
-    if (!el || typeof document === "undefined" || !document.createElement) return;
-    const palette =
-      kind === "photo"
-        ? { border: "#0277BD", bg: "#0277BD", glow: "rgba(2,119,189,0.22)" }
-        : kind === "success"
-        ? { border: "#2E7D32", bg: "#2E7D32", glow: "rgba(46,125,50,0.20)" }
-        : { border: "#E65100", bg: "#E65100", glow: "rgba(230,81,0,0.25)" };
-
-    if (typeof el.setAttribute === "function") {
-      el.setAttribute("data-sikayet-highlighted", kind || "warn");
-    }
-    if (el.style) {
-      el.style.outline = "3px solid " + palette.border;
-      el.style.outlineOffset = "2px";
-      el.style.borderRadius = "6px";
-      el.style.boxShadow = "0 0 0 5px " + palette.glow;
-    }
-
-    if (
-      el.previousElementSibling &&
-      el.previousElementSibling.classList?.contains("sikayet-guide-pill")
-    ) {
-      el.previousElementSibling.remove();
-    }
-
-    const pill = document.createElement("div");
-    pill.className = "sikayet-guide-pill";
-    pill.textContent = message;
-    pill.style.cssText =
-      "display:block;clear:both;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
-      "background:" + palette.bg + ";color:#fff;font-size:13px;font-weight:600;" +
-      "line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,0.20);z-index:9999;";
-
-    if (el.parentNode && el.parentNode.insertBefore) {
-      el.parentNode.insertBefore(pill, el);
-    }
   }
 
   function isCaptchaSolved() {
@@ -302,7 +100,7 @@
         document.querySelectorAll('[data-sikayet-highlighted="warn"]')
       );
       for (const el of warned) {
-        if (!isElementVisible(el)) continue;
+        if (!isElementVisible(el) || guide.isLedTo(el)) continue;
         const msg =
           el.previousElementSibling && el.previousElementSibling.textContent
             ? String(el.previousElementSibling.textContent).trim()
@@ -329,87 +127,34 @@
       }
     }
 
-    const submitBtn = findSubmitButton();
-    if (
-      submitBtn &&
-      (submitBtn.disabled === true ||
-        submitBtn.getAttribute?.("aria-disabled") === "true")
-    ) {
-      return {
-        element: submitBtn,
-        message:
-          "⚠️ Gönder butonu henüz aktif değil — sayfadaki eksik alanları ve onay kutularını tamamlayın",
-      };
-    }
-
     return null;
   }
 
-  let lastShownIssueEl = null;
-  let lastShownIssueMsg = "";
-
-  function transitionCaptchaToSubmit(captchaBox, requiresSmsOtp) {
-    if (!isCaptchaSolved()) return false;
-    clearElementGuide(captchaBox);
-    const issue = findPageIssue();
-    if (issue && issue.element) {
-      if (issue.element !== lastShownIssueEl || issue.message !== lastShownIssueMsg) {
-        lastShownIssueEl = issue.element;
-        lastShownIssueMsg = issue.message;
-        highlightField(issue.element, issue.message, "warn");
-        scrollToElement(issue.element);
-      }
-      return false;
-    }
-    lastShownIssueEl = null;
-    lastShownIssueMsg = "";
-    stopCaptchaWatcher();
-    const submitBtn = findSubmitButton();
-    if (submitBtn) {
-      const submitMsg = requiresSmsOtp
-        ? '✅ "Ben robot değilim" tamamlandı — SMS doğrulamasını tamamlayıp "Gönder" butonuna basın'
-        : '✅ Doğrulama tamamlandı — "Gönder" butonuna basıp başvuruyu gönderin';
-      highlightField(submitBtn, submitMsg, "success");
-      scrollToElement(submitBtn);
-    }
-    return true;
-  }
-
+  /** What only the user can do, one step after the other. */
   function highlightCaptchaBox(requiresSmsOtp) {
-    stopCaptchaWatcher();
-    lastShownIssueEl = null;
-    lastShownIssueMsg = "";
     if (typeof document === "undefined") return null;
-    const iframe = document.querySelector('iframe[src*="recaptcha"]');
-    const box =
-      document.querySelector(".g-recaptcha") ||
-      iframe?.parentElement?.parentElement ||
-      iframe?.parentElement ||
-      iframe;
-    if (!box) return null;
-    if (transitionCaptchaToSubmit(box, requiresSmsOtp)) {
-      return findSubmitButton() || box;
-    }
-    if (!isCaptchaSolved()) {
-      const msg = requiresSmsOtp
+    return guide.leadToSubmit({
+      findIssue: findPageIssue,
+      findCaptcha() {
+        const iframe = document.querySelector('iframe[src*="recaptcha"]');
+        return (
+          document.querySelector(".g-recaptcha") ||
+          iframe?.parentElement?.parentElement ||
+          iframe?.parentElement ||
+          iframe
+        );
+      },
+      isSolved: isCaptchaSolved,
+      findSubmit: findSubmitButton,
+      captchaMessage: requiresSmsOtp
         ? '🤖 SMS doğrulamasını ve "Ben robot değilim" kontrolünü tamamlayıp Gönder\'e basın'
-        : '🤖 "Ben robot değilim" doğrulamasını işaretleyip Gönder\'e basın';
-      highlightField(box, msg, "success");
-      scrollToElement(box);
-    }
-    if (typeof setInterval === "function") {
-      let ticks = 0;
-      captchaWatcherId = setInterval(() => {
-        ticks++;
-        if (transitionCaptchaToSubmit(box, requiresSmsOtp) || ticks >= 750) {
-          stopCaptchaWatcher();
-        }
-      }, 400);
-      if (captchaWatcherId && typeof captchaWatcherId.unref === "function") {
-        captchaWatcherId.unref();
-      }
-    }
-    return box;
+        : '🤖 "Ben robot değilim" doğrulamasını işaretleyip Gönder\'e basın',
+      submitMessage: requiresSmsOtp
+        ? '✅ "Ben robot değilim" tamamlandı — SMS doğrulamasını tamamlayıp "Gönder" butonuna basın'
+        : '✅ Doğrulama tamamlandı — "Gönder" butonuna basıp başvuruyu gönderin',
+      disabledMessage:
+        "⚠️ Gönder butonu henüz aktif değil — sayfadaki eksik alanları ve onay kutularını tamamlayın",
+    });
   }
 
   function highlightPhotoUploadButton(photoCount, alreadyUploaded, requiresSmsOtp) {
@@ -494,48 +239,22 @@
     }
   }
 
-  function selectByNormalizedText(selectEl, rawQuery, isNeighborhood) {
-    if (!selectEl || !rawQuery) return { status: "skipped", detail: "" };
-    const options = Array.from(selectEl.options || []);
-    if (options.length === 0) return { status: "missing", detail: "Seçenek yok" };
-
-    const normFn = isNeighborhood ? normalizeNeighborhood : normAscii;
-    const qNorm = normFn(rawQuery);
-    if (!qNorm) return { status: "skipped", detail: "" };
-
-    const validOpts = options.filter((o) => {
+  /** Chooses an address in a native list; [guide] asks when it is not there. */
+  function selectAddress(selectEl, wanted, isStreet) {
+    const options = Array.from(selectEl.options || []).filter((o) => {
       const txt = normAscii(o.textContent);
       return txt && txt !== "SECINIZ" && o.value !== "";
     });
-
-    const exact = validOpts.filter((o) => normFn(o.textContent) === qNorm);
-    if (exact.length === 1) {
-      selectEl.value = exact[0].value;
+    const texts = options.map((o) => o.textContent.trim());
+    const match = guide.matchAddress(wanted, texts, isStreet);
+    if (match.status !== "matched") return guide.unmatched(match, wanted);
+    const { value } = options[match.index];
+    // Choosing it again would empty the lists below it.
+    if (selectEl.value !== value) {
+      selectEl.value = value;
       triggerSelectChange(selectEl);
-      return { status: "filled", detail: exact[0].textContent.trim() };
     }
-
-    const partial = validOpts.filter((o) => {
-      const n = normFn(o.textContent);
-      return n.includes(qNorm) || qNorm.includes(n);
-    });
-    if (partial.length === 1) {
-      selectEl.value = partial[0].value;
-      triggerSelectChange(selectEl);
-      return { status: "filled", detail: partial[0].textContent.trim() };
-    }
-    if (partial.length > 1) {
-      return {
-        status: "ambiguous",
-        detail:
-          "Birden fazla eşleşme: " +
-          partial
-            .slice(0, 3)
-            .map((o) => o.textContent.trim())
-            .join(", "),
-      };
-    }
-    return { status: "missing", detail: "Eşleşme yok: " + rawQuery };
+    return { status: "filled", detail: match.text };
   }
 
   async function waitForSelectOptions(selectEl, minCount, timeoutMs) {
@@ -549,66 +268,11 @@
     return false;
   }
 
-  function selectStreetOption(selectEl, rawQuery) {
-    if (!selectEl || !rawQuery) return { status: "skipped", detail: "" };
-    const options = Array.from(selectEl.options || []).filter((o) => {
-      const txt = normAscii(o.textContent);
-      return txt && txt !== "SECINIZ" && o.value !== "";
-    });
-    if (options.length === 0) return { status: "missing", detail: "Sokak listesi boş" };
-
-    const texts = options.map((o) => (o.textContent || "").trim());
-    const picked = pickBestStreetOption(rawQuery, texts);
-    if (picked.status === "matched" && options[picked.index]) {
-      selectEl.value = options[picked.index].value;
-      triggerSelectChange(selectEl);
-      return { status: "filled", detail: picked.matchedText };
-    }
-    if (picked.status === "ambiguous") {
-      return {
-        status: "ambiguous",
-        detail: "Birden fazla eşleşme: " + picked.candidates.slice(0, 3).join(", "),
-      };
-    }
-    return { status: "missing", detail: "Eşleşen sokak yok: " + rawQuery };
-  }
-
   async function runAutofill(payload) {
     clearGuides();
-    const fields = [];
-    const warnings = [];
-    const filled = [];
-    const skipped = [];
-    const problemFields = [];
-    const fieldTargets = Object.create(null);
-    globalScope.__sikayetFieldTargets = fieldTargets;
-    let firstProblem = null;
-
-    function record(key, label, status, mandatory, detail, element, actionHint) {
-      fields.push({ key, label, status, mandatory, detail: detail || "" });
-      if (status === "filled") filled.push(key);
-      else skipped.push(key);
-
-      const msg =
-        actionHint ||
-        "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : "");
-      if (element) {
-        fieldTargets[key] = {
-          element,
-          message: msg,
-          kind: status === "photo" ? "photo" : "warn",
-        };
-      }
-
-      if (status === "missing" || status === "ambiguous") {
-        warnings.push(label + (detail ? ": " + detail : " doldurulamadı"));
-        if (element) {
-          const item = { key, label, element, message: msg };
-          problemFields.push(item);
-          if (!firstProblem) firstProblem = item;
-        }
-      }
-    }
+    const run = guide.startRun(payload, runAutofill);
+    const { record } = run;
+    const fill = (el, value) => guide.isWritten(el, payload) || setInputValue(el, value);
 
     try {
       const readyEl = await waitForSelector(
@@ -617,13 +281,9 @@
       );
       if (!readyEl) {
         const portalLabel = payload.portalName || "Belediye";
-        return JSON.stringify({
+        return run.report({
           ok: false,
           error: portalLabel + " form alanları yüklenmedi (sayfa yapısı değişmiş olabilir).",
-          fields,
-          filled,
-          skipped,
-          warnings: ["Form alanları zaman aşımına uğradı."],
         });
       }
 
@@ -632,7 +292,7 @@
       record(
         "firstName",
         "Ad",
-        setInputValue(firstNameEl, payload.firstName) ? "filled" : "missing",
+        fill(firstNameEl, payload.firstName) ? "filled" : "missing",
         true,
         "",
         firstNameEl
@@ -642,7 +302,7 @@
       record(
         "lastName",
         "Soyad",
-        setInputValue(lastNameEl, payload.lastName) ? "filled" : "missing",
+        fill(lastNameEl, payload.lastName) ? "filled" : "missing",
         true,
         "",
         lastNameEl
@@ -652,7 +312,7 @@
       record(
         "identityNumber",
         "T.C. Kimlik No",
-        setInputValue(tcEl, payload.identityNumber) ? "filled" : "missing",
+        fill(tcEl, payload.identityNumber) ? "filled" : "missing",
         true,
         "",
         tcEl
@@ -662,7 +322,7 @@
       record(
         "phone",
         "Cep Telefonu",
-        setInputValue(phoneEl, payload.phone) ? "filled" : "missing",
+        fill(phoneEl, payload.phone) ? "filled" : "missing",
         true,
         "",
         phoneEl
@@ -673,7 +333,7 @@
         record(
           "email",
           "E-Posta",
-          setInputValue(emailEl, payload.email) ? "filled" : "missing",
+          fill(emailEl, payload.email) ? "filled" : "missing",
           false,
           "",
           emailEl
@@ -685,7 +345,7 @@
         record(
           "birthDate",
           "Doğum Tarihi",
-          setInputValue(dobEl, payload.birthDate) ? "filled" : "missing",
+          fill(dobEl, payload.birthDate) ? "filled" : "missing",
           false,
           payload.birthDate,
           dobEl
@@ -695,14 +355,23 @@
       // 2. İlçe / Mahalle / Cadde-Sokak (kademeli AJAX select)
       const districtSel = document.getElementById("KonumAddress_IlceKodu");
       if (districtSel && payload.district) {
-        const dRes = selectByNormalizedText(districtSel, payload.district, false);
-        record("district", "İlçe", dRes.status, false, dRes.detail, districtSel);
+        const dRes = selectAddress(districtSel, payload.district, false);
+        record(
+          "district",
+          "İlçe",
+          dRes.status,
+          false,
+          dRes.detail,
+          districtSel,
+          "",
+          guide.askAbout(payload.district, dRes)
+        );
       }
 
       const mahSel = document.getElementById("KonumAddress_MahalleKodu");
       let mahOk = false;
       if (mahSel && payload.neighborhood) {
-        const mRes = selectByNormalizedText(mahSel, payload.neighborhood, true);
+        const mRes = selectAddress(mahSel, payload.neighborhood, false);
         mahOk = mRes.status === "filled";
         record(
           "neighborhood",
@@ -710,7 +379,9 @@
           mRes.status,
           true,
           mRes.detail || payload.neighborhood,
-          mahSel
+          mahSel,
+          "",
+          guide.askAbout(payload.neighborhood, mRes)
         );
       } else if (payload.neighborhood) {
         record("neighborhood", "Mahalle", "missing", true, "Alan bulunamadı", mahSel);
@@ -724,16 +395,26 @@
         if (streetSel && mahOk) {
           const loaded = await waitForSelectOptions(streetSel, 2, 2500);
           if (loaded) {
-            const sRes = selectStreetOption(streetSel, payload.street);
-            if (sRes.status === "filled" || sRes.status === "ambiguous") {
-              record("street", "Cadde / Sokak", sRes.status, false, sRes.detail, streetSel);
+            const sRes = selectAddress(streetSel, payload.street, true);
+            // Without anything similar the street is written into the text field.
+            if (sRes.status !== "missing" || !streetText) {
+              record(
+                "street",
+                "Cadde / Sokak",
+                sRes.status,
+                false,
+                sRes.detail,
+                streetSel,
+                "",
+                guide.askAbout(payload.street, sRes)
+              );
               stHandled = true;
             }
           }
         }
 
         if (!stHandled && streetText) {
-          const ok = setInputValue(streetText, payload.street);
+          const ok = fill(streetText, payload.street);
           record("street", "Cadde / Sokak", ok ? "filled" : "missing", false, payload.street, streetText);
         } else if (!stHandled) {
           record("street", "Cadde / Sokak", "missing", false, "Eşleşen sokak yok: " + payload.street, streetSel);
@@ -745,7 +426,7 @@
         record(
           "doorNo",
           "Kapı No",
-          setInputValue(doorEl, payload.doorNo) ? "filled" : "missing",
+          fill(doorEl, payload.doorNo) ? "filled" : "missing",
           false,
           "",
           doorEl
@@ -758,7 +439,7 @@
         record(
           "subject",
           "Konu Başlığı",
-          setInputValue(subjectEl, payload.subject) ? "filled" : "missing",
+          fill(subjectEl, payload.subject) ? "filled" : "missing",
           false,
           "",
           subjectEl
@@ -772,7 +453,7 @@
       record(
         "description",
         "Açıklama",
-        setInputValue(descEl, payload.description) ? "filled" : "missing",
+        fill(descEl, payload.description) ? "filled" : "missing",
         true,
         "",
         descEl
@@ -827,7 +508,6 @@
       ).filter(
         (el) => el.id !== "uyrukCheckbox" && el.id !== "GizliSikayet"
       );
-      let uncheckedKvkkTarget = null;
       if (kvkkBoxes.length > 0) {
         const rememberedMap =
           payload.autoCheckConsents === true &&
@@ -920,18 +600,6 @@
               : "Daha önce onayladığınız için işaretlendi"
           );
         } else {
-          const firstUnchecked = kvkkBoxes.find((b) => !b.checked);
-          if (firstUnchecked) {
-            uncheckedKvkkTarget =
-              (firstUnchecked.closest && firstUnchecked.closest("label, .form-group, .checkbox, tr, .row")) ||
-              firstUnchecked.parentElement ||
-              firstUnchecked;
-            highlightField(
-              uncheckedKvkkTarget,
-              "⚠️ KVKK onay kutusunu işaretleyin (sonraki başvurularda otomatik hatırlanır)",
-              "warn"
-            );
-          }
           record(
             "kvkk",
             "KVKK Onayı",
@@ -951,13 +619,11 @@
         fileInputCheck?.dataset?.sikayetUploaded === "1" ||
         (fileInputCheck?.files && fileInputCheck.files.length > 0);
 
-      const photoEl = photosDone
-        ? null
-        : highlightPhotoUploadButton(
-            payload.photoCount || 0,
-            false,
-            payload.requiresSmsOtp === true
-          );
+      highlightPhotoUploadButton(
+        payload.photoCount || 0,
+        photosDone,
+        payload.requiresSmsOtp === true
+      );
 
       record(
         "photo",
@@ -991,44 +657,20 @@
           : "Doğrulamayı tamamlayıp Gönder'e basın"
       );
 
-      for (const p of problemFields) {
-        highlightField(p.element, p.message, "warn");
-      }
-      if (firstProblem && firstProblem.element) {
-        scrollToElement(firstProblem.element);
-      } else if (uncheckedKvkkTarget) {
-        scrollToElement(uncheckedKvkkTarget);
-      } else if (photoEl) {
-        scrollToElement(photoEl);
+      if (run.problems.length > 0) {
+        // Only the problem is marked, not what comes after it.
+        clearGuides();
+        run.leadToProblem();
       } else {
-        const captchaBox = highlightCaptchaBox(payload.requiresSmsOtp === true);
-        if (!captchaBox && descEl) {
-          scrollToElement(descEl);
-        }
+        const step = highlightCaptchaBox(payload.requiresSmsOtp === true);
+        if (!step) goTo(descEl);
       }
 
       enhanceOtpInputs();
 
-      const mandatoryFailed = fields.some(
-        (f) => f.mandatory && f.status !== "filled" && f.status !== "manual"
-      );
-
-      return JSON.stringify({
-        ok: !mandatoryFailed,
-        fields,
-        filled,
-        skipped,
-        warnings,
-      });
+      return run.report();
     } catch (err) {
-      return JSON.stringify({
-        ok: false,
-        error: String(err),
-        fields,
-        filled,
-        skipped,
-        warnings: [...warnings, String(err)],
-      });
+      return run.report({ ok: false, error: String(err) });
     }
   }
 
@@ -1058,31 +700,17 @@
   }
 
   globalScope.__sikayetAutofill = runAutofill;
-  globalScope.__sikayetFocusField = function (fieldKey) {
-    const entry =
-      globalScope.__sikayetFieldTargets &&
-      globalScope.__sikayetFieldTargets[fieldKey];
-    if (!entry || !entry.element) return false;
-    highlightField(entry.element, entry.message, entry.kind || "warn");
-    scrollToElement(entry.element);
-    return true;
-  };
   globalScope.__sikayetScrollToPhoto = function () {
     const fileInput =
       document.getElementById("file") ||
       document.querySelector('input[type="file"][name="file"], input[type="file"]');
     const target = fileInput?.closest("label") || fileInput?.parentElement || fileInput;
-    if (target && typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
+    goTo(target);
   };
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       normAscii,
-      normalizeNeighborhood,
-      parseStreetCanonical,
-      pickBestStreetOption,
       enhanceOtpInputs,
       runAutofill,
     };

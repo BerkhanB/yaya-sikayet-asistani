@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../core/validators/turkish_validators.dart';
 import '../data/alpr/plate_recognition_factory.dart';
 import '../data/enhancers/passthrough_enhancer.dart';
@@ -10,6 +12,7 @@ import '../data/geo/istanbul_address_directory.dart';
 import '../data/history/history_matcher.dart';
 import '../data/share/share_intake_factory.dart';
 import '../data/storage/aes_gcm_cipher.dart';
+import '../data/storage/address_alias_repository.dart';
 import '../data/storage/consent_memory_repository.dart';
 import '../data/storage/incident_photo_store_factory.dart';
 import '../data/storage/local_draft_repository.dart';
@@ -19,12 +22,14 @@ import '../data/storage/secure_kv_store.dart';
 import '../data/storage/webview_data_cleaner_factory.dart';
 import '../data/templates/keyword_template_matcher.dart';
 import '../data/templates/template_engine.dart';
+import '../domain/models/address_alias.dart';
 import '../domain/models/complaint_draft.dart';
 import '../domain/models/complaint_record.dart';
 import '../domain/models/complaint_template.dart';
 import '../domain/models/user_profile.dart';
 import '../domain/services/service_interfaces.dart';
 import '../portals/portal_registry.dart';
+import 'theme_settings.dart';
 
 class PhotoExifAnalysis {
   final DateTime? takenAt;
@@ -48,6 +53,7 @@ class AppController extends ChangeNotifier {
   final HistoryRepository historyRepo;
   final LocalDraftRepository draftRepo;
   final ConsentMemoryRepository consentRepo;
+  final AddressAliasRepository addressAliasRepo;
   final PlatformIncidentPhotoStore photoStore;
   final Future<void> Function() webViewDataCleaner;
   final TemplateEngine templateEngine;
@@ -58,8 +64,14 @@ class AppController extends ChangeNotifier {
   final IstanbulAddressDirectory addressDirectory;
   final ShareIntakeService shareIntakeService;
   final PortalRegistry portalRegistry;
+  final ThemeSettings theme = ThemeSettings();
+
+  static const _introSeenKey = 'intro_seen';
 
   bool isInitialized = false;
+
+  /// The user has not yet closed the short explanation on the start screen.
+  bool showsIntro = false;
   String? initError;
   String? lastPhotoPersistWarning;
   UserProfile profile = const UserProfile();
@@ -67,6 +79,9 @@ class AppController extends ChangeNotifier {
   List<String> besiktasNeighborhoods = const [];
   List<ComplaintRecord> history = const [];
   List<ConsentApprovalRecord> consentApprovals = const [];
+
+  /// Address names the user has approved on this phone.
+  List<AddressAlias> addressAliases = const [];
   SavedDraftEntry? pendingRecoveredDraft;
 
   List<String> pendingSharedPhotos = const [];
@@ -119,6 +134,7 @@ class AppController extends ChangeNotifier {
     if (draftErr != null && draftErr.isNotEmpty) warnings.add(draftErr);
     final consentErr = consentRepo.lastError;
     if (consentErr != null && consentErr.isNotEmpty) warnings.add(consentErr);
+    if (addressAliasRepo.lastError case final error?) warnings.add(error);
     if (warnings.isEmpty) return null;
     return warnings.join('\n');
   }
@@ -130,6 +146,7 @@ class AppController extends ChangeNotifier {
     required this.historyRepo,
     required this.draftRepo,
     required this.consentRepo,
+    required this.addressAliasRepo,
     required this.photoStore,
     required this.webViewDataCleaner,
     required this.templateEngine,
@@ -148,6 +165,7 @@ class AppController extends ChangeNotifier {
     HistoryRepository? historyRepo,
     LocalDraftRepository? draftRepo,
     ConsentMemoryRepository? consentRepo,
+    AddressAliasRepository? addressAliasRepo,
     PlatformIncidentPhotoStore? photoStore,
     Future<void> Function()? webViewDataCleaner,
     TemplateEngine? templateEngine,
@@ -172,6 +190,8 @@ class AppController extends ChangeNotifier {
           draftRepo ?? LocalDraftRepository(secureStore: store, cipher: cipher),
       consentRepo: consentRepo ??
           ConsentMemoryRepository(secureStore: store, cipher: cipher),
+      addressAliasRepo: addressAliasRepo ??
+          AddressAliasRepository(secureStore: store, cipher: cipher),
       photoStore: photoStore ?? PlatformIncidentPhotoStore(),
       webViewDataCleaner:
           webViewDataCleaner ?? (() => PlatformWebViewDataCleaner().clearAll()),
@@ -189,6 +209,9 @@ class AppController extends ChangeNotifier {
   Future<void> initialize() async {
     initError = null;
     try {
+      await theme.load();
+      final prefs = await SharedPreferences.getInstance();
+      showsIntro = !(prefs.getBool(_introSeenKey) ?? false);
       final results = await Future.wait([
         profileRepo.load(),
         templateEngine.loadTemplates(),
@@ -197,6 +220,8 @@ class AppController extends ChangeNotifier {
         draftRepo.loadIfFresh(),
         addressDirectory.loadNeighborhoods(),
         consentRepo.loadAll(),
+        addressAliasRepo.loadAll(),
+        addressDirectory.loadKnownNames(),
       ]);
 
       profile = results[0] as UserProfile;
@@ -205,6 +230,7 @@ class AppController extends ChangeNotifier {
       history = results[3] as List<ComplaintRecord>;
       pendingRecoveredDraft = results[4] as SavedDraftEntry?;
       consentApprovals = results[6] as List<ConsentApprovalRecord>;
+      addressAliases = results[7] as List<AddressAlias>;
 
       final defaultDist = profile.defaultDistrict.trim().isNotEmpty
           ? profile.defaultDistrict
@@ -226,12 +252,45 @@ class AppController extends ChangeNotifier {
         });
       }
 
+      await _releaseUnusedPhotoLinks();
       isInitialized = true;
       notifyListeners();
     } catch (e) {
       initError = 'Uygulama başlatılamadı: $e';
       notifyListeners();
     }
+  }
+
+  /// Keeps access only to gallery photos that a complaint still shows. When
+  /// the history could not be read, its links are unknown: then all stay.
+  Future<void> _releaseUnusedPhotoLinks() async {
+    final repo = historyRepo;
+    if ((repo is LocalHistoryRepository && repo.hasUnreadableData) ||
+        draftRepo.hasUnreadableData) {
+      return;
+    }
+    try {
+      await photoStore.releaseLinksExcept([
+        for (final record in history) ...record.photoPaths,
+        ...photoStore.linksOf(
+          pendingRecoveredDraft?.draft.photoPaths ?? const [],
+        ),
+      ]);
+    } catch (_) {
+      // Tried again at the next start.
+    }
+  }
+
+  /// Cleans up after a complaint that was sent or thrown away.
+  Future<void> discardWorkingPhotos(Iterable<String> paths) async {
+    // An unfinished complaint may use the same photo.
+    final needed = {...?pendingRecoveredDraft?.draft.photoPaths};
+    try {
+      await photoStore.deleteTemporary(paths.where((p) => !needed.contains(p)));
+    } catch (_) {
+      // Android empties its cache folder by itself, too.
+    }
+    await _releaseUnusedPhotoLinks();
   }
 
   List<String> consumePendingSharedPhotos() {
@@ -266,12 +325,36 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> recordConsentApproval(ConsentApprovalRecord record) => _mutateLocalData(() async {
-    consentApprovals = await consentRepo.recordApproval(record);
+    consentApprovals = await consentRepo.record(record);
     notifyListeners();
   });
 
   Future<void> revokeConsentApproval(String compositeKey) => _mutateLocalData(() async {
-    consentApprovals = await consentRepo.revokeApproval(compositeKey);
+    consentApprovals = await consentRepo.remove(compositeKey);
+    notifyListeners();
+  });
+
+  /// Ways of writing the names in this address: the app's own list and what
+  /// the user has approved before. Read by `assets/adapters/form_guide.js`.
+  Map<String, dynamic> addressNamesFor(ComplaintDraft draft) => {
+        'abbreviations': addressDirectory.nameAbbreviations,
+        'same': [
+          for (final alias in [
+            ...addressAliases,
+            ...addressDirectory.knownNames,
+          ])
+            if (alias.belongsTo(draft))
+              {'name': alias.name, 'official': alias.official},
+        ],
+      };
+
+  Future<void> rememberAddressAlias(AddressAlias alias) => _mutateLocalData(() async {
+    addressAliases = await addressAliasRepo.record(alias);
+    notifyListeners();
+  });
+
+  Future<void> forgetAddressAlias(String key) => _mutateLocalData(() async {
+    addressAliases = await addressAliasRepo.remove(key);
     notifyListeners();
   });
 
@@ -395,9 +478,11 @@ class AppController extends ChangeNotifier {
         profileCleared = await runStep('Profil deposu', profileRepo.clear);
         historyCleared = await runStep('Geçmiş deposu', historyRepo.clearAll);
         await runStep('KVKK onay kayıtları', consentRepo.clearAll);
+        await runStep('Hatırlanan adres adları', addressAliasRepo.clearAll);
         await runStep('Kayıtlı fotoğraflar', photoStore.clearAll);
-        await runStep('Geçici fotoğraflar', photoStore.clearTemporaryPhotos);
+        await runStep('Geçici fotoğraflar ve harita önbelleği', photoStore.clearTemporaryPhotos);
         await runStep('WebView oturum ve çerez verileri', webViewDataCleaner);
+        await runStep('Görünüm seçimi', theme.clear);
         await runStep('Güvenli anahtar deposu', secureStore.deleteAll);
         cipher?.clearCachedKey();
       });
@@ -408,6 +493,7 @@ class AppController extends ChangeNotifier {
         history = const [];
       }
       consentApprovals = const [];
+      addressAliases = const [];
       pendingRecoveredDraft = null;
       pendingSharedPhotos = const [];
       _dataWipeEpoch++;
@@ -418,6 +504,17 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> closeIntro() async {
+    showsIntro = false;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_introSeenKey, true);
+  }
+
+  /// Name of a topic on the app's screens; null for one that no longer exists.
+  String? topicLabel(String templateId) =>
+      templates.where((t) => t.id == templateId).firstOrNull?.label;
+
   ComplaintTemplate? templateById(String id) {
     for (final t in templates) {
       if (t.id == id) return t;
@@ -427,15 +524,29 @@ class AppController extends ChangeNotifier {
 
   /// Returns the user's most frequently used templates based on local history,
   /// padded with high-frequency defaults when history is sparse.
-  List<ComplaintTemplate> mostUsedTemplates({int limit = 4}) {
+  List<ComplaintTemplate> mostUsedTemplates({
+    int limit = 4,
+    bool onlyFromHistory = false,
+  }) {
     if (templates.isEmpty) return const [];
     final counts = <String, int>{};
+    final lastUsed = <String, DateTime>{};
     for (final rec in history) {
-      counts[rec.templateId] = (counts[rec.templateId] ?? 0) + 1;
+      final id = rec.templateId;
+      counts[id] = (counts[id] ?? 0) + 1;
+      final last = lastUsed[id];
+      if (last == null || rec.createdAt.isAfter(last)) {
+        lastUsed[id] = rec.createdAt;
+      }
     }
 
     final rankedIds = counts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
+      ..sort((a, b) {
+        final byCount = b.value.compareTo(a.value);
+        return byCount != 0
+            ? byCount
+            : lastUsed[b.key]!.compareTo(lastUsed[a.key]!);
+      });
 
     final result = <ComplaintTemplate>[];
     final added = <String>{};
@@ -454,6 +565,8 @@ class AppController extends ChangeNotifier {
     for (final entry in rankedIds) {
       addById(entry.key);
     }
+
+    if (onlyFromHistory) return result;
 
     const defaults = [
       'sidewalk_parking_vehicle',
@@ -640,6 +753,12 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  /// Empty until the user allows the map and address services.
+  Future<List<ResolvedAddress>> searchPlaces(String query) =>
+      profile.allowExternalGeocoding
+          ? geocodingService.searchPlaces(query)
+          : Future.value(const []);
+
   Future<ResolvedAddress?> detectCurrentGpsLocation() {
     return geocodingService.resolveCurrentLocation(
       besiktasNeighborhoods,
@@ -657,8 +776,8 @@ class AppController extends ChangeNotifier {
     return plateService.recognizePlateBoxesFromPath(path);
   }
 
-  /// Records a portal submission under a shared Incident (`incidentId`), copying
-  /// photos into private local app storage once so multi-portal submissions stay
+  /// Records a portal submission under a shared Incident (`incidentId`), linking
+  /// or copying its photos once so multi-portal submissions stay
   /// linked to the same real-world incident.
   Future<ComplaintRecord> recordIncidentSubmission({
     required String incidentId,
@@ -738,6 +857,7 @@ class AppController extends ChangeNotifier {
     await historyRepo.delete(id);
     await photoStore.deleteIncidentPhotos(id);
     history = await historyRepo.loadAll();
+    await _releaseUnusedPhotoLinks();
     notifyListeners();
   });
 
@@ -754,6 +874,7 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _shareSub?.cancel();
     shareIntakeService.dispose();
+    theme.dispose();
     super.dispose();
   }
 }

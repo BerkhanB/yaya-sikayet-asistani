@@ -1,0 +1,166 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/app_controller.dart';
+import '../../core/platform/biometric_auth_factory.dart';
+import '../../core/platform/platform_capabilities.dart';
+import '../../domain/models/user_profile.dart';
+import '../shared/app_widgets.dart';
+import '../shared/dialogs.dart';
+import 'identity_page.dart';
+
+/// Permissions and what the app remembers. Every switch counts at once.
+class PrivacyPage extends StatelessWidget {
+  final AppController controller;
+
+  const PrivacyPage({super.key, required this.controller});
+
+  Future<void> _apply(BuildContext context, UserProfile profile) =>
+      saveProfileOf(context, controller, profile, message: null);
+
+  Future<void> _changeBiometric(BuildContext context, bool on) async {
+    if (!on && controller.profile.idSerialNumber.trim().isNotEmpty) {
+      final authorized = await PlatformBiometricAuth().authenticate(
+        reason:
+            'Kimlik Seri No korumasını kapatmak için kimliğinizi doğrulayın',
+      );
+      if (!context.mounted || !authorized) return;
+    }
+    await _apply(
+      context,
+      controller.profile.copyWith(requireBiometricForSensitive: on),
+    );
+  }
+
+  void _showPolicy(BuildContext context) => tell(
+        context,
+        title: 'Gizlilik ve veri politikası',
+        message:
+            '• Bu uygulama resmi bir devlet uygulaması değildir ve hiçbir kurumla bağlantısı yoktur.\n'
+            '• Kişisel bilgileriniz, şikayet geçmişiniz, KVKK onay kayıtlarınız ve onayladığınız adres adları yalnızca cihazınızda AES-256-GCM ile şifreli olarak saklanır.\n'
+            '• Galeriden seçtiğiniz fotoğraf kopyalanmaz: geçmişte galerinizdeki aslı gösterilir, galeriden silerseniz geçmişte de görünmez. Uygulamanın kamerasıyla çekilen veya başka uygulamadan paylaşılan fotoğrafın tek bir kopyası uygulamada saklanır.\n'
+            '• Bulut yedeklemesi, reklam veya kullanım ölçümü yoktur.\n'
+            '• Plaka telefonda okunur; bunun için hiçbir yere veri gönderilmez.\n'
+            '• Veriler yalnızca sizin açık onayınızla seçtiğiniz resmi belediye portalına, WhatsApp hattına veya 112 İhbar ekranına aktarılır.\n'
+            '• Harita ve harici adres çözümleme (OpenStreetMap) varsayılan olarak kapalıdır; açtığınızda baktığınız yerin konumu, koordinat ve aradığınız adres gönderilir (© OpenStreetMap katkıda bulunanlar).\n'
+            '• "Tüm yerel verileri sil" düğmesiyle tüm kayıtları, fotoğrafları, şifreleme anahtarını, harita önbelleğini ve WebView çerezlerini tek seferde kalıcı olarak silebilirsiniz.',
+        button: 'Kapat',
+      );
+
+  Widget _buildRemembered({
+    required String title,
+    required String subtitle,
+    required String forgetLabel,
+    required VoidCallback onForget,
+  }) =>
+      ListTile(
+        title: Text(title),
+        subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: IconButton(
+          tooltip: forgetLabel,
+          icon: const Icon(Icons.delete_outline),
+          onPressed: onForget,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) => _build(context),
+      );
+
+  Widget _build(BuildContext context) {
+    final profile = controller.profile;
+    final approvals = controller.consentApprovals;
+    final aliases = controller.addressAliases;
+    return AppPage(
+      title: 'Gizlilik ve izinler',
+      children: [
+        RowsCard(
+          rows: [
+            for (final (title, subtitle, value, onChanged) in [
+              (
+                'Harita ve adres bulma',
+                'Haritada baktığınız yerin konumu, koordinat ve aradığınız adres OpenStreetMap\'e gönderilir. © OpenStreetMap katkıda bulunanlar',
+                profile.allowExternalGeocoding,
+                (bool on) => _apply(
+                      context,
+                      controller.profile.copyWith(allowExternalGeocoding: on),
+                    ),
+              ),
+              (
+                'Onayladığım KVKK kutularını hatırla',
+                'İlk başvuruda kutuyu kendiniz işaretlersiniz; aynı belediyede metin değişmedikçe sonrakilerde kendiliğinden işaretlenir.',
+                profile.autoCheckConsents,
+                (bool on) => _apply(
+                      context,
+                      controller.profile.copyWith(autoCheckConsents: on),
+                    ),
+              ),
+              (
+                '112 ile tam adresi paylaş',
+                'Kapalıyken 112 formuna yalnızca ilçeniz yazılır; açıkken varsayılan adresinizdeki açık adres paylaşılır.',
+                profile.shareFullAddressWith112,
+                (bool on) => _apply(
+                      context,
+                      controller.profile.copyWith(shareFullAddressWith112: on),
+                    ),
+              ),
+              if (!PlatformCapabilities.isWeb)
+                (
+                  'Seri No için parmak izi / ekran kilidi iste',
+                  'Seri No gösterilmeden veya CİMER formuna yazılmadan önce sorulur.',
+                  profile.requireBiometricForSensitive,
+                  (bool on) => _changeBiometric(context, on),
+                ),
+            ])
+              SwitchListTile(
+                title: Text(title),
+                subtitle: Text(subtitle),
+                value: value,
+                onChanged: onChanged,
+              ),
+          ],
+        ),
+        if (approvals.isNotEmpty) ...[
+          PartHeader('Hatırlanan KVKK onayları (${approvals.length})'),
+          RowsCard(
+            rows: [
+              for (final rec in approvals)
+                _buildRemembered(
+                  title:
+                      '${controller.portalRegistry.displayNameFor(rec.portalId)} • ${rec.formattedDate}',
+                  subtitle: rec.labelPreview.isNotEmpty
+                      ? rec.labelPreview
+                      : rec.checkboxKey,
+                  forgetLabel: 'Onayı unut',
+                  onForget: () =>
+                      controller.revokeConsentApproval(rec.compositeKey),
+                ),
+            ],
+          ),
+        ],
+        if (aliases.isNotEmpty) ...[
+          PartHeader('Hatırlanan adres adları (${aliases.length})'),
+          RowsCard(
+            rows: [
+              for (final alias in aliases)
+                _buildRemembered(
+                  title: alias.official,
+                  subtitle: [alias.name, alias.area]
+                      .where((part) => part.isNotEmpty)
+                      .join(' • '),
+                  forgetLabel: 'Adres adını unut',
+                  onForget: () => controller.forgetAddressAlias(alias.key),
+                ),
+            ],
+          ),
+        ],
+        OutlinedButton(
+          key: const ValueKey('privacy_policy_btn'),
+          onPressed: () => _showPolicy(context),
+          child: const Text('Gizlilik ve veri politikası'),
+        ),
+      ],
+    );
+  }
+}

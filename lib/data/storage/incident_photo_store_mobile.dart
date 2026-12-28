@@ -1,8 +1,11 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/platform/file_bytes_factory.dart';
 import '../../core/validators/safe_path_validator.dart';
+import 'gallery_photos_mobile.dart';
 
 class PhotoPersistResult {
   final List<String> savedPaths;
@@ -16,7 +19,11 @@ class PhotoPersistResult {
   });
 }
 
-/// Persists incident photos inside the app's private non-backed-up documents
+/// Keeps what an earlier complaint needs to show its photos. A photo chosen from
+/// the gallery is only linked; one that exists nowhere else (taken with the
+/// app's camera or shared by another app) is copied once.
+///
+/// Persists those copies inside the app's private non-backed-up documents
 /// directory using RELATIVE paths (S-26 iOS/Android update safety) and reports
 /// copy failures explicitly (S-23).
 class PlatformIncidentPhotoStore {
@@ -69,9 +76,6 @@ class PlatformIncidentPhotoStore {
     try {
       final root = await _rootDir();
       final incDir = Directory('${root.path}${Platform.pathSeparator}$incidentId');
-      if (!await incDir.exists()) {
-        await incDir.create(recursive: true);
-      }
       final saved = <String>[];
       var failedCount = 0;
       String? lastErr;
@@ -83,6 +87,11 @@ class PlatformIncidentPhotoStore {
           continue;
         }
         try {
+          final link = GalleryPhotos.linkOf(srcPath);
+          if (link != null && await GalleryPhotos.isReadable(link)) {
+            saved.add(link);
+            continue;
+          }
           final resolvedSrc = await resolvePhotoPath(srcPath) ?? srcPath;
           final srcFile = File(resolvedSrc);
           if (!await srcFile.exists()) {
@@ -95,6 +104,7 @@ class PlatformIncidentPhotoStore {
           final dstPath =
               '${incDir.path}${Platform.pathSeparator}photo_${i + 1}.$ext';
           if (resolvedSrc != dstPath) {
+            await incDir.create(recursive: true);
             await srcFile.copy(dstPath);
           }
           saved.add(relPath);
@@ -128,7 +138,43 @@ class PlatformIncidentPhotoStore {
     } catch (_) {}
   }
 
+  /// The picture of a stored photo, or null when it no longer exists.
+  Future<Uint8List?> loadPhoto(String storedPath, {required int maxSide}) async {
+    if (SafePathValidator.isGalleryLink(storedPath)) {
+      return GalleryPhotos.load(storedPath, maxSide: maxSide);
+    }
+    final path = await resolvePhotoPath(storedPath);
+    return path == null ? null : readLocalFileBytes(path);
+  }
+
+  /// Gives up access to gallery photos other than those in [stored].
+  Future<void> releaseLinksExcept(Iterable<String> stored) =>
+      GalleryPhotos.releaseExcept(stored.where(SafePathValidator.isGalleryLink));
+
+  /// Gallery links behind the temporary copies of an open complaint.
+  List<String> linksOf(Iterable<String> paths) =>
+      paths.map(GalleryPhotos.linkOf).nonNulls.toList();
+
+  /// Deletes temporary copies of a complaint that is finished or thrown away.
+  Future<void> deleteTemporary(Iterable<String> paths) async {
+    final temp = (await getTemporaryDirectory()).path;
+    for (final path in paths) {
+      if (!path.startsWith('$temp${Platform.pathSeparator}') ||
+          !SafePathValidator.isSafeImageFilePath(path)) {
+        continue;
+      }
+      final file = File(path);
+      if (!await file.exists()) continue;
+      await file.delete();
+      // The folder's name is the link, so it goes too.
+      if (GalleryPhotos.linkOf(path) != null) {
+        await file.parent.delete(recursive: true);
+      }
+    }
+  }
+
   Future<void> clearAll() async {
+    await GalleryPhotos.releaseExcept(const []);
     final root = await _rootDir();
     if (await root.exists()) {
       await root.delete(recursive: true);
@@ -141,6 +187,8 @@ class PlatformIncidentPhotoStore {
     if (!Platform.isAndroid && !Platform.isIOS) return;
     final tempDir = await getTemporaryDirectory();
     if (!await tempDir.exists()) return;
+    final gallery = Directory('${tempDir.path}${Platform.pathSeparator}gallery');
+    if (await gallery.exists()) await gallery.delete(recursive: true);
     final entries = await tempDir.list(recursive: true, followLinks: false).toList();
     for (final entity in entries) {
       if (entity is! File) continue;
@@ -152,7 +200,9 @@ class PlatformIncidentPhotoStore {
           lower.endsWith('.heic') ||
           lower.endsWith('.heif') ||
           lower.contains('image_picker');
-      if (isImage) {
+      // Stored map pictures show where the user has been looking.
+      final isMapCache = lower.contains('fm_cache');
+      if (isImage || isMapCache) {
         await entity.delete();
       }
     }

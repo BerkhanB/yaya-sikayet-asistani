@@ -19,10 +19,6 @@ enum PhotoLocationPolicy {
 
 /// Pure rules that decide what the photo-first flow asks next.
 class PhotoTriage {
-  /// Any readable plate in a valid photo triggers the parking question,
-  /// sorted relatively largest first (no minimum width threshold).
-  static const double prominentPlateRatio = 0.0;
-
   static const Duration freshPhotoAge = Duration(minutes: 10);
   static const Duration oldPhotoAge = Duration(hours: 6);
 
@@ -31,10 +27,11 @@ class PhotoTriage {
     return shorterSide <= 0 ? 0 : box.width / shorterSide;
   }
 
+  /// Any readable plate in a valid photo leads to the parking question.
   static bool isProminentPlate(DetectedPlateBox box) =>
       box.width > 0 && plateWidthRatio(box) > 0;
 
-  /// Prominent plates only, relatively largest first.
+  /// Usable plates only, relatively largest first.
   static List<DetectedPlateBox> prominentPlates(
     Iterable<DetectedPlateBox> boxes,
   ) =>

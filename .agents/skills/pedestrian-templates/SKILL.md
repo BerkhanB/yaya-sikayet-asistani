@@ -49,6 +49,7 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
   "id": "sidewalk_parking_vehicle",
   "title": "Kaldırım / Yaya Yolu Hatalı Park (Araç)",
   "shortTitle": "Kaldırıma Park",
+  "label": "Kaldırıma park",
   "category": "yaya_guvenligi",
   "groupIds": ["hatali_park", "kaldirim_isgali"],
   "defaultPortals": ["ihbar_112"],

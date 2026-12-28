@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 class PhotoPersistResult {
   final List<String> savedPaths;
   final int failedCount;
@@ -28,6 +30,15 @@ class PlatformIncidentPhotoStore {
       storedPath.isNotEmpty ? storedPath : null;
 
   Future<void> deleteIncidentPhotos(String incidentId) async {}
+
+  Future<Uint8List?> loadPhoto(String storedPath, {required int maxSide}) async =>
+      null;
+
+  Future<void> releaseLinksExcept(Iterable<String> stored) async {}
+
+  List<String> linksOf(Iterable<String> paths) => const [];
+
+  Future<void> deleteTemporary(Iterable<String> paths) async {}
 
   Future<void> clearAll() async {}
 

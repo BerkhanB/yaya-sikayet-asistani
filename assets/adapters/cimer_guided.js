@@ -1,6 +1,9 @@
 (function (globalScope) {
   "use strict";
 
+  const guide = globalScope.__sikayetGuide || require("./form_guide.js");
+  const { highlightField, clearElementGuide, clearGuides, goTo } = guide;
+
   function messageBridge() {
     return globalScope.__sikayetBridge ||
       (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
@@ -127,58 +130,6 @@
       document.querySelector('input[placeholder*="Kurum" i]');
     if (searchInput && isElementVisible(searchInput)) return { kind: "input", el: searchInput };
     return null;
-  }
-
-  function scrollToElement(el) {
-    if (!el || typeof el.scrollIntoView !== "function") return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    if (typeof window !== "undefined" && typeof setTimeout === "function") {
-      setTimeout(() => {
-        if (typeof el.scrollIntoView === "function") {
-          el.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
-      }, 350);
-    }
-  }
-
-  function clearElementGuide(el) {
-    if (!el) return;
-    if (
-      el.previousElementSibling &&
-      el.previousElementSibling.classList?.contains("sikayet-guide-pill")
-    ) {
-      el.previousElementSibling.remove();
-    }
-    if (el.style) {
-      el.style.outline = "";
-      el.style.outlineOffset = "";
-      el.style.boxShadow = "";
-      el.style.borderRadius = "";
-    }
-    if (typeof el.removeAttribute === "function") {
-      el.removeAttribute("data-sikayet-highlighted");
-    }
-  }
-
-  function clearAllGuides() {
-    stopYasalWatcher();
-    if (typeof document === "undefined") return;
-    if (typeof document.querySelectorAll === "function") {
-      document.querySelectorAll(".sikayet-guide-pill").forEach((el) => {
-        if (typeof el.remove === "function") el.remove();
-      });
-      document.querySelectorAll("[data-sikayet-highlighted]").forEach((el) => {
-        if (el.style) {
-          el.style.outline = "";
-          el.style.outlineOffset = "";
-          el.style.boxShadow = "";
-          el.style.borderRadius = "";
-        }
-        if (typeof el.removeAttribute === "function") {
-          el.removeAttribute("data-sikayet-highlighted");
-        }
-      });
-    }
   }
 
   let yasalWatcherId = null;
@@ -446,12 +397,12 @@
       stopYasalWatcher();
       clearElementGuide(container);
       if (submitBtn) {
-        highlightElement(
+        highlightField(
           submitBtn,
           '✅ Yasal Bilgilendirme onaylandı — "Başvuruyu Tamamla" butonuna basın',
-          "#2E7D32"
+          "success"
         );
-        scrollToElement(submitBtn);
+        goTo(submitBtn);
       }
       return true;
     }
@@ -497,12 +448,12 @@
       }
     }
 
-    highlightElement(
+    highlightField(
       container,
       "⚖️ Yasal Bilgilendirme metnini onaylayın (sonraki başvurularda hatırlanır)",
-      "#E65100"
+      "warn"
     );
-    scrollToElement(container);
+    goTo(container);
 
     if (typeof setInterval === "function") {
       let lastModalBtn = null;
@@ -515,12 +466,12 @@
         const modalInfo = findOpenYasalModalApproveButton();
         if (modalInfo && modalInfo.approveBtn && modalInfo.approveBtn !== lastModalBtn) {
           lastModalBtn = modalInfo.approveBtn;
-          highlightElement(
+          highlightField(
             modalInfo.approveBtn,
             "✅ Yasal Bilgilendirme'yi onaylamak için buraya dokunun",
-            "#2E7D32"
+            "success"
           );
-          scrollToElement(modalInfo.approveBtn);
+          goTo(modalInfo.approveBtn);
           if (
             typeof modalInfo.approveBtn.addEventListener === "function" &&
             !(modalInfo.approveBtn.dataset && modalInfo.approveBtn.dataset.sikayetYasalModalBound === "1")
@@ -631,34 +582,6 @@
       }
     }
     return false;
-  }
-
-  function highlightElement(el, message, color) {
-    if (!el || typeof document === "undefined" || !document.createElement) return;
-    if (typeof el.setAttribute === "function") {
-      el.setAttribute("data-sikayet-highlighted", "guide");
-    }
-    if (el.style) {
-      el.style.outline = "3px solid " + color;
-      el.style.outlineOffset = "2px";
-      el.style.borderRadius = "6px";
-    }
-    if (
-      el.previousElementSibling &&
-      el.previousElementSibling.classList?.contains("sikayet-guide-pill")
-    ) {
-      el.previousElementSibling.remove();
-    }
-    const pill = document.createElement("div");
-    pill.className = "sikayet-guide-pill";
-    pill.textContent = message;
-    pill.style.cssText =
-      "display:block;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
-      "background:" + color + ";color:#fff;font-size:13px;font-weight:600;" +
-      "line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,0.20);z-index:9999;";
-    if (el.parentNode && el.parentNode.insertBefore) {
-      el.parentNode.insertBefore(pill, el);
-    }
   }
 
   /**
@@ -864,7 +787,7 @@
             return { status: "filled", detail: chosen.text.trim() };
           }
         } else if (chosenList.length > 1) {
-          highlightElement(sel, "Birden fazla kurum eşleşti — lütfen seçin: " + query, "#E65100");
+          highlightField(sel, "Birden fazla kurum eşleşti — lütfen seçin: " + query, "warn");
           return { status: "ambiguous", detail: chosenList.length + " eşleşme" };
         }
       }
@@ -905,10 +828,10 @@
       return { status: "filled", detail: label };
     }
     if (matching.length > 1) {
-      highlightElement(input, "Birden fazla kurum eşleşti — lütfen listeden seçin", "#E65100");
+      highlightField(input, "Birden fazla kurum eşleşti — lütfen listeden seçin", "warn");
       return { status: "ambiguous", detail: matching.length + " eşleşme" };
     }
-    highlightElement(input, "Kurum otomatik seçilemedi — listeden seçin: " + query, "#E65100");
+    highlightField(input, "Kurum otomatik seçilemedi — listeden seçin: " + query, "warn");
     return { status: "manual", detail: "Arama yazıldı: " + query };
   }
 
@@ -957,7 +880,7 @@
       }
     } else {
       if (seriEl) {
-        highlightElement(seriEl, "Kimlik Seri No — Profil'den şifreli/biyometrik kaydedebilir veya elle girebilirsiniz", "#E65100");
+        highlightField(seriEl, "Kimlik Seri No — Profil'den şifreli/biyometrik kaydedebilir veya elle girebilirsiniz", "warn");
       }
       fields.push({
         key: "idSerial",
@@ -993,33 +916,33 @@
       const kvkkReady = !kvkkEl || kvkkEl.checked === true;
       if (!serialReady && seriEl) {
         if (sendOtpBtn) clearElementGuide(sendOtpBtn);
-        highlightElement(
+        highlightField(
           seriEl,
           "Kimlik Seri No — Profil'den şifreli/biyometrik kaydedebilir veya elle girebilirsiniz",
-          "#E65100"
+          "warn"
         );
-        scrollToElement(seriEl);
+        goTo(seriEl);
         return;
       }
       if (seriEl) clearElementGuide(seriEl);
       if (!kvkkReady && kvkkContainer) {
         if (sendOtpBtn) clearElementGuide(sendOtpBtn);
-        highlightElement(
+        highlightField(
           kvkkContainer,
           "⚠️ KVKK Metni kutusunu onaylayın (sonraki başvurularda otomatik hatırlanır)",
-          "#E65100"
+          "warn"
         );
-        scrollToElement(kvkkContainer);
+        goTo(kvkkContainer);
         return;
       }
       if (kvkkContainer) clearElementGuide(kvkkContainer);
       if (sendOtpBtn && isElementVisible(sendOtpBtn)) {
-        highlightElement(
+        highlightField(
           sendOtpBtn,
           '✅ Bilgiler hazır — "Onay kodu gönder" butonuna basın',
-          "#2E7D32"
+          "success"
         );
-        scrollToElement(sendOtpBtn);
+        goTo(sendOtpBtn);
       }
     }
 
@@ -1117,7 +1040,8 @@
         state.lastSavedPayload
       ) {
         state.lastKnownStep = current;
-        clearAllGuides();
+        stopYasalWatcher();
+        clearGuides();
         await sleep(250);
         const res = await runAutofill(state.lastSavedPayload);
         if (messageBridge() && messageBridge().postMessage) {
@@ -1146,12 +1070,12 @@
       return { hasVisible: true, target, pending: false };
     }
     if ((data.photoCount || 0) > 0) {
-      highlightElement(
+      highlightField(
         target,
         "📷 " + data.photoCount + ' fotoğrafınız hazır — "Dosya Seçiniz"e dokunun, otomatik eklenecek',
-        "#0277BD"
+        "photo"
       );
-      scrollToElement(target);
+      goTo(target);
       fields.push({ key: "photo", label: "Ek Dosya", status: "manual", mandatory: false, detail: data.photoCount + " fotoğraf hazır" });
       skipped.push("photo");
 
@@ -1186,8 +1110,8 @@
             }
             const nextBtn = findNextStepButton();
             if (nextBtn) {
-              highlightElement(nextBtn, "➡️ Dosya eklendi — hızlıca İleri'ye basın", "#2E7D32");
-              scrollToElement(nextBtn);
+              highlightField(nextBtn, "➡️ Dosya eklendi — hızlıca İleri'ye basın", "success");
+              goTo(nextBtn);
             }
           }
         });
@@ -1252,20 +1176,20 @@
           const ready = otpEl && String(otpEl.value || "").trim().length >= 6;
           if (ready && loginBtn) {
             if (otpEl) clearElementGuide(otpEl);
-            highlightElement(
+            highlightField(
               loginBtn,
               '✅ Onay kodu girildi — "Devam Et" butonuna basın',
-              "#2E7D32"
+              "success"
             );
-            scrollToElement(loginBtn);
+            goTo(loginBtn);
           } else if (otpEl) {
             if (loginBtn) clearElementGuide(loginBtn);
-            highlightElement(
+            highlightField(
               otpEl,
               "📱 SMS ile gelen 6 haneli onay kodunu girin",
-              "#0277BD"
+              "photo"
             );
-            scrollToElement(otpEl);
+            goTo(otpEl);
           }
         };
         updateOtpGuide();
@@ -1335,12 +1259,12 @@
 
         const nextBtn = findNextStepButton();
         if (nextBtn) {
-          highlightElement(
+          highlightField(
             nextBtn,
             '✅ Başvuru türü seçildi (' + chosenLabel + ') — "İleri" butonuna basın',
-            "#2E7D32"
+            "success"
           );
-          scrollToElement(nextBtn);
+          goTo(nextBtn);
         }
         ensureStepWatcher(data);
         return JSON.stringify({ ok: true, step, fields, filled, skipped, warnings });
@@ -1352,8 +1276,8 @@
         if (!fileRes.pending) {
           const nextBtn = findNextStepButton();
           if (nextBtn) {
-            highlightElement(nextBtn, "➡️ Dosyayı kontrol edip hızlıca İleri'ye basın", "#2E7D32");
-            scrollToElement(nextBtn);
+            highlightField(nextBtn, "➡️ Dosyayı kontrol edip hızlıca İleri'ye basın", "success");
+            goTo(nextBtn);
           }
         }
         ensureStepWatcher(data);
@@ -1386,8 +1310,8 @@
           !fileRes.pending &&
           (!yasalRes || yasalRes.status === "filled")
         ) {
-          highlightElement(submitBtn, '✅ Kurum seçildi — "Başvuruyu Tamamla" butonuna basın', "#2E7D32");
-          scrollToElement(submitBtn);
+          highlightField(submitBtn, '✅ Kurum seçildi — "Başvuruyu Tamamla" butonuna basın', "success");
+          goTo(submitBtn);
         }
         fields.push({ key: "submit", label: "Başvuruyu Onayla", status: "manual", mandatory: true, detail: "Seçili kurumu kontrol edip başvuruyu tamamlayın" });
         skipped.push("submit");
@@ -1443,10 +1367,10 @@
       if (!fileRes.pending && (!yasalRes || yasalRes.status === "filled")) {
         const nextBtn = findNextStepButton();
         if (nextBtn) {
-          highlightElement(nextBtn, "➡️ Metni kontrol edip hızlıca İleri'ye basın", "#2E7D32");
-          scrollToElement(nextBtn);
+          highlightField(nextBtn, "➡️ Metni kontrol edip hızlıca İleri'ye basın", "success");
+          goTo(nextBtn);
         } else if (descEl) {
-          scrollToElement(descEl);
+          goTo(descEl);
         }
       }
 
@@ -1478,7 +1402,7 @@
   globalScope.__sikayetScrollToPhoto = function () {
     const found = findVisibleFileUploadTarget();
     if (found && found.target) {
-      scrollToElement(found.target);
+      goTo(found.target);
     }
   };
 

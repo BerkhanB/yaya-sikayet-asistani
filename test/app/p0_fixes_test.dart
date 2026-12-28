@@ -15,7 +15,8 @@ import 'package:sikayet_uygulamasi/domain/models/complaint_record.dart';
 import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
 import 'package:sikayet_uygulamasi/domain/services/service_interfaces.dart';
 import 'package:sikayet_uygulamasi/features/quick/quick_address_editor.dart';
-import 'package:sikayet_uygulamasi/features/profile/profile_screen.dart';
+import 'package:sikayet_uygulamasi/features/settings/data_page.dart';
+import 'package:sikayet_uygulamasi/features/settings/identity_page.dart';
 import 'package:sikayet_uygulamasi/features/submission/portal_submission_result.dart';
 import 'package:sikayet_uygulamasi/features/submission/portal_webview_mobile.dart'
     as mobile_sub;
@@ -173,7 +174,7 @@ void main() {
     });
 
     testWidgets(
-        'S-08 widget: ProfileScreen shows error and keeps old profile when save fails',
+        'S-08 widget: IdentityPage shows error and keeps old profile when save fails',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
       final failingRepo = _FailingProfileRepository(shouldFailSave: false);
@@ -196,7 +197,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: ProfileScreen(controller: controller)),
+          home: IdentityPage(controller: controller),
         ),
       );
       await tester.pumpAndSettle();
@@ -205,7 +206,7 @@ void main() {
         find.widgetWithText(TextFormField, 'Ad *'),
         'Yeni',
       );
-      final saveBtn = find.text('Profili Şifreli Kaydet');
+      final saveBtn = find.text('Kaydet');
       await tester.scrollUntilVisible(
         saveBtn,
         200,
@@ -219,7 +220,7 @@ void main() {
     });
 
     testWidgets(
-        'S-07 widget: ProfileScreen reports partial wipe failure dialog',
+        'S-07 widget: DataPage reports partial wipe failure dialog',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
       final store = _FailingDeleteSecureStore()..failDeletes = true;
@@ -232,12 +233,12 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: ProfileScreen(controller: controller)),
+          home: DataPage(controller: controller),
         ),
       );
       await tester.pumpAndSettle();
 
-      final wipeBtn = find.text('Tüm Yerel Verileri Sil');
+      final wipeBtn = find.text('Tüm yerel verileri sil');
       await tester.scrollUntilVisible(
         wipeBtn,
         200,
@@ -246,10 +247,10 @@ void main() {
       await tester.tap(wipeBtn);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Hepsini Sil'));
+      await tester.tap(find.text('Hepsini sil'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Silme Kısmen Tamamlandı'), findsOneWidget);
+      expect(find.text('Silme kısmen tamamlandı'), findsOneWidget);
     });
   });
 
@@ -312,13 +313,13 @@ void main() {
       // Back without saving -> shows confirmation dialog, stays on screen when Kal tapped.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Portal Ekranından Çıkılsın mı?'), findsOneWidget);
+      expect(find.text('Portal ekranından çıkılsın mı?'), findsOneWidget);
       await tester.tap(find.text('Kal'));
       await tester.pumpAndSettle();
       expect(poppedResult, isNull);
 
       // Save first portal -> advances to second portal.
-      final save1Btn = find.text('Gönderdim — Sıradaki Kuruma Geç');
+      final save1Btn = find.text('Gönderdim — Sıradaki kuruma geç');
       await tester.scrollUntilVisible(
         save1Btn,
         200,
@@ -332,8 +333,8 @@ void main() {
       // Now exit before saving second portal -> partial save dialog.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Gönderimden Çıkılsın mı?'), findsOneWidget);
-      await tester.tap(find.text('Taslağı Koruyarak Çık'));
+      expect(find.text('Gönderimden çıkılsın mı?'), findsOneWidget);
+      await tester.tap(find.text('Taslağı koruyarak çık'));
       await tester.pumpAndSettle();
 
       expect(poppedResult, isNotNull);
@@ -431,11 +432,11 @@ void main() {
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Portal Ekranından Çıkılsın mı?'), findsOneWidget);
+      expect(find.text('Portal ekranından çıkılsın mı?'), findsOneWidget);
       await tester.tap(find.text('Kal'));
       await tester.pumpAndSettle();
 
-      final saveBtn = find.text('Gönderdim — Sıradaki Kuruma Geç');
+      final saveBtn = find.text('Gönderdim — Sıradaki kuruma geç');
       await tester.scrollUntilVisible(
         saveBtn,
         200,
@@ -446,8 +447,8 @@ void main() {
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Gönderimden Çıkılsın mı?'), findsOneWidget);
-      await tester.tap(find.text('Taslağı Koruyarak Çık'));
+      expect(find.text('Gönderimden çıkılsın mı?'), findsOneWidget);
+      await tester.tap(find.text('Taslağı koruyarak çık'));
       await tester.pumpAndSettle();
 
       expect(result, isNotNull);
@@ -533,7 +534,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.enterText(field, 'TRK-998877');
-      final saveBtn = find.text('Gönderdim — Geçmişe Kaydet');
+      final saveBtn = find.text('Gönderdim — Geçmişe kaydet');
       await tester.scrollUntilVisible(
         saveBtn,
         200,
@@ -595,7 +596,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final gpsBtn = find.text('GPS Bul');
+      final gpsBtn = find.text('Konumumu bul');
       await tester.ensureVisible(gpsBtn);
       await tester.tap(gpsBtn);
       await tester.pumpAndSettle();
@@ -654,6 +655,9 @@ class _FailingHistoryRepository implements HistoryRepository {
 class _StubGeocodingService implements GeocodingService {
   ResolvedAddress? nextGps;
   final List<ExifPhotoInfo> exifQueue = [];
+
+  @override
+  Future<List<ResolvedAddress>> searchPlaces(String query) async => const [];
 
   @override
   Future<ExifPhotoInfo> readPhotoExif(Uint8List imageBytes) async {

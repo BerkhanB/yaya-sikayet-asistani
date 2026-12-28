@@ -103,6 +103,16 @@ Yeni portal eklemek için diğerlerinin K3 olması beklenmez; yeni portal kendi 
   - Onay kutuları: `#kvkk1`, `#kvkk2`, `#kvkk3` — KVKK ve Açık Rıza onayları S-33 metin hash'i ile bir kere onaylanınca hatırlanır; doğruluk beyanı kutusu her zaman kullanıcıya bırakılır ve vurgulanıp kaydırılır
   - **hCaptcha:** `#h-captcha` (her zaman kullanıcıda); doğrulama tamamlansa bile sayfada görünür hata, eksik onay veya pasif gönderim butonu varsa **"İhbarı Gönder"**e yönlendirmez, önce ilgili sorunu gösterir
 - **JS Enjeksiyon Notu:** Next.js SPA adım geçişleri (`Devam Et`) tam sayfa yenileme yapmadığından `ihbar_112.js` adım geçişlerini otomatik algılayıp Adım 1 → Adım 2 → Adım 3'ü sırayla doldurur; alan adı `ihbar.ng112.gov.tr` dışına çıkarsa izleyiciyi durdurur.
+- **Geç Başlayan Sayfa:** Sayfa hazır HTML olarak gelir; İl alanı, sayfanın kendi kodu çalışmadan önce de etkin görünür ve sonra yenisiyle değiştirilir. Bu yüzden her açılır liste, sayfa yanıt verene kadar alan yeniden bulunarak denenir (İl en çok ~25 sn, diğerleri ~10 sn); kullanıcının seçtiği değer ezilmez.
+
+### Ortak Rehber: `assets/adapters/form_guide.js`
+- Her portal betiğinden önce yüklenir (`PortalSecurityGuard.formGuideAsset`); Türkçe ad eşleştirme ve kullanıcı yönlendirmesi yalnızca buradadır.
+- **Adres:** Yalnızca aynı ad veya bilinen bir yazımı kendiliğinden seçilir (`matchAddress` → `matched`; yalnız boşluk farkı da aynı addır, ama "16/1" ile "161" ayrı sokaktır). Benzer adlar (`close`, en çok 4) kutunun üstünde düğme olarak sorulur; kullanıcı onaylamadan seçilmez.
+- **Ortak yönlendirme:** Çerçeve, etiket, kaydırma ve ok yalnızca `form_guide.js` içindedir (`highlightField`, `clearElementGuide`, `goTo`); adaptör kendi kopyasını yazmaz. Doldurma bitince `leadToSubmit` eksik onay → fotoğraf → CAPTCHA → gönder sırasını izler: CAPTCHA çözülmeden pasif olan gönder butonu hata sayılmaz, hiçbir şeye basılmaz. Etikete `z-index` verilmez (112'de sitenin KVKK penceresinin önüne geçiyordu).
+- **Bilinen yazımlar:** `payload.addressNames` iki kaynaktan gelir (`AppController.addressNamesFor`): `assets/geo/address_names.json` (kısaltmalar + bilinen resmi farklar; yeni fark `sameNames` listesine eklenir) ve kullanıcının bu telefonda onayladıkları (`AddressAliasRepository`, şifreli; Profil'den unutulabilir). İkisi de `AddressAlias` biçimindedir ve yalnızca kendi il/ilçe/mahallesinde geçerlidir.
+- **Onay kaydı:** Yalnızca gerçek dokunuş `addressAlias` mesajı gönderir; uygulama adı şikayetteki adresle karşılaştırmadan kaydetmez (`AddressAlias.approvedFor`).
+- **Sorun:** `startRun(...).record(...)` ile bildirilir; sayfada yalnızca ilk sorun işaretlenir (`leadToProblem`). Kullanıcı düzeltince `runAutofill` `resume: true` ile yeniden çalışır: kullanıcının yazdıkları korunur, kalan alanlar dolar, sonra sıradaki sorun gösterilir. Zorunlu olmayan alan boş bırakılabilir.
+- Uygulamanın üst satırı dolan/dolmayan alanları listelemez; yalnızca sıradaki işi ve "Göster" düğmesini gösterir. CİMER kendi adım rehberini kullanır.
 
 ### 3.3 Bridge 360 Ortak Adaptörü (21 İstanbul İlçesi) — **Eklendi**
 - Beşiktaş ile aynı Aphel Bridge 360 (`web-ticket.html` v1 ve `web-ticket-v2.html` v2) altyapısını kullanan **21 İstanbul ilçesi** (`lib/portals/istanbul_portals.dart` + `Bridge360PortalAdapter` + `assets/adapters/bridge360.js`) tek ortak adaptörle bağlandı:

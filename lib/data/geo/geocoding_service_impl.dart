@@ -181,24 +181,66 @@ class FreeGeocodingService implements GeocodingService {
     double latitude,
     double longitude,
   ) async {
+    // Round to 5 decimal places (~1.1 m) instead of raw 6+ decimals.
+    final data = await _askNominatim('/reverse', {
+      'lat': latitude.toStringAsFixed(5),
+      'lon': longitude.toStringAsFixed(5),
+    });
+    return data is Map<String, dynamic> ? _nominatimFields(data) : null;
+  }
+
+  @override
+  Future<List<ResolvedAddress>> searchPlaces(String query) async {
+    if (query.trim().isEmpty) return const [];
+    final data = await _askNominatim('/search', {
+      'q': query.trim(),
+      'countrycodes': 'tr',
+      'limit': '5',
+    });
+    if (data is! List) return const [];
+    final places = <ResolvedAddress>[];
+    for (final item in data.whereType<Map<String, dynamic>>()) {
+      final latitude = double.tryParse('${item['lat']}');
+      final longitude = double.tryParse('${item['lon']}');
+      if (latitude == null || longitude == null) continue;
+      places.add(
+        ResolvedAddress(
+          latitude: latitude,
+          longitude: longitude,
+          displayAddress: (item['display_name'] ?? '').toString(),
+          source: LocationSource.manual,
+        ),
+      );
+    }
+    return places;
+  }
+
+  final Map<Uri, Object?> _answers = {};
+  DateTime _nextRequestAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// OpenStreetMap's rules: at most one request a second, never the same
+  /// question twice and only for something the user has just done.
+  Future<Object?> _askNominatim(String path, Map<String, String> query) async {
+    final uri = Uri.https('nominatim.openstreetmap.org', path, {
+      'format': 'jsonv2',
+      ...query,
+      'accept-language': 'tr',
+      'addressdetails': '1',
+    });
+    if (_answers.containsKey(uri)) return _answers[uri];
+    final now = DateTime.now();
+    final startAt = _nextRequestAt.isAfter(now) ? _nextRequestAt : now;
+    _nextRequestAt = startAt.add(const Duration(seconds: 1));
+    if (startAt.isAfter(now)) await Future<void>.delayed(startAt.difference(now));
     try {
-      // Round to 5 decimal places (~1.1 m) instead of raw 6+ decimals.
-      final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
-        'format': 'jsonv2',
-        'lat': latitude.toStringAsFixed(5),
-        'lon': longitude.toStringAsFixed(5),
-        'accept-language': 'tr',
-        'addressdetails': '1',
-      });
       final resp = await _httpClient.get(
         uri,
         headers: const {
           'User-Agent': 'SikayetUygulamasi/1.0 (civic pedestrian assistant)',
         },
       ).timeout(const Duration(seconds: 10));
-
       if (resp.statusCode != 200) return null;
-      return _nominatimFields(jsonDecode(resp.body) as Map<String, dynamic>);
+      return _answers[uri] = jsonDecode(resp.body) as Object?;
     } catch (_) {
       return null;
     }

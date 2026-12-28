@@ -1,66 +1,26 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../domain/models/complaint_template.dart';
+import '../../core/platform/platform_capabilities.dart';
 import '../../portals/portal_adapter.dart';
-
-/// Every topic, grouped; returns the chosen one.
-class QuickTopicPicker extends StatelessWidget {
-  final List<ComplaintTemplate> templates;
-  final String selectedId;
-
-  const QuickTopicPicker({
-    super.key,
-    required this.templates,
-    required this.selectedId,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Konuyu değiştir')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
-        children: [
-          for (final group in kTemplateGroups) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 16, bottom: 4),
-              child: Text(
-                group.title,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-            ),
-            // A topic in several groups is listed once, under its first group.
-            for (final t in templates)
-              if (t.groupIds.firstOrNull == group.id)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(t.shortTitle),
-                  subtitle: Text(t.title),
-                  selected: t.id == selectedId,
-                  trailing: t.id == selectedId ? const Icon(Icons.check) : null,
-                  onTap: () => Navigator.of(context).pop(t),
-                ),
-          ],
-        ],
-      ),
-    );
-  }
-}
+import '../../portals/portal_description.dart';
+import '../shared/app_widgets.dart';
+import '../shared/dialogs.dart';
+import '../shared/keyboard.dart';
 
 /// Institutions that accept this topic at this address; returns chosen ids.
 class QuickPortalPicker extends StatefulWidget {
   final List<PortalAdapter> available;
   final List<String> selectedIds;
+
+  /// The topic's own choice at this address.
+  final List<String> recommendedIds;
   final bool isParking;
 
   const QuickPortalPicker({
     super.key,
     required this.available,
     required this.selectedIds,
+    required this.recommendedIds,
     required this.isParking,
   });
 
@@ -70,78 +30,112 @@ class QuickPortalPicker extends StatefulWidget {
 
 class _QuickPortalPickerState extends State<QuickPortalPicker> {
   late final Set<String> _selected = {...widget.selectedIds};
+  final _error = GlobalKey();
+  bool _triedToSave = false;
 
-  static String? _note(PortalAdapter portal) {
-    if (portal.isWhatsAppChannel) return 'WhatsApp mesajı olarak gider';
-    if (portal.authMode == PortalAuthMode.edevletManual) {
-      return 'e-Devlet girişi ister';
+  void _save() {
+    if (_selected.isEmpty) {
+      setState(() => _triedToSave = true);
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => scrollToPart(_error.currentContext));
+      return;
     }
-    return null;
+    Navigator.of(context).pop([
+      for (final p in widget.available)
+        if (_selected.contains(p.id)) p.id,
+    ]);
+  }
+
+  Widget _buildPortal(PortalAdapter portal) {
+    final isRecommended = widget.recommendedIds.contains(portal.id);
+    final theme = Theme.of(context);
+    return Card(
+      child: CheckboxListTile(
+        controlAffinity: ListTileControlAffinity.leading,
+        title: Text(portal.displayName, style: theme.textTheme.titleMedium),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (isRecommended)
+              Text(
+                'Önerilen',
+                style: theme.textTheme.titleSmall
+                    ?.copyWith(color: theme.colorScheme.primary),
+              ),
+            for (final line in [
+              portal.reasonFor(isParking: widget.isParking),
+              portal.submissionMethod(
+                opensAutofill: PlatformCapabilities.supportsWebViewAutofill,
+              ),
+              ?portal.signIn,
+            ])
+              Text(line),
+            if (portal.warning case final warning?)
+              Text(
+                warning,
+                style: theme.textTheme.titleSmall
+                    ?.copyWith(color: theme.colorScheme.error),
+              ),
+          ],
+        ),
+        value: _selected.contains(portal.id),
+        onChanged: (on) => setState(
+          () => on == true
+              ? _selected.add(portal.id)
+              : _selected.remove(portal.id),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final showParkingNote = widget.isParking &&
-        widget.available.any(
-          (p) =>
-              _selected.contains(p.id) &&
-              (p.role == PortalRole.districtMunicipality ||
-                  p.role == PortalRole.metropolitanMunicipality),
-        );
-    return Scaffold(
-      appBar: AppBar(title: const Text('Kurumu değiştir')),
-      body: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-                children: [
-                  for (final portal in widget.available)
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(portal.displayName),
-                      subtitle: switch (_note(portal)) {
-                        final note? => Text(note),
-                        null => null,
-                      },
-                      value: _selected.contains(portal.id),
-                      onChanged: (on) => setState(
-                        () => on == true
-                            ? _selected.add(portal.id)
-                            : _selected.remove(portal.id),
-                      ),
-                    ),
-                  if (showParkingNote)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 12),
-                      child: Text(
-                        'Belediyeler hatalı park cezası kesmez, bildirimi 112\'ye yönlendirir. Belediyeyi duba veya zabıta denetimi de istiyorsanız ekleyin.',
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _selected.isEmpty
-                      ? null
-                      : () => Navigator.of(context).pop([
-                            for (final p in widget.available)
-                              if (_selected.contains(p.id)) p.id,
-                          ]),
-                  child: const Text('Kurumu kaydet'),
-                ),
-              ),
-            ),
-          ],
-        ),
+    final recommended = [
+      for (final p in widget.available)
+        if (widget.recommendedIds.contains(p.id)) p,
+    ];
+    final others = [
+      for (final p in widget.available)
+        if (!recommended.contains(p)) p,
+    ];
+    final count = _selected.length;
+    return AppPage(
+      title: 'Kurum seçimi',
+      bottom: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          Text(
+            count > 1
+                ? '$count kurum seçildi, $count ayrı başvuru hazırlanır'
+                : '$count kurum seçildi',
+            textAlign: TextAlign.center,
+          ),
+          FilledButton(
+            onPressed: _save,
+            child: const Text('Seçimi kaydet'),
+          ),
+        ],
       ),
+      children: [
+        if (_triedToSave && _selected.isEmpty)
+          NoticeCard(
+            key: _error,
+            tone: NoticeTone.error,
+            title: 'En az bir kurum seçin',
+          ),
+        if (recommended.isNotEmpty) ...[
+          PartHeader(
+            recommended.length > 1 ? 'Önerilen kurumlar' : 'Önerilen kurum',
+          ),
+          for (final portal in recommended) _buildPortal(portal),
+        ],
+        if (others.isNotEmpty) ...[
+          PartHeader(recommended.isEmpty ? 'Kurumlar' : 'Diğer kurumlar'),
+          for (final portal in others) _buildPortal(portal),
+        ],
+      ],
     );
   }
 }
@@ -180,6 +174,10 @@ class _QuickTextEditorState extends State<QuickTextEditor> {
     for (final p in widget.parts) p.key: TextEditingController(text: p.current),
   };
 
+  late final Map<String, GlobalKey> _parts = {
+    for (final p in widget.parts) p.key: GlobalKey(),
+  };
+
   @override
   void dispose() {
     for (final field in _fields.values) {
@@ -195,70 +193,56 @@ class _QuickTextEditorState extends State<QuickTextEditor> {
     return length >= part.minLength && length <= part.maxLength;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Metni değiştir')),
-      body: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                children: [
-                  for (final part in widget.parts) ...[
-                    TextField(
-                      controller: _fields[part.key],
-                      minLines: 6,
-                      maxLines: null,
-                      keyboardType: TextInputType.multiline,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        border: const OutlineInputBorder(),
-                        labelText: part.label,
-                        helperText:
-                            '${_text(part).length} / ${part.maxLength} karakter',
-                        errorText: _fits(part)
-                            ? null
-                            : '${part.minLength} ile ${part.maxLength} karakter arasında olmalı (şu an ${_text(part).length})',
-                        errorMaxLines: 2,
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    if (_text(part) != part.generated.trim())
-                      TextButton(
-                        onPressed: () => setState(
-                          () => _fields[part.key]!.text = part.generated,
-                        ),
-                        child: const Text('Uygulamanın metnine dön'),
-                      ),
-                    const SizedBox(height: 20),
-                  ],
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: widget.parts.every(_fits)
-                      ? () => Navigator.of(context).pop({
-                            for (final p in widget.parts)
-                              if (_text(p) != p.generated.trim())
-                                p.key: _text(p),
-                          })
-                      : null,
-                  child: const Text('Metni kaydet'),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  /// A text that does not fit already says why under its field.
+  void _save() {
+    for (final part in widget.parts) {
+      if (_fits(part)) continue;
+      scrollToPart(_parts[part.key]!.currentContext);
+      showMessage(context, '${part.label}: metnin uzunluğunu düzeltin.');
+      return;
+    }
+    Navigator.of(context).pop({
+      for (final p in widget.parts)
+        if (_text(p) != p.generated.trim()) p.key: _text(p),
+    });
   }
+
+  @override
+  Widget build(BuildContext context) => AppPage(
+        title: 'Metni değiştir',
+        bottom: FilledButton(
+          onPressed: _save,
+          child: const Text('Metni kaydet'),
+        ),
+        children: [
+          for (final part in widget.parts) ...[
+            TextField(
+              key: _parts[part.key],
+              controller: _fields[part.key],
+              minLines: 6,
+              maxLines: null,
+              keyboardType: TextInputType.multiline,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                labelText: part.label,
+                helperText: '${_text(part).length} / ${part.maxLength} karakter',
+                errorText: _fits(part)
+                    ? null
+                    : '${part.minLength} ile ${part.maxLength} karakter arasında olmalı (şu an ${_text(part).length})',
+                errorMaxLines: 2,
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+            if (_text(part) != part.generated.trim())
+              TextButton(
+                onPressed: () => setState(
+                  () => _fields[part.key]!.text = part.generated,
+                ),
+                child: const Text('Uygulamanın metnine dön'),
+              ),
+          ],
+        ],
+      );
 }
 
 /// Edits one short free text; returns the new text, possibly empty.
@@ -278,7 +262,8 @@ class QuickLineEditor extends StatefulWidget {
   State<QuickLineEditor> createState() => _QuickLineEditorState();
 }
 
-class _QuickLineEditorState extends State<QuickLineEditor> {
+class _QuickLineEditorState extends State<QuickLineEditor>
+    with FocusAfterOpening {
   late final _field = TextEditingController(text: widget.initial);
 
   @override
@@ -288,34 +273,24 @@ class _QuickLineEditorState extends State<QuickLineEditor> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-          children: [
-            TextField(
-              controller: _field,
-              autofocus: true,
-              minLines: 1,
-              maxLines: 5,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(
-                border: const OutlineInputBorder(),
-                labelText: widget.title,
-                hintText: widget.hint,
-              ),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(_field.text.trim()),
-              child: const Text('Kaydet'),
-            ),
-          ],
+  Widget build(BuildContext context) => AppPage(
+        title: widget.title,
+        bottom: FilledButton(
+          onPressed: () => Navigator.of(context).pop(_field.text.trim()),
+          child: const Text('Kaydet'),
         ),
-      ),
-    );
-  }
+        children: [
+          TextField(
+            controller: _field,
+            focusNode: pageFocus,
+            minLines: 1,
+            maxLines: 5,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              labelText: widget.title,
+              hintText: widget.hint,
+            ),
+          ),
+        ],
+      );
 }

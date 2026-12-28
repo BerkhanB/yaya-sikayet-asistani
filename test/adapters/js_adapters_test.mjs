@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
+const guide = require("../../assets/adapters/form_guide.js");
 const besiktas = require("../../assets/adapters/bridge360.js");
 const ihbar112 = require("../../assets/adapters/ihbar_112.js");
 const universal = require("../../assets/adapters/universal_ebelediye.js");
@@ -81,7 +82,7 @@ test("bridge360 v2 checks multiple kvkk checkboxes, fills form.address, and reco
     fullName: "Deniz Yılmaz",
     phone: "5321234567",
     neighborhood: "",
-    skipNeighborhood: true,
+    fixedKeys: { neighborhood: true },
     extraAddress: "Metro çıkışı yanı",
     description: "Kaldırım işgali şikayet metni.",
     autoCheckConsents: true,
@@ -199,20 +200,287 @@ test("ihbar112 normAscii matches EMNİYET == EMNIYET", () => {
   assert.equal(ihbar112.normAscii("EMNİYET"), "EMNIYET");
 });
 
-test("besiktas pickBestStreetOption resolves 'büyükdere cd' -> 'BÜYÜKDERE CADDESİ'", () => {
-  const options = ["BÜYÜKDERE SOKAK", "BÜYÜKDERE CADDESİ", "BÜYÜKDERE ÇIKMAZI"];
-  const res = besiktas.pickBestStreetOption("büyükdere cd", options);
-  assert.equal(res.status, "matched");
-  assert.equal(res.matchedText, "BÜYÜKDERE CADDESİ");
-  assert.equal(res.index, 1);
+test("an address is chosen by itself only when the site has the same name", () => {
+  const streets = ["BÜYÜKDERE SOKAK", "BÜYÜKDERE CADDESİ", "ÇINARMEYDANI SOKAK", "MEYDAN SOKAK", "ÇAM SOKAK"];
+  const street = (wanted) => guide.matchAddress(wanted, streets, true);
+  assert.equal(street("büyükdere cd").text, "BÜYÜKDERE CADDESİ");
+  assert.equal(street("Meydan Sk.").text, "MEYDAN SOKAK");
+
+  // Only the spaces differ: the same name, also without any list.
+  assert.equal(street("Çınar Meydanı Sk").text, "ÇINARMEYDANI SOKAK");
+  // The kind of street is missing or different: the user decides.
+  assert.deepEqual(new Set(street("büyükdere").choices), new Set(["BÜYÜKDERE SOKAK", "BÜYÜKDERE CADDESİ"]));
+  assert.equal(street("Büyükdere Bulvarı").status, "close");
+  // One letter off.
+  assert.deepEqual(street("Büyükdre Caddesi").choices[0], "BÜYÜKDERE CADDESİ");
+  assert.deepEqual(street("Zzyx Sokak"), { status: "missing", choices: [] });
+
+  const place = (wanted) => guide.matchAddress(wanted, ["BEBEK", "SİNAN PAŞA", "NİSBETİYE"], false);
+  assert.equal(place("Nisbetiye Mah.").text, "NİSBETİYE");
+  assert.equal(place("Sinanpaşa").text, "SİNAN PAŞA");
+  assert.deepEqual(place("Nisbetiye Yeni").choices, ["NİSBETİYE"]);
+
+  // An approved name is taken as it is, even next to its twin.
+  const twins = guide.matchAddress("BÜYÜKDERE SK", ["BÜYÜKDERE SOKAK", "BÜYÜKDERE SK"], true);
+  assert.equal(twins.text, "BÜYÜKDERE SK");
 });
 
-test("besiktas pickBestStreetOption flags ambiguity when type is omitted", () => {
-  const options = ["BÜYÜKDERE SOKAK", "BÜYÜKDERE CADDESİ"];
-  const res = besiktas.pickBestStreetOption("büyükdere", options);
-  assert.equal(res.status, "ambiguous");
-  assert.equal(res.index, -1);
-  assert.equal(res.candidates.length, 2);
+test("numbers keep their borders: 16/1 and 161 are two streets", () => {
+  assert.equal(guide.matchAddress("161 Sokak", ["16/1 SOKAK", "161. SOKAK"], true).text, "161. SOKAK");
+  assert.equal(guide.matchAddress("16/1 Sokak", ["161 SOKAK"], true).status, "close");
+});
+
+test("known names and short forms are not asked about", () => {
+  const known = {
+    abbreviations: { DR: "DOKTOR" },
+    same: [{ name: "Büyükdere", official: "BÜYÜKDERE CADDESİ" }],
+  };
+  guide.useNames(known);
+  const street = (wanted, list) => guide.matchAddress(wanted, list, true);
+  assert.equal(street("Doktor Ali Bey Sk", ["DR. ALİ BEY SOKAK", "ALİ BEY SOKAK"]).text, "DR. ALİ BEY SOKAK");
+  assert.equal(street("BÜYÜKDERE", ["BÜYÜKDERE SOKAK", "BÜYÜKDERE CADDESİ"]).text, "BÜYÜKDERE CADDESİ");
+  // The name itself is stronger than another way of writing it.
+  assert.equal(street("Yeni Mahalle Cd", ["YENİMAHALLE CADDESİ", "YENİ MAHALLE CADDESİ"]).text, "YENİ MAHALLE CADDESİ");
+  guide.useNames(null);
+  assert.equal(street("BÜYÜKDERE", ["BÜYÜKDERE SOKAK", "BÜYÜKDERE CADDESİ"]).status, "close");
+});
+
+test("a street is a type word at the end; the same words in front are its name", () => {
+  // Kept in step with test/core/geo_utils_test.dart.
+  assert.deepEqual(guide.parseStreetCanonical("Çınar Meydanı Sk"), { core: "CINAR MEYDANI", type: "SOKAK" });
+  assert.deepEqual(guide.parseStreetCanonical("Haraççı Yolu Çıkmazı"), { core: "HARACCI YOLU", type: "CIKMAZI" });
+  assert.deepEqual(guide.parseStreetCanonical("Meydan"), { core: "MEYDANI", type: null });
+});
+
+// Small page with only what the Bridge 360 form needs, for the steps after a problem.
+function makeBridgePage(lists) {
+  const pills = [];
+  const make = (props = {}) => ({
+    tagName: "DIV",
+    style: {},
+    dataset: {},
+    attrs: {},
+    offsetParent: {},
+    scrolls: 0,
+    previousElementSibling: null,
+    parentNode: {
+      insertBefore(pill, before) {
+        pills.push(pill);
+        pill.before = before;
+        before.previousElementSibling = pill;
+      },
+    },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    scrollIntoView() { this.scrolls++; },
+    focus() {},
+    click() {},
+    dispatchEvent() {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    ...props,
+  });
+  const input = (tag = "INPUT") => make({ tagName: tag, value: "" });
+  const page = {
+    pills,
+    clicks: [],
+    approved: [],
+    selected: {},
+    isOpen: {},
+    tc: input(),
+    name: input(),
+    phone: input(),
+    description: input("TEXTAREA"),
+    wraps: {},
+    choose(key, text) {
+      page.clicks.push(text);
+      page.selected[key] = text;
+    },
+  };
+  for (const key of Object.keys(lists)) {
+    page.selected[key] = "";
+    page.wraps[key] = make({
+      querySelector(sel) {
+        if (sel === ".ui-select-toggle") return make({ click() { page.isOpen[key] = true; } });
+        if (sel.includes("ui-select-match")) return { textContent: page.selected[key] };
+        return null;
+      },
+      querySelectorAll: (sel) =>
+        sel === ".ui-select-choices-row-inner" && page.isOpen[key]
+          ? lists[key].map((t) => ({ textContent: t, click: () => page.choose(key, t) }))
+          : [],
+    });
+  }
+  const birth = (text) => ({
+    tagName: "SELECT",
+    value: "",
+    options: [{ textContent: text, value: text }],
+    dispatchEvent() {},
+    parentElement: make(),
+  });
+  const selects = { birthdateDay: birth("15"), birthdateMonth: birth("Mart"), birthdateYear: birth("1992") };
+  const radio = { checked: false, click() { this.checked = true; } };
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  globalThis.MouseEvent = class MouseEvent { constructor(t) { this.type = t; } };
+  globalThis.document = {
+    getElementById: () => null,
+    querySelector(sel) {
+      if (sel.includes("form.content")) return page.description;
+      for (const [k, el] of Object.entries(selects)) if (sel.includes(k)) return el;
+      for (const [k, el] of Object.entries(page.wraps)) if (sel.includes(k)) return el;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === ".sikayet-guide-pill") {
+        return [...pills];
+      }
+      if (sel === "span, label") return [{ textContent: "ŞİKAYET", querySelector: () => radio }];
+      if (sel.includes("identityNumber")) return [page.tc];
+      if (sel.includes("form.title")) return [page.name];
+      if (sel.includes("aphel-phonebox")) return [page.phone];
+      return [];
+    },
+    createElement: () => ({
+      style: {},
+      className: "",
+      classList: { contains(c) { return c === "sikayet-guide-pill"; } },
+      remove() {
+        if (pills.includes(this)) pills.splice(pills.indexOf(this), 1);
+        if (this.before?.previousElementSibling === this) this.before.previousElementSibling = null;
+      },
+      buttons: [],
+      appendChild(b) { this.buttons.push(b); },
+      addEventListener(_, fn) { this.tap = (isTrusted = true) => fn({ isTrusted, preventDefault() {}, stopPropagation() {} }); },
+    }),
+  };
+  page.next = () => new Promise((resolve) => {
+    globalThis.SikayetBridge = {
+      postMessage(m) {
+        const message = JSON.parse(m);
+        if (message.type === "addressAlias") page.approved.push(message);
+        else resolve(message);
+      },
+    };
+  });
+  return page;
+}
+
+const bridgePayload = {
+  portalName: "Beşiktaş Belediyesi",
+  contentType: "ŞİKAYET",
+  identityNumber: "10000000146",
+  birthDay: "15",
+  birthMonth: "Mart",
+  birthYear: "1992",
+  fullName: "Deniz Yılmaz",
+  phone: "5321234567",
+  neighborhood: "NİSBETİYE",
+  street: "ÇINAR MEYDANI SOKAK",
+  description: "Kaldırım işgali açıklaması.",
+  photoCount: 0,
+};
+const bridgeLists = {
+  "form.districtId": ["BEBEK", "NİSBETİYE"],
+  "form.streetId": ["BÜYÜKDERE CADDESİ", "ÇINARMEYDAN SOKAK"],
+};
+
+test("bridge360 asks about a similar street and goes on with the approved one", async () => {
+  const page = makeBridgePage(bridgeLists);
+  const first = JSON.parse(await besiktas.runAutofill(bridgePayload));
+  assert.equal(first.fields.find((f) => f.key === "street").status, "ambiguous");
+  assert.deepEqual(page.clicks, ["NİSBETİYE"]); // nothing similar is chosen silently
+  assert.equal(page.pills.length, 1);
+  assert.equal(page.pills[0].before, page.wraps["form.streetId"]);
+  assert.match(page.pills[0].textContent, /"ÇINAR MEYDANI SOKAK" bu sitenin listesinde yok/);
+  assert.match(page.pills[0].textContent, /Alttaki alternatif doğru mu\?/);
+  assert.deepEqual(
+    page.pills[0].buttons.map((b) => b.textContent),
+    ["Evet, ÇINARMEYDAN SOKAK", "Hayır, listeden kendim seçeceğim", "Boş bırak ve devam et"]
+  );
+  // A plain button inside the official form would send it.
+  assert.ok(page.pills[0].buttons.every((b) => b.type === "button"));
+
+  const next = page.next();
+  page.pills[0].buttons[0].tap();
+  const second = await next;
+  assert.deepEqual(page.clicks, ["NİSBETİYE", "ÇINARMEYDAN SOKAK"]);
+  assert.equal(second.ok, true);
+  assert.equal(second.fields.find((f) => f.key === "street").status, "filled");
+  assert.equal(page.pills.length, 0);
+  assert.deepEqual(page.approved, [
+    { type: "addressAlias", level: "street", name: "ÇINAR MEYDANI SOKAK", official: "ÇINARMEYDAN SOKAK" },
+  ]);
+
+  // The next complaint brings the approved name with it: no question.
+  const again = makeBridgePage(bridgeLists);
+  const { name, official } = page.approved[0];
+  const report = JSON.parse(
+    await besiktas.runAutofill({ ...bridgePayload, addressNames: { same: [{ name, official }] } })
+  );
+  assert.equal(report.ok, true);
+  assert.equal(again.pills.length, 0);
+  assert.deepEqual(again.clicks, ["NİSBETİYE", "ÇINARMEYDAN SOKAK"]);
+});
+
+test("only a real tap is remembered, and the question itself is scrolled into view", async () => {
+  const page = makeBridgePage(bridgeLists);
+  await besiktas.runAutofill(bridgePayload);
+  const pill = page.pills[0];
+  let scrolledTo = null;
+  pill.scrollIntoView = (options) => { scrolledTo = options.block; };
+  pill.offsetHeight = 200;
+  globalThis.innerHeight = 600;
+  const fieldScrolls = page.wraps["form.streetId"].scrolls;
+  globalThis.__sikayetFocusField();
+  assert.equal(scrolledTo, "center");
+  assert.equal(page.wraps["form.streetId"].scrolls, fieldScrolls);
+  // Higher than the screen: its first line has to be the visible one.
+  pill.offsetHeight = 500;
+  globalThis.__sikayetFocusField();
+  assert.equal(scrolledTo, "start");
+
+  const next = page.next();
+  pill.buttons[0].tap(false);
+  await next;
+  assert.deepEqual(page.approved, []);
+});
+
+test("bridge360 fills the rest once the user has corrected what stopped it", async () => {
+  const page = makeBridgePage(bridgeLists);
+  const first = JSON.parse(
+    await besiktas.runAutofill({ ...bridgePayload, neighborhood: "BİLİNMEYEN", street: "Büyükdere Cd" })
+  );
+  assert.equal(first.ok, false);
+  assert.equal(page.pills.length, 1);
+  assert.equal(page.pills[0].before, page.wraps["form.districtId"]);
+
+  const next = page.next();
+  page.choose("form.districtId", "NİSBETİYE"); // by hand, in the official list
+  const second = await next;
+  assert.deepEqual(page.clicks, ["NİSBETİYE", "BÜYÜKDERE CADDESİ"]);
+  assert.equal(second.ok, true);
+});
+
+test("bridge360 leads through several problems and keeps what the user typed", async () => {
+  const page = makeBridgePage(bridgeLists);
+  await besiktas.runAutofill({ ...bridgePayload, phone: "" });
+  assert.equal(page.pills.length, 1);
+  assert.equal(page.pills[0].before, page.phone);
+
+  const next = page.next();
+  page.phone.value = "5320000000";
+  await next;
+  assert.equal(page.phone.value, "5320000000");
+  assert.equal(page.pills.length, 1);
+  assert.equal(page.pills[0].before, page.wraps["form.streetId"]);
+
+  // An optional field may stay empty.
+  const last = page.next();
+  page.pills[0].buttons.at(-1).tap();
+  const report = await last;
+  assert.equal(report.ok, true);
+  assert.equal(report.fields.find((f) => f.key === "street").status, "skipped");
+  assert.deepEqual(page.clicks, ["NİSBETİYE"]);
 });
 
 test("ihbar112 v1.1.39 detects Step 2 and validates min 50-char description", async () => {
@@ -385,6 +653,95 @@ test("ihbar112 v1.1.39 Step 1 verifies all 5 mandatory fields and AntD selection
   });
   ihbar112.stopStepWatcher();
   assert.equal(JSON.parse(unstickyRaw).ok, false);
+});
+
+// The official page arrives as finished HTML: İl looks ready, does nothing yet
+// and is replaced by a new field once the page's own code runs.
+test("ihbar112 Step 1 fills İl on a page that starts late, and a second Doldur joins the running fill", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  globalThis.MouseEvent = class MouseEvent { constructor(t) { this.type = t; } };
+  const byId = {};
+  let clicks = 0;
+  const addField = (id, optionText, isAlive) => {
+    let selected = "";
+    const list = {
+      classList: { contains: () => false },
+      querySelectorAll: () => (input.isOpen
+        ? [{
+            textContent: optionText,
+            getAttribute: () => optionText,
+            dispatchEvent() {},
+            click() { clicks++; selected = optionText; },
+          }]
+        : []),
+    };
+    const content = { getAttribute: () => null, get textContent() { return selected; } };
+    const container = {
+      style: {},
+      classList: { contains: () => false },
+      dispatchEvent() {},
+      click() {},
+      setAttribute() {},
+      removeAttribute() {},
+      // Markup of the live page (Ant Design 6), read on 2026-12-28.
+      querySelector(sel) {
+        if (sel === ".ant-select-content-has-value") return selected ? content : null;
+        return sel.split(", ").includes(".ant-select-content") ? content : null;
+      },
+    };
+    const input = {
+      id,
+      tagName: "INPUT",
+      value: "",
+      disabled: false,
+      isConnected: true,
+      isOpen: false,
+      focus() {},
+      click() { this.isOpen = isAlive; },
+      dispatchEvent() {},
+      closest: () => container,
+    };
+    if (byId[id]) byId[id].isConnected = false;
+    byId[id] = input;
+    if (isAlive) byId[id + "_list"] = { closest: () => list };
+  };
+  addField("cityDropdown", "İSTANBUL", false);
+  setTimeout(() => {
+    addField("cityDropdown", "İSTANBUL", true);
+    addField("districtDropdown", "BEŞİKTAŞ", true);
+    addField("neighboorhoodDropdown", "NİSBETİYE", true);
+    addField("streetDropdown", "BÜYÜKDERE CADDESİ", true);
+  }, 6500);
+  const radio = { checked: false, disabled: false, click() { this.checked = true; } };
+  const card = { textContent: "Emniyet", querySelector: (sel) => (sel.includes("radio") ? radio : null) };
+  globalThis.location = { pathname: "/ihbar-olustur/olay-vaka-konumu", hostname: "ihbar.ng112.gov.tr" };
+  globalThis.document = {
+    getElementById: (id) => byId[id] || null,
+    querySelector: (sel) => (sel === '[role="radiogroup"]'
+      ? { style: {}, setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [card] }
+      : null),
+    querySelectorAll: () => [],
+  };
+  const payload = {
+    city: "İSTANBUL",
+    district: "BEŞİKTAŞ",
+    neighborhood: "NİSBETİYE",
+    street: "Büyükdere Cd",
+    securityUnit: "EMNİYET",
+  };
+
+  const [first, second] = await Promise.all([
+    ihbar112.runAutofill(payload),
+    ihbar112.runAutofill(payload),
+  ]);
+  ihbar112.stopStepWatcher();
+
+  const report = JSON.parse(first);
+  assert.deepEqual(report.warnings, []);
+  assert.equal(report.ok, true);
+  assert.equal(report.fields.find((f) => f.key === "city").status, "filled");
+  assert.equal(second, first);
+  assert.equal(clicks, 4); // each list was chosen from once
 });
 
 test("ihbar112 v1.1.39 Step 2 verifies photo format/size and rejects AntD upload errors", async () => {
@@ -1475,7 +1832,7 @@ test("edevlet_ebelediye refuses turkiye.gov.tr, highlights Yeni Kayıt, and fill
   };
   const listRes = JSON.parse(await edevletEbel.runAutofill({ description: "Test" }));
   assert.equal(listRes.step, "list");
-  assert.equal(newBtn.attrs["data-sikayet-highlighted"], "guide");
+  assert.equal(newBtn.attrs["data-sikayet-highlighted"], "success");
 
   // 3. Fills Talep Tipi, Belediye, and Açıklama on form screen
   const typeSel = makeEl("SELECT", "TalepTipi", "", {
@@ -1564,7 +1921,7 @@ test("cimer_guided hides photo prompt on hidden input, highlights İleri, picks 
   );
   assert.equal(step2Res.ok, true);
   assert.equal(step2Res.fields.some((f) => f.key === "photo"), false);
-  assert.equal(nextBtn.attrs["data-sikayet-highlighted"], "guide");
+  assert.equal(nextBtn.attrs["data-sikayet-highlighted"], "success");
 
   // Step 3: fixed Valilik / Bakanlık list + Yasal Bilgilendirme memory
   const instSel = {
@@ -1815,7 +2172,7 @@ test("bridge360 accepts masked aphel-phonebox value like (532) 123-4567 without 
       fullName: "Deniz Yılmaz",
       phone: "5321234567",
       neighborhood: "",
-      skipNeighborhood: true,
+      fixedKeys: { neighborhood: true },
       description: "Kaldırım işgali açıklaması.",
       autoCheckConsents: false,
       photoCount: 0,
@@ -1827,7 +2184,8 @@ test("bridge360 accepts masked aphel-phonebox value like (532) 123-4567 without 
   assert.equal(parsed.warnings.some((w) => w.includes("Cep Telefonu")), false);
 });
 
-test("bridge360 highlights all failed fields, scrolls to first failed field, and supports __sikayetFocusField", async () => {
+// Marked all of them at once before; the user is now led to one at a time.
+test("bridge360 marks only the first failed field and __sikayetFocusField returns to it", async () => {
   globalThis.Event = class Event { constructor(t) { this.type = t; } };
   let phoneScrollCalls = 0;
   let descScrollCalls = 0;
@@ -1908,7 +2266,7 @@ test("bridge360 highlights all failed fields, scrolls to first failed field, and
       fullName: "Deniz Yılmaz",
       phone: "5321234567",
       neighborhood: "",
-      skipNeighborhood: true,
+      fixedKeys: { neighborhood: true },
       description: "Kaldırım işgali açıklaması.",
       autoCheckConsents: false,
       photoCount: 0,
@@ -1918,12 +2276,12 @@ test("bridge360 highlights all failed fields, scrolls to first failed field, and
   assert.equal(parsed.warnings.includes("Cep Telefonu doldurulamadı"), true);
   assert.equal(parsed.warnings.includes("Açıklama doldurulamadı"), true);
   assert.equal(phoneBox.attrs["data-sikayet-highlighted"], "warn");
-  assert.equal(descEl.attrs["data-sikayet-highlighted"], "warn");
-  assert.ok(phoneScrollCalls >= 1);
-  assert.equal(descScrollCalls, 0);
+  assert.equal(descEl.attrs["data-sikayet-highlighted"], undefined);
+  assert.equal(phoneScrollCalls, 1);
 
-  assert.equal(globalThis.__sikayetFocusField("description"), true);
-  assert.ok(descScrollCalls >= 1);
+  assert.equal(globalThis.__sikayetFocusField(), true);
+  assert.equal(phoneScrollCalls, 2);
+  assert.equal(descScrollCalls, 0);
 });
 
 test("cimer_guided accepts masked phone value on Vatandas.CepTelefonu", async () => {
@@ -2529,7 +2887,7 @@ test("cimer_guided detects visible Dosya Seçiniz label for hidden file input, s
     );
     assert.equal(parsed.step, "institution");
     assert.equal(instSel.value, "5");
-    assert.equal(visibleDosyaLabel.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(visibleDosyaLabel.attrs["data-sikayet-highlighted"], "photo");
     assert.ok(labelScrolled >= 1);
   } finally {
     cimer.stopStepWatcher();
@@ -2617,10 +2975,10 @@ test("cimer_guided guides inside open Yasal Bilgilendirme modal, clears orange g
 
   try {
     cimer.handleYasalBilgilendirmeWithMemory({ portalId: "cimer", formType: "cimer", autoCheckConsents: true });
-    assert.equal(yasalContainer.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(yasalContainer.attrs["data-sikayet-highlighted"], "warn");
 
     await new Promise((r) => setTimeout(r, 420));
-    assert.equal(approveModalBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(approveModalBtn.attrs["data-sikayet-highlighted"], "success");
     assert.ok(modalBtnScrolled >= 1);
 
     // Modal sets checkbox checked programmatically and closes
@@ -2629,7 +2987,7 @@ test("cimer_guided guides inside open Yasal Bilgilendirme modal, clears orange g
     await new Promise((r) => setTimeout(r, 420));
     assert.equal(yasalContainer.attrs["data-sikayet-highlighted"], undefined);
     assert.equal(yasalContainer.previousElementSibling, null);
-    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "success");
     assert.ok(submitScrolled >= 1);
     assert.equal(submitClicked, false);
   } finally {
@@ -2729,7 +3087,7 @@ test("cimer_guided handles all 5 real CIMER screens (identity -> btnOnayKoduGond
     );
     assert.equal(s1Res.step, "identity");
     assert.equal(kvkkBox.checked, true);
-    assert.equal(sendOtpBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(sendOtpBtn.attrs["data-sikayet-highlighted"], "success");
     assert.equal(otpBtnClicked, false);
 
     // --- Screen 2: / #OnayKoduArea SMS OTP -> 6 digits highlight #btnGirisYap ---
@@ -2756,11 +3114,11 @@ test("cimer_guided handles all 5 real CIMER screens (identity -> btnOnayKoduGond
     const s2Res = JSON.parse(await cimer.runAutofill({}));
     assert.equal(s2Res.step, "sms_otp");
     assert.equal(otpInput.attrs.autocomplete, "one-time-code");
-    assert.equal(otpInput.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(otpInput.attrs["data-sikayet-highlighted"], "photo");
     otpInput.value = "123456";
     otpInput.dispatchEvent({ type: "input" });
     assert.equal(otpInput.attrs["data-sikayet-highlighted"], undefined);
-    assert.equal(loginBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(loginBtn.attrs["data-sikayet-highlighted"], "success");
     assert.equal(loginBtnClicked, false);
 
     // --- Screen 3: /Basvuru/ Step 1 (1 Kimlik Bilgileri) ignores readonly #mernisAcikAdres, picks #rdBasvuruTipi5 ---
@@ -2812,7 +3170,7 @@ test("cimer_guided handles all 5 real CIMER screens (identity -> btnOnayKoduGond
     assert.equal(rdSikayet.checked, true);
     assert.equal(rdTesekkur.checked, false);
     assert.equal(mernisAddr.value, "GIZLI MERNIS ADRESI");
-    assert.equal(btnIleri.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(btnIleri.attrs["data-sikayet-highlighted"], "success");
     assert.equal(ileri1Clicked, false);
 
     // --- Screen 4: /Basvuru/ Step 2 (2 Başvuru Detayı) fills #Basvuru_Metin and highlights .bimer-upload-button ---
@@ -2846,13 +3204,13 @@ test("cimer_guided handles all 5 real CIMER screens (identity -> btnOnayKoduGond
     );
     assert.equal(s4Res.step, "application");
     assert.equal(metinEl.value, "Kaldırım işgali hakkında detaylı başvuru.");
-    assert.equal(uploadBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(uploadBtn.attrs["data-sikayet-highlighted"], "photo");
     assert.ok(uploadScrolled >= 1);
 
     filesInput.files = [{ name: "kanit.jpg" }];
     filesInput.dispatchEvent({ type: "change" });
     assert.equal(uploadBtn.attrs["data-sikayet-highlighted"], undefined);
-    assert.equal(btnIleri2.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(btnIleri2.attrs["data-sikayet-highlighted"], "success");
 
     // --- Screen 5: /Basvuru/ Step 3 (3 Başvuruyu Tamamla) picks Valilik/Belediye, watches #sozlesmeModal -> #btnBasvuruyuTamamla ---
     const kurumSel = makeNode({
@@ -2921,13 +3279,13 @@ test("cimer_guided handles all 5 real CIMER screens (identity -> btnOnayKoduGond
     );
     assert.equal(s5Res.step, "institution");
     assert.equal(kurumSel.value, "34000");
-    assert.equal(sozlesmeContainer.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(sozlesmeContainer.attrs["data-sikayet-highlighted"], "warn");
     assert.equal(btnTamamla.attrs["data-sikayet-highlighted"], undefined);
 
     // Open #sozlesmeModal -> highlights #btnYasalBilgilendirmeOnayla
     modalVisible = true;
     await new Promise((r) => setTimeout(r, 420));
-    assert.equal(approveSozlesmeBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(approveSozlesmeBtn.attrs["data-sikayet-highlighted"], "success");
 
     // Approve modal -> CİMER checks #chkKullaniciSozlesmesi & enables #btnBasvuruyuTamamla
     modalVisible = false;
@@ -2936,7 +3294,7 @@ test("cimer_guided handles all 5 real CIMER screens (identity -> btnOnayKoduGond
     await new Promise((r) => setTimeout(r, 420));
     assert.equal(sozlesmeContainer.attrs["data-sikayet-highlighted"], undefined);
     assert.equal(sozlesmeContainer.previousElementSibling, null);
-    assert.equal(btnTamamla.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(btnTamamla.attrs["data-sikayet-highlighted"], "success");
     assert.equal(finalClicked, false);
   } finally {
     cimer.stopStepWatcher();
@@ -3016,7 +3374,7 @@ test("edevlet_ebelediye handles real isteksikayet.belediye.gov.tr 4-screen wizar
 
     const listRes = JSON.parse(await edevletEbel.runAutofill({ description: "Test", photoCount: 1 }));
     assert.equal(listRes.step, "list");
-    assert.equal(btnYeniKayit.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(btnYeniKayit.attrs["data-sikayet-highlighted"], "success");
 
     // 2. Duplicate municipality name safety guard (MUST return ambiguous, never guess!)
     const dupSel = makeNode({
@@ -3122,7 +3480,7 @@ test("edevlet_ebelediye handles real isteksikayet.belediye.gov.tr 4-screen wizar
     assert.equal(mahSel.value, "3411");
     assert.equal(csbmEl.value, "İstanbul Caddesi");
     assert.equal(disKapiEl.value, "12");
-    assert.equal(nextBtn1.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(nextBtn1.attrs["data-sikayet-highlighted"], "success");
 
     // 4. Step 2 (#m_wizard_form_step_2 current) fills masked #txtKisiTel, leaves readonly TC/name untouched
     const step2Div = makeNodeWithClass("m-wizard__form-step m-wizard__form-step--current", { id: "m_wizard_form_step_2" });
@@ -3158,7 +3516,7 @@ test("edevlet_ebelediye handles real isteksikayet.belediye.gov.tr 4-screen wizar
     assert.equal(s2Res.ok, true);
     assert.equal(s2Res.step, "step2");
     assert.equal(telEl.value, "(532) 123 4567");
-    assert.equal(nextBtn2.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(nextBtn2.attrs["data-sikayet-highlighted"], "success");
 
     // 5. Step 3 (#m_wizard_form_step_3 current) ignores #txtAciklama, guides #m-dropzone-one -> #btnEkle -> Kaydet
     const step3Div = makeNodeWithClass("m-wizard__form-step m-wizard__form-step--current", { id: "m_wizard_form_step_3" });
@@ -3195,16 +3553,16 @@ test("edevlet_ebelediye handles real isteksikayet.belediye.gov.tr 4-screen wizar
     const s3Res = JSON.parse(await edevletEbel.runAutofill({ description: "Asla dosya açıklamasına yazılmasın", photoCount: 1 }));
     assert.equal(s3Res.step, "step3");
     assert.equal(txtAciklama.value, "");
-    assert.equal(dropzone.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(dropzone.attrs["data-sikayet-highlighted"], "photo");
 
     fileInput.files = [{ name: "foto.jpg" }];
     fileInput.dispatchEvent({ type: "change" });
     assert.equal(dropzone.attrs["data-sikayet-highlighted"], undefined);
-    assert.equal(btnEkle.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(btnEkle.attrs["data-sikayet-highlighted"], "photo");
 
     btnEkle.dispatchEvent({ type: "click" });
     assert.equal(btnEkle.attrs["data-sikayet-highlighted"], undefined);
-    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(submitBtn.attrs["data-sikayet-highlighted"], "success");
     assert.equal(submitClicked, false);
   } finally {
     edevletEbel.stopStepWatcher();
@@ -3334,7 +3692,7 @@ test("edevlet_ebelediye probes duplicate municipalities against #ddlIl, selects 
     assert.equal(ilSel.value, "06");
     assert.equal(ilceSel.value, "0601");
     assert.equal(mahSel.value, "06011");
-    assert.equal(nextBtn.attrs["data-sikayet-highlighted"], "guide");
+    assert.equal(nextBtn.attrs["data-sikayet-highlighted"], "success");
 
     // 2. Non-matching city (İZMİR) -> tries both, finds neither, RESETS municipality to ""!
     const missRes = JSON.parse(
@@ -3375,4 +3733,188 @@ test("release hardening: duplicate municipality waits for fresh province options
     assert.equal(result.status, "filled");
     assert.equal(municipality.value, "correct", "must not accept previous province for a new municipality");
   } finally { timers.forEach(clearTimeout); }
+});
+
+/**
+ * The last step of 112 as the site builds it: the page scrolls itself to its
+ * title, the send button stays disabled until the CAPTCHA is solved, and the
+ * words next to a box open a window instead of ticking it.
+ */
+function make112LastStep() {
+  const page = { scroll: 0, dialog: null, arrow: null, touched: [] };
+  const byId = {};
+  const place = (el, top, height) => {
+    el.getBoundingClientRect = () => ({
+      top: top - page.scroll,
+      bottom: top + height - page.scroll,
+    });
+    el.scrollIntoView = () => { page.scroll = Math.max(0, top + height / 2 - 300); };
+    return el;
+  };
+  const make = (top = 0, height = 40, extra = {}) => place({
+    attrs: {},
+    style: {},
+    previousElementSibling: null,
+    offsetParent: {},
+    querySelectorAll: () => [],
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    parentNode: {
+      insertBefore(pill, el) {
+        el.previousElementSibling = pill;
+        pill.owner = el;
+      },
+    },
+    ...extra,
+  }, top, height);
+  const labels = [
+    "KVKK Aydınlatma Metnini okudum",
+    "Açık Rıza Metnini okudum, kabul ediyorum",
+    "Verdiğim bilgilerin doğruluğunu kabul ediyorum",
+  ];
+  page.rows = labels.map((textContent, i) => make(1200 + i * 60, 50, { textContent }));
+  page.boxes = page.rows.map((row, i) => ({
+    id: "kvkk" + (i + 1),
+    checked: false,
+    dataset: {},
+    offsetParent: null, // `hidden` on the site
+    closest: () => row,
+    addEventListener() {},
+  }));
+  page.captcha = make(1420, 78);
+  page.token = { value: "" };
+  page.submit = make(1600, 48, { textContent: "İhbarı Gönder", disabled: true });
+  for (const id of ["name", "surname", "identityNumber", "phoneNumber", "email", "address"]) {
+    byId[id] = make(200, 40, { tagName: "INPUT", value: "", focus() {}, dispatchEvent() {} });
+  }
+  page.boxes.forEach((box) => { byId[box.id] = box; });
+  byId["h-captcha"] = page.captcha;
+  const marked = () => [...page.rows, page.captcha, page.submit]
+    .filter((el) => "data-sikayet-highlighted" in el.attrs);
+  page.marked = marked;
+  page.isInView = (el) => {
+    const { top, bottom } = el.getBoundingClientRect();
+    return top >= 0 && bottom <= 600;
+  };
+
+  globalThis.innerHeight = 600;
+  globalThis.innerWidth = 400;
+  globalThis.__sikayetScrollWatched = false;
+  globalThis.location = { pathname: "/ihbar-olustur/kisisel-bilgiler", hostname: "ihbar.ng112.gov.tr" };
+  globalThis.document = {
+    getElementById: (id) => byId[id] || null,
+    querySelector: () => null,
+    querySelectorAll(sel) {
+      if (sel.includes("h-captcha-response")) return [page.token];
+      if (sel.includes("ant-btn-primary")) return [page.submit];
+      if (sel === '[data-sikayet-highlighted="warn"]') {
+        return marked().filter((el) => el.attrs["data-sikayet-highlighted"] === "warn");
+      }
+      if (sel === "[data-sikayet-highlighted]") return marked();
+      return [];
+    },
+    elementFromPoint: () => ({ closest: () => page.dialog }),
+    addEventListener(type, fn) { if (type === "touchmove") page.touched.push(fn); },
+    body: { appendChild(el) { page.arrow = el; } },
+    createElement() {
+      const node = {
+        className: "",
+        style: {},
+        classList: { contains: (c) => node.className === c },
+        addEventListener(_, fn) {
+          node.tap = () => fn({ preventDefault() {}, stopPropagation() {} });
+        },
+        remove() {
+          if (node.owner?.previousElementSibling === node) node.owner.previousElementSibling = null;
+          if (page.arrow === node) page.arrow = null;
+        },
+      };
+      return node;
+    },
+  };
+  /** The user moves the page with a finger. */
+  page.drag = (to) => {
+    page.touched.forEach((fn) => fn());
+    page.scroll = to;
+  };
+  page.wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  page.fill = () => ihbar112.runAutofill({
+    firstName: "Deniz",
+    lastName: "Yılmaz",
+    identityNumber: "10000000146",
+    phone: "5321234567",
+    email: "deniz@example.com",
+    personalAddress: "İSTANBUL BEŞİKTAŞ",
+  });
+  return page;
+}
+
+test("ihbar112 leads through the approvals, hCaptcha and the send button, although the page scrolls itself up", async () => {
+  const page = make112LastStep();
+  try {
+    await page.fill();
+    page.scroll = 0; // the site's own scroll to its title, right after opening
+    await page.wait(1000);
+    assert.ok(page.isInView(page.rows[0]));
+
+    // One box after the other; nobody tells the script that one was ticked.
+    for (let i = 0; i < 3; i++) {
+      assert.deepEqual(page.marked(), [page.rows[i]]);
+      page.boxes[i].checked = true;
+      await page.wait(450);
+    }
+
+    // The send button is still disabled, but that is not the next step.
+    assert.deepEqual(page.marked(), [page.captcha]);
+    assert.ok(page.isInView(page.captcha));
+
+    page.token.value = "solved-by-the-user";
+    page.submit.disabled = false;
+    await page.wait(450);
+    assert.deepEqual(page.marked(), [page.submit]);
+
+    // An expired CAPTCHA has to be solved again.
+    page.token.value = "";
+    page.submit.disabled = true;
+    await page.wait(450);
+    assert.deepEqual(page.marked(), [page.captcha]);
+  } finally {
+    ihbar112.stopStepWatcher();
+    guide.clearGuides();
+  }
+});
+
+test("an arrow shows the way to a step that is out of view", async () => {
+  const page = make112LastStep();
+  try {
+    await page.fill();
+    await page.wait(350);
+    assert.equal(page.arrow, null);
+
+    page.drag(0);
+    await page.wait(650);
+    assert.equal(page.scroll, 0); // the page stays where the user put it
+    assert.match(page.arrow.textContent, /^↓/);
+    page.drag(2500);
+    await page.wait(350);
+    assert.match(page.arrow.textContent, /^↑/);
+
+    page.arrow.tap();
+    await page.wait(350);
+    assert.ok(page.isInView(page.rows[0]));
+    assert.equal(page.arrow, null);
+
+    // Behind the KVKK window there is nothing to point to.
+    page.drag(0);
+    page.dialog = { contains: () => false };
+    await page.wait(650);
+    assert.equal(page.arrow, null);
+    assert.equal(page.scroll, 0);
+    // In the site's flex rows a layer of its own would lift the text over it.
+    assert.doesNotMatch(page.rows[0].previousElementSibling.style.cssText, /z-index/);
+  } finally {
+    ihbar112.stopStepWatcher();
+    guide.clearGuides();
+  }
 });

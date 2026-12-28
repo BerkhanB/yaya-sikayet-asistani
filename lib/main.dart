@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app/app_controller.dart';
+import 'app/app_theme.dart';
 import 'features/home/home_shell.dart';
+import 'features/shared/keyboard.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,30 +18,22 @@ class SikayetUygulamasiApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Yaya Şikayet Asistanı',
-      debugShowCheckedModeBanner: false,
-      locale: const Locale('tr', 'TR'),
-      supportedLocales: const [
-        Locale('tr', 'TR'),
-        Locale('en', 'US'),
-      ],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0F6D5E),
-          brightness: Brightness.light,
-        ),
-        useMaterial3: true,
+    return ValueListenableBuilder(
+      valueListenable: controller.theme,
+      builder: (_, themeMode, _) => MaterialApp(
+        title: 'Yaya Şikayet Asistanı',
+        debugShowCheckedModeBanner: false,
+        locale: const Locale('tr', 'TR'),
+        supportedLocales: const [
+          Locale('tr', 'TR'),
+          Locale('en', 'US'),
+        ],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: themeMode,
+        home: StillWhenCovered(child: HomeShell(controller: controller)),
       ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0F6D5E),
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
-      home: HomeShell(controller: controller),
     );
   }
 }

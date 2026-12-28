@@ -204,6 +204,8 @@ void main() {
             draft: ComplaintDraft(
               templateId: 'sidewalk_parking_vehicle',
               selectedPortals: const ['ihbar_112'],
+              // The detail has to be chosen before anything can be sent.
+              selectedSubOptionId: 'on_sidewalk',
               neighborhood: 'ABBASAĞA',
             ),
             savedAt: DateTime.now(),
@@ -219,15 +221,58 @@ void main() {
     await tester.pumpAndSettle();
 
     // First dialog is optional photo advice for parking template; continue without photo.
-    if (find.text('Fotoğrafsız Devam Et').evaluate().isNotEmpty) {
-      await tester.tap(find.text('Fotoğrafsız Devam Et'));
+    if (find.text('Fotoğrafsız devam et').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Fotoğrafsız devam et'));
       await tester.pumpAndSettle();
     }
 
-    expect(find.text('Profil Bilgileri Eksik'), findsOneWidget);
-    expect(find.text('Yine de Portalı Aç'), findsOneWidget);
-    await tester.tap(find.text('Geri Dön'));
+    expect(find.text('Profil bilgileri eksik'), findsOneWidget);
+    expect(find.text('Yine de portalı aç'), findsOneWidget);
+    await tester.tap(find.text('Geri dön'));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('a text the site would refuse is shown before the button is pressed',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = AppController(
+      secureStore: InMemorySecureKvStore(),
+      profileRepo: _MemProfileRepo(
+        const UserProfile(defaultNeighborhood: 'ABBASAĞA'),
+      ),
+      historyRepo: _MemHistoryRepo(),
+    );
+    await tester.runAsync(() => controller.initialize());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: QuickComplaintScreen(
+          controller: controller,
+          resume: SavedDraftEntry(
+            draft: ComplaintDraft(
+              templateId: 'sidewalk_parking_vehicle',
+              selectedPortals: const ['ihbar_112'],
+              // The detail has to be chosen before anything can be sent.
+              selectedSubOptionId: 'on_sidewalk',
+              neighborhood: 'ABBASAĞA',
+              portalDescriptions: const {'ihbar_112': 'Çok kısa'},
+            ),
+            savedAt: DateTime.now(),
+            manualDescriptionEdited: false,
+            manual112Edited: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        '112 İhbar açıklaması en az 50 karakter olmalıdır (şu an: 8).',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Eksik: Başvuru metni'), findsOneWidget);
+    expect(find.text('112 İhbar formunu aç ve doldur'), findsNothing);
   });
 
   test('PortalSecurityGuard accepts only verified e-Belediye service origin and rejects spoofs',

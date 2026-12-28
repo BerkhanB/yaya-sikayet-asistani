@@ -76,16 +76,17 @@ sikayet_uygulamasi/
     │   ├── portal_security_guard.dart # WebView alan adı koruması & karakter sınırları
     │   ├── bridge360_adapter.dart    # Bridge 360 ortak adaptörü
     │   ├── besiktas_adapter.dart     # Beşiktaş yapılandırması
+    │   ├── portal_description.dart   # Kurum seçiminde görünen neden, yöntem ve giriş bilgisi
     │   ├── istanbul_portals.dart     # İlçe listesi, Bridge 360 ve WhatsApp kayıtları
     │   ├── whatsapp_adapter.dart     # WhatsApp yönlendirme adaptörü
     │   └── ihbar112_adapter.dart     # 112 İhbar Web adaptörü
     └── features/
         ├── home/                     # Ana sayfa (`StartView`), alt çubuk & fotoğraf paylaşım girişi
-        ├── quick/                    # Tüm şikayetler: kamera, plaka/konu sorusu, her parçası ayrı değişen kontrol ekranı
-        ├── composer/                 # Ortak parçalar: adres alanları, plaka doğrulama, tarih seçimi, uyarılar
+        ├── quick/                    # Tüm şikayetler: konu seçimi (fotoğraf arka planda okunur), araç/plaka/park yeri, özet satırlı kontrol ekranı
+        ├── shared/                   # Ortak tasarım: panel, uyarı, pencere, adres alanları, tarih seçimi
         ├── submission/               # Gömülü WebView doldurma ekranı (ve Web Kopyala/Aç ekranı)
-        ├── history/                  # Geçmiş şikayetler, takip numarası girişi, Talep Sorgula
-        └── profile/                  # Kişisel bilgiler, varsayılan adresler, yedekleme
+        ├── history/                  # Başvurularım: arama, durum süzgeci, kısa kartlar; ayrıntı sayfası (`IncidentPage`), yedekleme
+        └── settings/                 # Ayarlar listesi ve alt sayfaları: kimlik, adres, gizlilik, görünüm, veri, yardım
 ```
 
 ---
@@ -99,11 +100,12 @@ sikayet_uygulamasi/
 - `phoneNumber` (10 hane `5XXXXXXXXX` normalize)
 - `email` (112 için zorunlu, Beşiktaş için opsiyonel)
 - `defaultCity` (varsayılan `İSTANBUL`), `defaultDistrict` (`BEŞİKTAŞ`), `defaultNeighborhood`, `defaultStreet`, `defaultAddress`
-- Gizlilik tercihleri: `allowExternalGeocoding` (**varsayılan `false`** — açıkça izin verilmedikçe GPS koordinatları harici adres servisine gönderilmez), `shareFullAddressWith112` (**varsayılan `false`** — kapalıyken 112 "Adresiniz" alanına yalnızca ilçe yazılır), `autoCheckConsents` (varsayılan `true`)
+- Gizlilik tercihleri: `allowExternalGeocoding` (**varsayılan `false`** — açıkça izin verilmedikçe GPS koordinatları harici adres servisine gönderilmez, harita ve adres arama da açılmaz), `shareFullAddressWith112` (**varsayılan `false`** — kapalıyken 112 "Adresiniz" alanına yalnızca ilçe yazılır), `autoCheckConsents` (varsayılan `true`)
 
 ### 4.2 `ComplaintTemplate` (`assets/templates/pedestrian_templates.json`)
 - `id` (örn. `sidewalk_parking_vehicle`)
 - `title` (örn. `Kaldırım İşgali (Hatalı Park)`)
+- `label` (yalnızca uygulama ekranlarındaki ad; `title`/`shortTitle` resmi sitelere gider ve ekran için değiştirilmez)
 - `shortTitle`, `groupIds` (arayüzdeki 4 ana grup: `hatali_park`, `kaldirim_isgali`, `yaya_altyapi`, `temizlik_aydinlatma`)
 - `category` (`yaya_guvenligi`, `altyapi`, `temizlik`, `trafik`)
 - `defaultPortals` (`ihbar_112` ve/veya `besiktas_bel`; `besiktas_bel` burada "ilgili ilçe belediyesi" anlamına gelir, gerçek kurumu konuma göre `PortalRegistry` seçer)
@@ -115,7 +117,7 @@ sikayet_uygulamasi/
 - `optionalPromptHint` (Faz 3 AI yönlendirmesi için hazır ipucu alanı)
 
 ### 4.3 `ComplaintDraft` (Hazırlanan Şikayet)
-- `templateId`, `selectedPortals`
+- `templateId` (konu seçilmeden saklanan fotoğraflı taslakta boş), `selectedPortals`
 - `photoPaths` (yerel görsel yolları)
 - `latitude`, `longitude`, `locationSource` (`exif` | `gps` | `manual`)
 - `city`, `district`, `neighborhood`, `street`, `doorNo`, `extraAddress`
@@ -126,7 +128,7 @@ sikayet_uygulamasi/
 - `renderedDescription` (belediye metni) ve `portalDescriptions` (kuruma özel metin); ikisi de kullanıcı tarafından düzenlenebilir
 
 ### 4.4 `ComplaintRecord` & `PortalSubmission` (Olay + Kurum Başvuruları)
-- `ComplaintRecord` (Olay): `id`, `createdAt`, `observedAt`, `templateId`, `templateTitle`, `category`, `latitude`, `longitude`, `city`, `district`, `neighborhood`, `street`, `doorNo`, `extraAddress`, `plates`, `description`, `photoPaths` (cihaz-yerel; JSON dışa/içe aktarmada şeritlenir ve `SafePathValidator` ile doğrulanır), `referencedRecordIds`
+- `ComplaintRecord` (Olay): `id`, `createdAt`, `observedAt`, `templateId`, `templateTitle`, `category`, `latitude`, `longitude`, `city`, `district`, `neighborhood`, `street`, `doorNo`, `extraAddress`, `plates`, `description`, `photoPaths` (galerideki aslına `content://` bağlantısı veya uygulamadaki tek kopya; cihaz-yerel, JSON dışa/içe aktarmada şeritlenir ve `SafePathValidator` ile doğrulanır), `referencedRecordIds`
 - `submissions` (`List<PortalSubmission>`): Tek olay altında her kurumun ayrı başvurusu (`portalId`, `trackingNumber`, `status` [`draft` | `submitted` | `resolved`], `submittedAt`, `submittedDescription` — kuruma gönderilen nihai metin ayrı saklanır)
 
 ---

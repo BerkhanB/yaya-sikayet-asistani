@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/geo/geo_utils.dart';
 import '../../core/validators/turkish_validators.dart';
+import '../../domain/models/address_alias.dart';
 
 /// Offline Istanbul neighborhood and lazy-loaded per-district street directory
 /// backed by bundled NVİ UAVT JSON assets (zero network calls, Web-safe).
@@ -11,10 +12,17 @@ class IstanbulAddressDirectory {
   static const String neighborhoodsAssetPath =
       'assets/geo/istanbul_neighborhoods.json';
   static const String streetsAssetDir = 'assets/geo/istanbul_streets';
+  static const String knownNamesAssetPath = 'assets/geo/address_names.json';
 
   final Map<String, List<String>> _neighborhoodsByDistrict = {};
   final Map<String, Map<String, List<String>>> _streetsByDistrict = {};
   bool _neighborhoodsLoaded = false;
+
+  /// Short forms inside names, e.g. DR for DOKTOR; ASCII uppercase.
+  Map<String, String> nameAbbreviations = const {};
+
+  /// Differences between official lists that the app knows from the start.
+  List<AddressAlias> knownNames = const [];
 
   bool get isLoaded => _neighborhoodsLoaded;
 
@@ -97,6 +105,16 @@ class IstanbulAddressDirectory {
           List<String>.unmodifiable(List<String>.from(entry.value as List));
     }
     _neighborhoodsLoaded = true;
+  }
+
+  Future<void> loadKnownNames() async {
+    final decoded = jsonDecode(await rootBundle.loadString(knownNamesAssetPath))
+        as Map<String, dynamic>;
+    nameAbbreviations = Map<String, String>.from(decoded['abbreviations'] as Map);
+    knownNames = [
+      for (final entry in decoded['sameNames'] as List)
+        AddressAlias.fromJson(entry as Map<String, dynamic>),
+    ];
   }
 
   /// Returns official neighborhoods for any Istanbul district (empty outside Istanbul).

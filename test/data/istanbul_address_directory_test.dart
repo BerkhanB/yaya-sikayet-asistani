@@ -7,7 +7,7 @@ import 'package:sikayet_uygulamasi/data/storage/secure_kv_store.dart';
 import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
 import 'package:sikayet_uygulamasi/features/quick/quick_address.dart';
 import 'package:sikayet_uygulamasi/features/quick/quick_address_editor.dart';
-import 'package:sikayet_uygulamasi/features/profile/profile_screen.dart';
+import 'package:sikayet_uygulamasi/features/settings/home_address_page.dart';
 import 'package:sikayet_uygulamasi/portals/istanbul_portals.dart';
 
 void main() {
@@ -87,7 +87,7 @@ void main() {
     });
   });
 
-  group('SearchableOptionField integration in QuickAddressEditor & ProfileScreen',
+  group('SearchableOptionField integration in QuickAddressEditor & HomeAddressPage',
       () {
     void setPhoneViewport(WidgetTester tester) {
       tester.view.physicalSize = const Size(1080, 2400);
@@ -126,7 +126,7 @@ void main() {
 
       // Open Kadıköy neighborhood searchable dropdown and select CAFERAĞA via ASCII query.
       final mahBtn =
-          find.byKey(const ValueKey('composer_neighborhood_dropdown_btn'));
+          find.byKey(const ValueKey('address_neighborhood_dropdown_btn'));
       await tester.ensureVisible(mahBtn);
       await tester.tap(mahBtn);
       await tester.pumpAndSettle();
@@ -152,7 +152,7 @@ void main() {
 
       // Open street searchable dropdown for CAFERAĞA and verify streets load offline.
       final streetBtn =
-          find.byKey(const ValueKey('composer_street_dropdown_btn'));
+          find.byKey(const ValueKey('address_street_dropdown_btn'));
       await tester.ensureVisible(streetBtn);
       await tester.tap(streetBtn);
       await tester.pumpAndSettle();
@@ -198,7 +198,7 @@ void main() {
     });
 
     testWidgets(
-        'ProfileScreen shows searchable neighborhood & street dropdowns for Şişli',
+        'HomeAddressPage shows searchable neighborhood & street dropdowns for Şişli',
         (tester) async {
       setPhoneViewport(tester);
       SharedPreferences.setMockInitialValues({});
@@ -216,7 +216,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: ProfileScreen(controller: controller)),
+          home: HomeAddressPage(controller: controller),
         ),
       );
       await tester.pumpAndSettle();
@@ -246,7 +246,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final mahField = tester.widget<TextField>(
-        find.widgetWithText(TextField, 'Varsayılan Mahalle'),
+        find.widgetWithText(TextField, 'Mahalle'),
       );
       expect(mahField.controller?.text, 'MECİDİYEKÖY');
     });

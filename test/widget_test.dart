@@ -17,11 +17,11 @@ void main() {
 
     expect(find.text('Ana Sayfa'), findsOneWidget);
     expect(find.text('Geçmiş'), findsOneWidget);
-    expect(find.text('Profil'), findsOneWidget);
+    expect(find.byTooltip('Ayarlar'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
   });
 
-  testWidgets('Back button on Profil returns to the start screen',
+  testWidgets('Back button on Ayarlar returns to the start screen',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     final controller = AppController(secureStore: InMemorySecureKvStore());
@@ -30,10 +30,9 @@ void main() {
     await tester.pumpWidget(SikayetUygulamasiApp(controller: controller));
     await tester.pumpAndSettle();
 
-    // Switch to Profil tab
-    await tester.tap(find.text('Profil'));
+    await tester.tap(find.byTooltip('Ayarlar'));
     await tester.pumpAndSettle();
-    expect(find.text('Kişisel Profil'), findsOneWidget);
+    expect(find.text('Ayarlar'), findsOneWidget);
 
     // Tap app bar back button -> returns to the start screen instead of closing
     await tester.tap(find.byIcon(Icons.arrow_back));

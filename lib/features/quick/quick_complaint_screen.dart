@@ -14,25 +14,29 @@ import '../../domain/models/complaint_template.dart';
 import '../../domain/services/photo_triage.dart';
 import '../../domain/services/service_interfaces.dart';
 import '../../portals/portal_adapter.dart';
-import '../composer/ask_plate.dart';
-import '../composer/pick_date_time.dart';
-import '../composer/plate_verification_dialog.dart';
+import '../shared/app_widgets.dart';
+import '../shared/dialogs.dart';
+import '../shared/keyboard.dart';
+import '../settings/identity_page.dart';
+import '../shared/pick_date_time.dart';
 import '../submission/submission_launcher.dart';
-import 'plate_photo_view.dart';
 import 'quick_address.dart';
 import 'quick_address_editor.dart';
 import 'quick_capture_factory.dart';
 import 'quick_check_view.dart';
 import 'quick_draft_builder.dart';
+import 'quick_parking_steps.dart';
 import 'quick_part_editors.dart';
 import 'quick_photo.dart';
+import 'quick_plate_editor.dart';
+import 'quick_topics.dart';
 
-enum _Stage { analyzing, parkingQuestion, parkingObstacle, topics, check }
+enum _Stage { topics, parking, check }
 
-/// The one screen for every complaint: photo -> "is this bad parking?" or topic
-/// -> one check screen -> official portal. Without a photo it starts at the
-/// topic; an unfinished or reused complaint starts at the check screen, where
-/// each part has its own editor.
+/// The one screen for every complaint: topic, for a parked car also its plate
+/// and place, then one check screen and the official portal. Photos are read
+/// meanwhile and only suggest a topic. An unfinished or reused complaint starts
+/// at the check screen, where each part has its own editor.
 class QuickComplaintScreen extends StatefulWidget {
   final AppController controller;
   final List<QuickPhoto> photos;
@@ -43,6 +47,9 @@ class QuickComplaintScreen extends StatefulWidget {
   /// Earlier complaint whose topic and place are used again.
   final ComplaintRecord? reuse;
 
+  /// Topic chosen on the start screen.
+  final ComplaintTemplate? topic;
+
   /// Adds the photos to the unfinished complaint on the start screen instead.
   final VoidCallback? onAddToUnfinished;
 
@@ -52,6 +59,7 @@ class QuickComplaintScreen extends StatefulWidget {
     this.photos = const [],
     this.resume,
     this.reuse,
+    this.topic,
     this.onAddToUnfinished,
   });
 
@@ -60,22 +68,30 @@ class QuickComplaintScreen extends StatefulWidget {
 }
 
 class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
-  _Stage _stage = _Stage.analyzing;
+  _Stage _stage = _Stage.topics;
   _Stage _stageBeforeCheck = _Stage.topics;
-  bool _showAllTopics = false;
   late final List<QuickPhoto> _photos = [...widget.photos];
+
+  /// Photos already searched for plates, and ones the user added at the end.
+  final Set<QuickPhoto> _read = {};
+  final Set<QuickPhoto> _addedLater = {};
+  bool _isReading = false;
+
+  /// Plates found may be offered; not in a saved complaint, which has its own.
+  bool _offersPlates = true;
 
   /// Every readable plate with the photo it came from.
   final Map<DetectedPlateBox, QuickPhoto> _boxes = {};
   List<DetectedPlateBox> _prominent = const [];
   DetectedPlateBox? _currentBox;
 
+  /// The user has answered the question about the plate.
+  bool _plateAnswered = false;
+
   /// Confirmed plates, and ones from an earlier complaint waiting for it.
   List<PlateCandidate> _plates = [];
   String _vehicle = '';
   String _note = '';
-  List<ComplaintTemplate> _suggested = const [];
-  int _suggestion = 0;
 
   final DateTime _openedAt = DateTime.now();
   late DateTime _observedAt = _openedAt;
@@ -90,6 +106,9 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
   bool _addressConfirmed = false;
 
   ComplaintTemplate? _template;
+
+  /// Detail of the topic; empty until the user has picked it, since it changes
+  /// what the official text says.
   String _subOptionId = '';
   final Set<String> _uncited = {};
 
@@ -122,9 +141,15 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     } else if (reuse != null) {
       _reuse(reuse);
     } else {
-      if (_photos.isEmpty) _stage = _Stage.topics;
-      _askAboutPhotos();
+      if (widget.topic case final topic?) {
+        _template = topic;
+        _stage = _Stage.check;
+      }
+      _readPlates();
       _findLocation();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _autosave();
+      });
     }
   }
 
@@ -143,11 +168,14 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
   }
 
   void _startAtCheck(String templateId, String subOptionId) {
-    final template = _controller.templateById(templateId);
+    // Saved before a topic was chosen: photos only.
+    final template =
+        templateId.isEmpty ? null : _controller.templateById(templateId);
     _startedAtCheck = template != null;
+    _offersPlates = template == null;
     _stage = template == null ? _Stage.topics : _Stage.check;
     _template = template;
-    _subOptionId = template?.resolveSubOption(subOptionId)?.id ?? '';
+    _subOptionId = subOptionId;
   }
 
   void _continue(SavedDraftEntry entry) {
@@ -162,7 +190,9 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     _vehicle = draft.vehicleDescription;
     _note = draft.userNote;
     _observedAt = draft.observedAt;
-    _observedAtEdited = true;
+    // Without an address the photo is asked again, for its time as well.
+    _observedAtEdited =
+        _startedAtCheck || QuickAddress.ofDraft(draft).isComplete;
     _portalIds = draft.selectedPortals.isEmpty ? null : draft.selectedPortals;
     _editedTexts = {
       if (entry.manualDescriptionEdited && draft.renderedDescription.isNotEmpty)
@@ -181,7 +211,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       );
     }
     _useKnownAddress(QuickAddress.ofDraft(draft));
-    _collectPlateBoxes();
+    _readPlates();
     // Photos may have been added to the saved complaint.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _autosave();
@@ -199,7 +229,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _autosave();
-      _showMessage(
+      showMessage(context, 
         'Önceki kaydın konusu ve adresi alındı. Yeni olay için güncel fotoğraf ekleyin.',
       );
     });
@@ -226,30 +256,63 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
         : PhotoLocationPolicy.currentNeedsConfirmation;
   }
 
-  Future<void> _collectPlateBoxes() async {
-    for (final photo in [..._photos]) {
-      final boxes = await _controller.detectPlateBoxesFromPath(photo.path);
-      for (final box in boxes) {
-        _boxes[box] = photo;
+  /// Looks for plates in photos not read yet, while the user goes on. Stops as
+  /// soon as the topic is not about a car.
+  Future<void> _readPlates() async {
+    if (_isReading) return;
+    _isReading = true;
+    final found = <DetectedPlateBox, QuickPhoto>{};
+    while (_template?.requiresPlate ?? true) {
+      final photo = _photos.where((p) => !_read.contains(p)).firstOrNull;
+      if (photo == null) break;
+      _read.add(photo);
+      try {
+        final boxes = await _controller.detectPlateBoxesFromPath(photo.path);
+        for (final box in boxes) {
+          found[box] = photo;
+        }
+      } catch (_) {
+        // A photo that cannot be read has no plate to offer.
       }
+      if (!mounted) return;
     }
-    if (mounted) {
-      setState(() => _prominent = PhotoTriage.prominentPlates(_boxes.keys));
+    found.removeWhere((_, photo) => !_photos.contains(photo));
+    _isReading = false;
+    // Without a photo this runs before the first build.
+    if (_read.isEmpty) return;
+    setState(() {
+      _boxes.addAll(found);
+      _prominent = PhotoTriage.prominentPlates(_boxes.keys);
+      _offerPlate();
+      if (_template?.requiresPlate ?? false) _offerAddedPlates(found);
+    });
+    _autosave();
+  }
+
+  /// The largest plate waits for the user's yes, unless one was chosen already.
+  void _offerPlate() {
+    if (_offersPlates &&
+        _plates.isEmpty &&
+        !_plateAnswered &&
+        _prominent.isNotEmpty) {
+      _selectBox(_currentBox ?? _prominent.first);
     }
   }
 
-  Future<void> _askAboutPhotos() async {
-    if (_photos.isEmpty) return;
-    await _collectPlateBoxes();
-    if (!mounted) return;
-    setState(() {
-      if (_prominent.isEmpty) {
-        _stage = _Stage.topics;
-      } else {
-        _selectBox(_prominent.first);
-        _stage = _Stage.parkingQuestion;
-      }
-    });
+  /// Every other car in a photo added at the end is offered as well.
+  void _offerAddedPlates(Map<DetectedPlateBox, QuickPhoto> found) {
+    final known = _plates.map((p) => p.canonical).toSet();
+    _plates = [
+      ..._plates,
+      for (final box in PhotoTriage.prominentPlates(found.keys))
+        if (_addedLater.contains(found[box]) &&
+            known.add(TurkishValidators.canonicalPlate(box.plate)))
+          PlateCandidate(
+            plate: box.plate,
+            sourcePhotoPath: found[box]!.path,
+            isVerified: false,
+          ),
+    ];
   }
 
   void _selectBox(DetectedPlateBox box) {
@@ -258,22 +321,11 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       PlateCandidate(
         plate: box.plate,
         sourcePhotoPath: _boxes[box]?.path,
-        isVerified: true,
+        // Only the user's own yes makes a plate count.
+        isVerified: false,
       ),
     ];
-  }
-
-  Future<void> _suggestTopics(String text) async {
-    _note = text.trim();
-    final request = ++_suggestion;
-    final matches = await _controller.suggestTemplates(text);
-    if (!mounted || request != _suggestion) return;
-    setState(() {
-      _suggested = [
-        for (final m in matches)
-          if (m.score >= 1.4) m.template,
-      ].take(3).toList();
-    });
+    _plateAnswered = false;
   }
 
   Future<void> _findLocation() async {
@@ -313,12 +365,17 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     if (!mounted || search != _locationSearch) return;
     await _change(() {
       _location = location;
-      _address = location == null ? null : QuickAddress.found(location);
+      _address = location == null ? null : _addressOf(location);
       _addressConfirmed = false;
       _locationPolicy = policy;
       _isLocating = false;
     });
   }
+
+  QuickAddress _addressOf(ResolvedAddress found) => QuickAddress.found(
+        found,
+        neighborhoodsOf: _controller.neighborhoodsForDistrict,
+      );
 
   Future<void> _allowAddressLookup() async {
     final point = _location;
@@ -332,44 +389,66 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       if (!mounted) return;
       await _change(() {
         _location = resolved ?? point;
-        _address = QuickAddress.found(_location!);
+        _address = _addressOf(_location!);
       });
     } catch (e) {
-      if (mounted) _showMessage('Adres bulunamadı: $e');
+      if (mounted) showMessage(context, 'Adres bulunamadı: $e');
     } finally {
       if (mounted) setState(() => _isLocating = false);
     }
     _autosave();
   }
 
-  void _chooseTemplate(ComplaintTemplate template) {
-    final previousStage = _stage;
+  void _chooseTemplate(
+    ComplaintTemplate template, {
+    String? subOptionId,
+    String? note,
+  }) {
     _change(() {
       if (_stage != _Stage.check) _stageBeforeCheck = _stage;
       _template = template;
-      _subOptionId =
-          template.subOptions.isNotEmpty ? template.subOptions.first.id : '';
+      _subOptionId = subOptionId ?? '';
+      if (note != null) _note = note;
       _portalIds = null;
-      if (template.requiresPlate && _plates.isEmpty && _boxes.isNotEmpty) {
-        final sorted = _boxes.keys.toList()
-          ..sort((a, b) => PhotoTriage.plateWidthRatio(b)
-              .compareTo(PhotoTriage.plateWidthRatio(a)));
-        final best = sorted.first;
-        _plates = [
-          PlateCandidate(
-            plate: best.plate,
-            sourcePhotoPath: _boxes[best]?.path,
-            isVerified: false,
-          ),
-        ];
-      } else if (!template.requiresPlate &&
-          (previousStage == _Stage.parkingQuestion ||
-              previousStage == _Stage.topics)) {
-        _plates = [];
+      if (template.requiresPlate) {
+        _offersPlates = true;
+        _offerPlate();
       }
       _stage = _Stage.check;
     });
+    // Photos may not have been read for a topic without a car.
+    if (template.requiresPlate) _readPlates();
   }
+
+  /// "Hatalı park": the car, its plate and its place.
+  void _startParking() {
+    setState(() {
+      _template = null;
+      _offersPlates = true;
+      _offerPlate();
+      _stage = _Stage.parking;
+    });
+    _readPlates();
+  }
+
+  Future<TopicChoice?> _pickTopic({
+    String? openGroupId,
+    bool isEdit = false,
+    bool search = false,
+  }) =>
+      _open<TopicChoice>(
+        TopicPickerPage(
+          templates: _controller.templates,
+          mostUsed: _controller.mostUsedTemplates(),
+          suggest: _controller.suggestTemplates,
+          photo: _photos.firstOrNull,
+          selectedId: isEdit ? _template?.id : null,
+          openGroupId: openGroupId ??
+              (isEdit ? _template?.mainGroup?.id : null),
+          canAddNote: !isEdit,
+          startsWithSearch: search,
+        ),
+      );
 
   Map<String, String> _generatedTexts() {
     final draft = _buildDraft(withEditedTexts: false);
@@ -390,25 +469,14 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     if (_editedTexts.isEmpty) return;
     final after = _generatedTexts();
     if (_editedTexts.keys.every((key) => before[key] == after[key])) return;
-    final renew = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Metin de yenilensin mi?'),
-        content: const Text(
+    final renew = await askYesNo(
+      context,
+      title: 'Metin de yenilensin mi?',
+      message:
           'Metni siz değiştirmiştiniz. Yenilerseniz yazdıklarınız silinir ve metin son değişikliğe göre yazılır.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Benim metnim kalsın'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Metni yenile'),
-          ),
-        ],
-      ),
+      yes: 'Metni yenile',
+      no: 'Benim metnim kalsın',
+      mustAnswer: true,
     );
     if (renew != true || !mounted) return;
     setState(() => _editedTexts = {});
@@ -419,12 +487,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       .push<T>(MaterialPageRoute(builder: (_) => page));
 
   Future<void> _editTopic() async {
-    final picked = await _open<ComplaintTemplate>(
-      QuickTopicPicker(
-        templates: _controller.templates,
-        selectedId: _template!.id,
-      ),
-    );
+    final picked = (await _pickTopic(isEdit: true))?.topic;
     if (!mounted || picked == null || picked.id == _template!.id) return;
     _chooseTemplate(picked);
   }
@@ -474,6 +537,11 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       QuickPortalPicker(
         available: _availablePortals(),
         selectedIds: draft.selectedPortals,
+        recommendedIds: _controller.portalRegistry.resolveDefaultPortalIds(
+          template: _template!,
+          city: draft.city,
+          district: draft.district,
+        ),
         isParking: _template!.isParkingTemplate,
       ),
     );
@@ -481,7 +549,8 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     await _change(() => _portalIds = picked);
   }
 
-  Future<void> _editTexts(
+  /// True when the user saved the text.
+  Future<bool> _editTexts(
     ComplaintDraft draft,
     List<PortalAdapter> portals,
   ) async {
@@ -511,7 +580,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
         ],
       ),
     );
-    if (!mounted || edited == null) return;
+    if (!mounted || edited == null) return false;
     setState(() {
       _editedTexts = {
         for (final MapEntry(:key, :value) in _editedTexts.entries)
@@ -520,6 +589,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       };
     });
     _autosave();
+    return true;
   }
 
   Future<void> _editTime() async {
@@ -536,12 +606,19 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     try {
       photo = await captureQuickPhoto(context);
     } catch (_) {
-      if (mounted) _showMessage('Fotoğraf alınamadı. Lütfen tekrar deneyin.');
+      if (mounted) showMessage(context, 'Fotoğraf alınamadı. Lütfen tekrar deneyin.');
       return;
     }
     if (!mounted || photo == null) return;
     final added = photo;
-    setState(() => _photos.add(added));
+    if (_photos.any((p) => p.path == added.path)) {
+      showMessage(context, 'Bu fotoğraf zaten ekli.');
+      return;
+    }
+    setState(() {
+      _photos.add(added);
+      _addedLater.add(added);
+    });
     _autosave();
     // The first photo may know better than the phone where this happened.
     final address = _address;
@@ -549,36 +626,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
         (_photos.length == 1 && address.origin == AddressOrigin.found)) {
       _findLocation();
     }
-    final boxes = await _controller.detectPlateBoxesFromPath(added.path);
-    if (!mounted || !_photos.contains(added)) return;
-    await _change(() {
-      for (final box in boxes) {
-        _boxes[box] = added;
-      }
-      _prominent = PhotoTriage.prominentPlates(_boxes.keys);
-      if (_template?.requiresPlate == true && boxes.isNotEmpty) {
-        final sorted = [...boxes]
-          ..sort((a, b) => PhotoTriage.plateWidthRatio(b)
-              .compareTo(PhotoTriage.plateWidthRatio(a)));
-        final existing = _plates.map((p) => p.canonical).toSet();
-        final additions = <PlateCandidate>[];
-        for (final box in sorted) {
-          final key = TurkishValidators.canonicalPlate(box.plate);
-          if (existing.add(key)) {
-            additions.add(
-              PlateCandidate(
-                plate: box.plate,
-                sourcePhotoPath: added.path,
-                isVerified: false,
-              ),
-            );
-          }
-        }
-        if (additions.isNotEmpty) {
-          _plates = [..._plates, ...additions];
-        }
-      }
-    });
+    await _readPlates();
   }
 
   Future<void> _removePhoto(QuickPhoto photo) async {
@@ -596,43 +644,28 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     }
   }
 
-  /// Changes [current], or adds one more plate when it is null.
+  /// Corrects [current], or adds one more plate when it is null.
   Future<void> _editPlate([PlateCandidate? current]) async {
     final photo =
         _photos.where((p) => p.path == current?.sourcePhotoPath).firstOrNull ??
             _boxes.values.firstOrNull ??
             _photos.firstOrNull;
-    final String? plate;
-    if (photo == null) {
-      plate = await askPlate(context);
-      if (plate == null) return;
-    } else {
-      final used = _plates
-          .where((p) => p != current)
-          .map((p) => p.canonical)
-          .toSet();
-      final boxes = [
-        for (final box in _boxes.keys)
-          if (_boxes[box] == photo &&
-              !used.contains(TurkishValidators.canonicalPlate(box.plate)))
-            box,
-      ]..sort(
-          (a, b) => a.plate == current?.plate
-              ? -1
-              : (b.plate == current?.plate
-                  ? 1
-                  : PhotoTriage.plateWidthRatio(b)
-                      .compareTo(PhotoTriage.plateWidthRatio(a))),
-        );
-      final result = await PlateVerificationDialog.show(
-        context,
-        imageBytes: photo.bytes,
-        detectedBoxes: boxes,
-      );
-      if (result == null) return;
-      plate = result.confirmedPlate;
-    }
-    if (!mounted) return;
+    final used =
+        _plates.where((p) => p != current).map((p) => p.canonical).toSet();
+    final answer = await _open<PlateAnswer>(
+      QuickPlateEditor(
+        current: current?.plate,
+        photo: photo,
+        readPlates: [
+          for (final box in _prominent)
+            if (_boxes[box] == photo &&
+                !used.contains(TurkishValidators.canonicalPlate(box.plate)))
+              box,
+        ],
+      ),
+    );
+    if (!mounted || answer == null) return;
+    final plate = answer.plate;
     final added = plate == null
         ? null
         : PlateCandidate(
@@ -649,6 +682,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
         next.insert(position < 0 ? next.length : math.min(position, next.length), added);
       }
       _plates = next;
+      _plateAnswered = true;
     });
   }
 
@@ -685,8 +719,28 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     );
   }
 
+  /// Photos of a complaint whose topic is not chosen yet.
+  ComplaintDraft? _photosOnly() {
+    if (_photos.isEmpty) return null;
+    final place = _address ?? const QuickAddress();
+    return ComplaintDraft(
+      templateId: '',
+      selectedPortals: const [],
+      photoPaths: _photos.map((p) => p.path).toList(),
+      latitude: place.latitude,
+      longitude: place.longitude,
+      locationSource: place.source,
+      city: place.city,
+      district: place.district,
+      neighborhood: place.neighborhood,
+      street: place.street,
+      doorNo: place.doorNo,
+      observedAt: _observedAt,
+    );
+  }
+
   SavedDraftEntry? _entry() {
-    final draft = _buildDraft();
+    final draft = _buildDraft() ?? _photosOnly();
     if (draft == null) return null;
     return SavedDraftEntry(
       draft: draft,
@@ -719,6 +773,9 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       }
       _controller.releaseDraftSlot(this);
     }
+    if (keep == null) {
+      _controller.discardWorkingPhotos([for (final p in _photos) p.path]);
+    }
     Navigator.of(context).pop();
   }
 
@@ -731,35 +788,28 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
         );
     if (!hasWork) return _leave();
     final canKeep = _controller.claimDraftSlot(this);
-    final keep = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          canKeep ? 'Şikayet saklansın mı?' : 'Bu şikayet silinsin mi?',
-        ),
-        content: Text(
-          canKeep
-              ? 'Saklarsanız ana sayfadan devam edebilirsiniz.'
-              : 'Ana sayfada yarım kalan başka bir şikayet var. Aynı anda yalnızca biri saklanabilir.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Sil'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(canKeep ? true : null),
-            child: Text(canKeep ? 'Sakla' : 'Vazgeç'),
-          ),
-        ],
-      ),
+    if (!canKeep) {
+      final delete = await askYesNo(
+        context,
+        title: 'Bu şikayet silinsin mi?',
+        message:
+            'Ana sayfada yarım kalan başka bir şikayet var. Aynı anda yalnızca biri saklanabilir.',
+        yes: 'Sil',
+        no: 'Vazgeç',
+      );
+      if (delete == true && mounted) _leave();
+      return;
+    }
+    final keep = await askYesNo(
+      context,
+      title: 'Şikayet saklansın mı?',
+      message: 'Saklarsanız ana sayfadan devam edebilirsiniz.',
+      yes: 'Sakla',
+      no: 'Sil',
     );
     if (keep == null || !mounted) return;
     _leave(keep: keep ? entry : null);
   }
-
-  void _showMessage(String text) => ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _submit(ComplaintDraft draft) async {
     final portals = draft.selectedPortals
@@ -791,52 +841,22 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
 
   Future<void> _back() async {
     if (_incidentId != null) {
-      final leave = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Kalan kurumlara göndermeden çıkılsın mı?'),
-          content: const Text('Gönderdiğiniz başvuru Geçmiş\'te kayıtlı kalır.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Kal'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Çık'),
-            ),
-          ],
-        ),
+      final leave = await askYesNo(
+        context,
+        title: 'Kalan kurumlara göndermeden çıkılsın mı?',
+        message: 'Gönderdiğiniz başvuru Geçmiş\'te kayıtlı kalır.',
+        yes: 'Çık',
+        no: 'Kal',
       );
       if (leave == true && mounted) _leave();
       return;
     }
     if (_stage == _Stage.check && !_startedAtCheck) {
-      setState(() {
-        _stage = _stageBeforeCheck;
-        if (_stage != _Stage.parkingQuestion &&
-            _stage != _Stage.parkingObstacle) {
-          return;
-        }
-        if (_prominent.isEmpty) {
-          _stage = _Stage.topics;
-        } else if (_plates.isEmpty || _currentBox == null) {
-          _selectBox(_currentBox ?? _prominent.first);
-        }
-      });
+      setState(() => _stage = _stageBeforeCheck);
       return;
     }
-    if (_stage == _Stage.parkingObstacle && !_startedAtCheck) {
-      setState(() => _stage = _Stage.parkingQuestion);
-      return;
-    }
-    if (_stage == _Stage.topics && _prominent.isNotEmpty && !_startedAtCheck) {
-      setState(() {
-        if (_plates.isEmpty || _currentBox == null) {
-          _selectBox(_currentBox ?? _prominent.first);
-        }
-        _stage = _Stage.parkingQuestion;
-      });
+    if (_stage == _Stage.parking) {
+      setState(() => _stage = _Stage.topics);
       return;
     }
     await _askBeforeLeaving();
@@ -849,38 +869,34 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
-      child: Scaffold(
+      child: StillWhenCovered(
+        child: Scaffold(
         appBar: AppBar(
           leading: BackButton(onPressed: _back),
           title: Text(
             switch (_stage) {
-              _Stage.analyzing => 'Fotoğraf inceleniyor',
-              _Stage.parkingQuestion => 'Plakayı kontrol edin',
-              _Stage.parkingObstacle => 'Neye engel oluyor?',
-              _Stage.topics => 'Konuyu seçin',
-              _Stage.check => 'Kontrol edin',
+              _Stage.topics => 'Yeni şikayet',
+              _Stage.parking => 'Hatalı park',
+              _Stage.check => 'Başvuruyu kontrol edin',
             },
           ),
         ),
         body: SafeArea(
           top: false,
           child: switch (_stage) {
-            _Stage.analyzing => const Center(child: CircularProgressIndicator()),
-            _Stage.parkingQuestion => _buildParkingQuestion(),
-            _Stage.parkingObstacle => _buildParkingObstacle(),
             _Stage.topics => _buildTopics(),
+            _Stage.parking => _buildParking(),
             _Stage.check => _buildCheck(),
           },
         ),
       ),
+      ),
     );
   }
 
-  Widget _buildAddToUnfinished() {
+  Widget? _buildAddToUnfinished() {
     final add = widget.onAddToUnfinished;
-    if (add == null || _controller.pendingRecoveredDraft == null) {
-      return const SizedBox.shrink();
-    }
+    if (add == null || _controller.pendingRecoveredDraft == null) return null;
     return TextButton(
       onPressed: () {
         Navigator.of(context).pop();
@@ -890,237 +906,82 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     );
   }
 
-  Widget _buildParkingQuestion() {
-    final theme = Theme.of(context);
-    final box = _currentBox!;
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-      children: [
-        SizedBox(
-          height: 260,
-          child: PlatePhotoView(imageBytes: _boxes[box]!.bytes, box: box),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    color: theme.colorScheme.onSurface,
-                    width: 2,
-                  ),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    _plates.firstOrNull?.plate ?? 'Plaka yok',
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.5,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            TextButton(
-              onPressed: () => _editPlate(_plates.firstOrNull),
-              child: const Text('Düzelt'),
-            ),
-          ],
-        ),
-        if (_prominent.length > 1) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Text('Başka araç:'),
-              for (final other in _prominent)
-                if (other != box)
-                  ActionChip(
-                    label: Text(other.plate),
-                    onPressed: () => setState(() => _selectBox(other)),
-                  ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 24),
-        Text(
-          'Bu araç park ihlali mi yapıyor?',
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 14),
-        _ParkingAnswerButton(
-          label: 'Evet, park ihlali',
-          note: null,
-          isPrimary: true,
-          onPressed: () => setState(() => _stage = _Stage.parkingObstacle),
-        ),
-        const SizedBox(height: 10),
-        _ParkingAnswerButton(
-          label: 'Hayır, başka bir konu',
-          note: null,
-          isPrimary: false,
-          onPressed: () => setState(() {
-            _plates = [];
-            _stage = _Stage.topics;
-          }),
-        ),
-        const SizedBox(height: 4),
-        _buildAddToUnfinished(),
+  Widget _buildParking() {
+    final box = _currentBox;
+    final photo = _boxes[box] ?? _photos.firstOrNull;
+    final plate = _plates.firstOrNull;
+    return ParkingStep(
+      photo: photo,
+      cars: [
+        for (final car in _prominent)
+          if (_boxes[car] == photo) car,
       ],
+      selected: box,
+      onSelect: (car) => setState(() => _selectBox(car)),
+      isReading: _isReading,
+      plate: plate,
+      isPlateSkipped: _plateAnswered,
+      onPlateCorrect: () => _confirmPlate(plate!),
+      onEditPlate: () => _editPlate(plate),
+      onPlateUnknown: () => _skipPlate(plate!),
+      otherPlaces: ParkingPlace.othersIn(_controller.templates),
+      onPlace: (place) {
+        final template = _controller.templateById(place.templateId);
+        if (template != null) {
+          _chooseTemplate(template, subOptionId: place.subOptionId);
+        }
+      },
     );
   }
 
-  Widget _buildParkingObstacle() {
-    final theme = Theme.of(context);
-    final lastUsedId = _lastParkingTemplateId();
-    final options = _controller.templates
-        .where((t) => t.isParkingTemplate)
-        .toList()
-      ..sort((a, b) => a.id == lastUsedId ? -1 : (b.id == lastUsedId ? 1 : 0));
+  void _confirmPlate(PlateCandidate plate) => _change(() {
+        _plates = [
+          for (final p in _plates)
+            p == plate ? p.copyWith(isVerified: true) : p,
+        ];
+        _plateAnswered = true;
+      });
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-      children: [
-        if (_plates.isNotEmpty) ...[
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: theme.colorScheme.onSurface,
-                  width: 1.5,
-                ),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                _plates.first.plate,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.2,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-        ],
-        Text(
-          'Neye engel oluyor?',
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 14),
-        for (final (index, template) in options.indexed) ...[
-          _ParkingAnswerButton(
-            label: _parkingObstacleLabel(template),
-            note: template.id == lastUsedId ? 'En son bunu seçtiniz' : null,
-            isPrimary: index == 0,
-            onPressed: () => _chooseTemplate(template),
-          ),
-          const SizedBox(height: 10),
-        ],
-      ],
-    );
-  }
-
-  String? _lastParkingTemplateId() {
-    final parkingIds = _controller.templates
-        .where((t) => t.isParkingTemplate)
-        .map((t) => t.id)
-        .toSet();
-    final past = _controller.history
-        .where((r) => parkingIds.contains(r.templateId))
-        .toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return past.isEmpty ? null : past.first.templateId;
-  }
-
-  static String _parkingObstacleLabel(ComplaintTemplate template) =>
-      switch (template.id) {
-        'sidewalk_parking_vehicle' => 'Kaldırıma',
-        'sidewalk_parking_ramp' => 'Engelli rampasına',
-        'sidewalk_parking_crosswalk' => 'Yaya geçidine veya durağa',
-        _ => template.shortTitle,
-      };
+  void _skipPlate(PlateCandidate plate) => _change(() {
+        _plates = _plates.where((p) => p != plate).toList();
+        _plateAnswered = true;
+      });
 
   Widget _buildTopics() {
-    final theme = Theme.of(context);
-    final topics = {
-      ..._suggested,
-      ...(_showAllTopics
-          ? _controller.templates
-          : _controller.mostUsedTemplates(limit: 6)),
-    };
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-      children: [
-        if (_photos.isNotEmpty)
-          ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Image.memory(
-            _photos.first.bytes,
-            height: 180,
-            width: double.infinity,
-            cacheHeight: 540,
-            fit: BoxFit.cover,
-            semanticLabel: 'Şikayet fotoğrafı',
-            errorBuilder: (_, _, _) => const SizedBox(
-              height: 180,
-              child: Center(child: Icon(Icons.image_not_supported_outlined)),
-            ),
+    final photo = _photos.firstOrNull;
+    final extra = _buildAddToUnfinished();
+    if (photo == null) {
+      return AppPageBody(
+        children: [
+          const PageQuestion('Neyi bildirmek istiyorsunuz?'),
+          TopicBrowser(
+            templates: _controller.templates,
+            mostUsed: _controller.mostUsedTemplates(),
+            suggest: _controller.suggestTemplates,
+            onChoose: _useChoice,
           ),
-        ),
-        if (_photos.isNotEmpty) const SizedBox(height: 20),
-        Text(
-          _photos.isEmpty ? 'Sorun nedir?' : 'Fotoğrafta ne var?',
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 8),
-        if (_photos.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: TextFormField(
-              initialValue: _note,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                labelText: 'Kısaca yazın (isteğe bağlı)',
-                helperText: 'Uygun konular yukarı gelir, notunuz metne eklenir.',
-                helperMaxLines: 2,
-              ),
-              onChanged: _suggestTopics,
-            ),
-          ),
-        for (final template in topics)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(template.shortTitle),
-            subtitle: Text(template.title),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _chooseTemplate(template),
-          ),
-        if (!_showAllTopics)
-          TextButton(
-            onPressed: () => setState(() => _showAllTopics = true),
-            child: const Text('Tüm konuları göster'),
-          ),
-        _buildAddToUnfinished(),
-      ],
+        ],
+      );
+    }
+    return PhotoTopicStep(
+      photo: photo,
+      suggestsParking: _prominent.isNotEmpty,
+      isReading: _isReading,
+      mostUsed:
+          _controller.mostUsedTemplates(limit: 3, onlyFromHistory: true),
+      onTopic: _chooseTemplate,
+      onParking: _startParking,
+      onBrowse: ({groupId, search = false}) async {
+        final choice =
+            await _pickTopic(openGroupId: groupId, search: search);
+        if (mounted && choice != null) _useChoice(choice);
+      },
+      extra: extra,
     );
   }
+
+  void _useChoice(TopicChoice choice) =>
+      _chooseTemplate(choice.topic, note: choice.note);
 
   Widget _buildCheck() {
     final draft = _buildDraft()!;
@@ -1147,6 +1008,30 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       template: _template!,
       portals: portals,
       photos: _photos,
+      isReadingPlates: _isReading,
+      subOptionChosen:
+          _template!.subOptions.length < 2 ||
+              _template!.subOptions.any((o) => o.id == _subOptionId),
+      sentPortals: _sentPortalIds
+          .map(_controller.portalRegistry.byId)
+          .whereType<PortalAdapter>()
+          .toList(),
+      missingProfile: _controller.profile
+          .missingFieldsFor(
+            portals: portals,
+            draft: draft,
+            isWeb: PlatformCapabilities.isWeb,
+          )
+          .where((field) => field != 'Olay Mahallesi')
+          // The institution in brackets does not matter here.
+          .map((field) => field.split(' (').first.replaceFirst('Geçerli ', ''))
+          .toSet()
+          .toList(),
+      onEditProfile: () async {
+        await _open<void>(IdentityPage(controller: _controller));
+        if (mounted) setState(() {});
+      },
+      isOwnText: _editedTexts.isNotEmpty,
       isLocating: _isLocating,
       addressLookupAllowed: _controller.profile.allowExternalGeocoding,
       locationPolicy: _locationPolicy,
@@ -1157,14 +1042,8 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       canEditIncident: canEditIncident,
       onEditPlate: _editPlate,
       onAddPlate: _editPlate,
-      onConfirmPlate: (plate) => _change(
-        () => _plates = [
-          for (final p in _plates)
-            p == plate ? p.copyWith(isVerified: true) : p,
-        ],
-      ),
-      onRemovePlate: (plate) =>
-          _change(() => _plates = _plates.where((p) => p != plate).toList()),
+      onConfirmPlate: _confirmPlate,
+      onRemovePlate: _skipPlate,
       onEditVehicle: () => _editLine(
         title: 'Araç marka / renk',
         hint: 'Örn: Beyaz Renault Megane',
@@ -1184,52 +1063,16 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       onEditAddress: _editAddress,
       onEditPortals: available.isEmpty ? null : () => _editPortals(draft),
       onEditTexts: () => _editTexts(draft, portals),
-      onSelectSubOption: (id) => _change(() => _subOptionId = id),
+      onSelectSubOption: (id) => _change(() {
+        _subOptionId = id;
+      }),
       onAllowAddressLookup: _allowAddressLookup,
       onRetryLocation: _findLocation,
-      onConfirmAddress: (value) => setState(() => _addressConfirmed = value),
+      onConfirmAddress: () => setState(() => _addressConfirmed = true),
       onCite: (recordId, cite) => _change(
         () => cite ? _uncited.remove(recordId) : _uncited.add(recordId),
       ),
       onSubmit: () => _submit(draft),
     );
-  }
-}
-
-class _ParkingAnswerButton extends StatelessWidget {
-  final String label;
-  final String? note;
-  final bool isPrimary;
-  final VoidCallback onPressed;
-
-  const _ParkingAnswerButton({
-    required this.label,
-    required this.note,
-    required this.isPrimary,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final style = ButtonStyle(
-      minimumSize: WidgetStatePropertyAll(Size.fromHeight(isPrimary ? 68 : 56)),
-      alignment: Alignment.centerLeft,
-      shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      ),
-    );
-    final child = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-        ),
-        if (note != null) Text(note!, style: const TextStyle(fontSize: 14)),
-      ],
-    );
-    return isPrimary
-        ? FilledButton(onPressed: onPressed, style: style, child: child)
-        : OutlinedButton(onPressed: onPressed, style: style, child: child);
   }
 }

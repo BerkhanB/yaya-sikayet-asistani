@@ -26,6 +26,9 @@ class PortalDescriptionIssue {
 /// Prevents autofill JS, bridge messages, or file attachments from ever running
 /// on redirected, non-HTTPS, or spoofed origins.
 class PortalSecurityGuard {
+  /// Loaded before every portal script: address matching and user guidance.
+  static const String formGuideAsset = 'assets/adapters/form_guide.js';
+
   /// Explicitly permitted third-party CAPTCHA hosts for embedded subframes only.
   /// Never permitted for main-frame navigation or autofill JS injection.
   static const Set<String> captchaSubframeHosts = {
@@ -267,11 +270,39 @@ class AutofillExecutionReport {
     required this.warnings,
   });
 
-  int get filledCount => fields.where((f) => f.status == 'filled').length;
-
-  int get attentionCount => fields
+  /// First field that waits for the user; the page is showing it.
+  AutofillFieldReport? get problem => fields
       .where((f) => f.status == 'missing' || f.status == 'ambiguous')
-      .length;
+      .firstOrNull;
+
+  /// The one line above the official page: only what the user has to do next.
+  String get guidance {
+    if (error case final error?) return error;
+    if (problem case final problem?) {
+      return '${problem.label}: sayfada işaretli kutuyu tamamlayın.';
+    }
+    return 'Sayfada işaretli yeri izleyin.';
+  }
+
+  /// This report with the newer state of the fields in [update], e.g. of the
+  /// photo alone after its upload.
+  AutofillExecutionReport updatedBy(AutofillExecutionReport update) {
+    final newer = {for (final f in update.fields) f.key: f};
+    if (newer.isEmpty || !fields.any((f) => newer.containsKey(f.key))) {
+      return update;
+    }
+    final merged = [
+      for (final f in fields) newer.remove(f.key) ?? f,
+      ...newer.values,
+    ];
+    final missing = merged.where((f) => f.status == 'missing');
+    return AutofillExecutionReport(
+      ok: update.ok && missing.isEmpty,
+      error: update.error,
+      fields: merged,
+      warnings: [for (final f in missing) f.label],
+    );
+  }
 
   factory AutofillExecutionReport.parse(String rawJson) {
     try {

@@ -49,7 +49,8 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 - [x] **Olay (Incident) + Çoklu Kurum Başvurusu veri modeli:** Tek olay altında 112 + Beşiktaş ayrı takip no/durum/metin takibi, kalıcı yerel fotoğraf depolama, çözülmüş/taslak kayıtların atıf ve mükerrer kontrolünden hariç tutulması, kurum adlı atıf metni
 - [x] **Otomatik güvenlik, sertleştirme & JS DOM testleri:** `safe_path_validator_test`, `portal_security_guard_test`, `encrypted_storage_test`, `draft_plates_and_incident_test`, `hardening_regression_test`, `geo_utils_test`, `test/adapters/js_adapters_test.mjs`
 - [x] **Fotoğrafla hızlı şikayet:** kamera düğmesi, plaka/konu sorusu, tek kontrol ekranı; paylaşılan fotoğraf yeni şikayet açar
-- [ ] Hızlı akışın gerçek cihaz denemesi (kamera, Android 14+ galeri şeridi, plaka eşiği ayarı)
+- [x] **Arayüz yenilemesi (28 Aralık şartnamesi):** plaka yalnızca konu önerir, özet satırlı kontrol ekranı, aranabilir konular ve geçmiş, kayıt ayrıntısı, alt sayfalı ayarlar, konusuz fotoğraflı taslak
+- [ ] Hızlı akışın ve yeni arayüzün gerçek cihaz denemesi (kamera, araç çerçevesi, harita, geçmişte galeri fotoğrafı)
 - [ ] `docs/ACIK_SORUNLAR.md` P0 ve P1 maddelerinin testleriyle kapatılması
 - [x] Gerçek Android cihazda Beşiktaş Belediyesi denemesi (kullanıcı)
 - [ ] Gerçek Android cihazda 112 İhbar Web canlı form doldurma, dosya seçici ve CAPTCHA doğrulaması (sahte başvuru göndermeden)
@@ -78,4 +79,5 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 - [x] ulakBELL (8 ilçe: Bahçelievler, Büyükçekmece, Esenyurt, Gaziosmanpaşa, Sultanbeyli, Sultangazi, Tuzla, Zeytinburnu), Universal e-Belediye (3 ilçe: Bayrampaşa, Kağıthane, Sancaktepe) ve Esenler OMIS — toplam **33/39 İstanbul ilçesi** WebView otomatik doldurma
 - [x] **CİMER ve e-Devlet e-Belediye:** Manuel e-Devlet girişi (`authHostnames` sadece navigasyon), 1-dokunuş kopyala çipleri ve CİMER giriş sonrası `"Metni Doldur"` yardımcısı (kalan 6 İstanbul ilçesi + tüm Türkiye kapsandı)
 - [ ] İBB Web (`/yeni-basvuru` oturumlu alan incelemesi — şimdilik İBB WhatsApp 153 ve CİMER aktif)
+- [ ] Kullanıcıların onayladığı adres yazımlarını izinle ve anonim toplayıp `address_names.json`'a ekleme (sunucu gerekir)
 - [ ] Topluluk şablon paketleri ve mağaza dağıtım hazırlığı

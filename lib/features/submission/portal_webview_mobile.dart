@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
@@ -12,14 +11,20 @@ import '../../app/app_controller.dart';
 import '../../core/platform/biometric_auth_factory.dart';
 import '../../core/validators/safe_path_validator.dart';
 import '../../data/storage/consent_memory_repository.dart';
+import '../../domain/models/address_alias.dart';
 import '../../domain/models/complaint_draft.dart';
 import '../../domain/models/complaint_record.dart';
 import '../../domain/models/complaint_template.dart';
 import '../../portals/bridge360_adapter.dart';
 import '../../portals/portal_adapter.dart';
+import '../../portals/portal_description.dart';
 import '../../portals/portal_security_guard.dart';
 import '../../portals/ulakbel_adapter.dart';
 import '../../portals/whatsapp_adapter.dart';
+import '../shared/app_widgets.dart';
+import '../shared/dialogs.dart';
+import '../shared/keyboard.dart';
+import 'portal_submission_parts.dart';
 import 'portal_submission_result.dart';
 import 'profile_capture_helper.dart';
 
@@ -62,7 +67,6 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   bool _hasAutoFilledForCurrent = false;
   bool _photosAttachedForCurrentPortal = false;
   bool _draftPhotosSentForCurrentPortal = false;
-  bool _showFieldDetails = false;
   bool _sensitiveUnlockedForSession = false;
   bool _biometricAttemptedThisSession = false;
   bool _offeredIdSerialCaptureThisSession = false;
@@ -151,10 +155,30 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         }
         return;
       }
+      if (decoded is Map<String, dynamic> && decoded['type'] == 'addressAlias') {
+        await _rememberAddressAlias(decoded);
+        return;
+      }
     } catch (_) {
       // Fall through to report parser
     }
     _handleAutofillResult(rawMessage);
+  }
+
+  Future<void> _rememberAddressAlias(Map<String, dynamic> message) async {
+    final alias = AddressAlias.approvedFor(
+      widget.draft,
+      level: '${message['level']}',
+      name: '${message['name']}',
+      official: '${message['official']}',
+      at: DateTime.now(),
+    );
+    if (alias == null) return;
+    try {
+      await widget.controller.rememberAddressAlias(alias);
+    } catch (_) {
+      if (mounted) showMessage(context, 'Adres onayınız kaydedilemedi, bir daha sorulabilir.');
+    }
   }
 
   @override
@@ -393,12 +417,9 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
             } catch (_) { return false; }
           }).toList();
           if (filtered.length < candidatePaths.length && mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  '112 İhbar için JPG/JPEG/PNG ve en fazla 15 MB dosya seçin.',
-                ),
-              ),
+            showMessage(
+              context,
+              '112 İhbar için JPG/JPEG/PNG ve en fazla 15 MB dosya seçin.',
             );
           }
           candidatePaths = filtered;
@@ -438,7 +459,8 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     }
   }
 
-  Future<void> _focusFieldInWebView(String fieldKey) async {
+  /// Brings the box that needs the user back into view on the official page.
+  Future<void> _showProblem() async {
     final webController = _webController;
     if (webController == null ||
         _loadError != null ||
@@ -451,35 +473,29 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
           !PortalSecurityGuard.isAllowedUrlString(currentUrl, _currentPortal)) {
         return;
       }
-      final encodedKey = jsonEncode(fieldKey);
       await webController.runJavaScript(
-        'if (window.__sikayetFocusField) window.__sikayetFocusField($encodedKey);',
+        'if (window.__sikayetFocusField) window.__sikayetFocusField();',
       );
     } catch (_) {}
   }
 
   void _handleAutofillResult(String resultStr) {
     if (!mounted) return;
-    final report = AutofillExecutionReport.parse(resultStr);
-    final summary = report.ok
-        ? '${report.filledCount} alan dolduruldu'
-            '${report.attentionCount > 0 ? ' • ${report.attentionCount} alan kontrol bekliyor' : ''}.'
-        : (report.error ??
-            'Zorunlu alanlarda eksiklik var (${report.warnings.take(2).join("; ")}).');
+    final update = AutofillExecutionReport.parse(resultStr);
+    // A photo upload reports only the photo. Replacing the whole list would
+    // also resize the official page in the middle of the upload.
+    final report = update.fields.length == 1
+        ? _lastReport?.updatedBy(update) ?? update
+        : update;
     AutofillFieldReport? photoField;
-    AutofillFieldReport? firstProblem;
-    for (final f in report.fields) {
+    for (final f in update.fields) {
       if (f.key == 'photo') {
         photoField = f;
-      }
-      if (firstProblem == null &&
-          (f.status == 'missing' || f.status == 'ambiguous')) {
-        firstProblem = f;
       }
     }
     setState(() {
       _lastReport = report;
-      _statusMessage = summary;
+      _statusMessage = report.guidance;
       if (photoField != null) {
         if (photoField.status == 'filled') {
           _photosAttachedForCurrentPortal = true;
@@ -487,18 +503,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
           _photosAttachedForCurrentPortal = false;
         }
       }
-      if (!report.ok || report.attentionCount > 0) {
-        _showFieldDetails = true;
-      }
     });
-    if (firstProblem != null) {
-      final targetKey = firstProblem.key;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _focusFieldInWebView(targetKey);
-        }
-      });
-    }
   }
 
   Future<void> _runAutofill({bool isManualTrigger = false}) async {
@@ -514,14 +519,17 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     if (mounted) {
       setState(() {
         _securityError = null;
-        _statusMessage = 'Form hazır olması bekleniyor ve dolduruluyor...';
+        _statusMessage = 'Form dolduruluyor…';
       });
     }
 
     try {
       // Load adapter asset BEFORE checking live URL so there is zero asset-I/O
       // race window between URL verification and JavaScript execution.
-      final script = await rootBundle.loadString(portal.autofillScriptAsset);
+      final [guide, script] = await Future.wait([
+        rootBundle.loadString(PortalSecurityGuard.formGuideAsset),
+        rootBundle.loadString(portal.autofillScriptAsset),
+      ]);
       if (!mounted ||
           navEpoch != _navigationEpoch ||
           _currentPortal.id != portal.id) {
@@ -557,6 +565,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         portalId: portal.id,
         formType: formType,
       );
+      payload['addressNames'] = widget.controller.addressNamesFor(widget.draft);
       payload['photosAlreadyUploaded'] = _photosAttachedForCurrentPortal;
 
       // Biometric / device-lock gate for sensitive Kimlik Seri No on CİMER.
@@ -585,7 +594,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       if (!mounted || navEpoch != _navigationEpoch || _currentPortal.id != portal.id) return;
       final guardedInvocation = PortalSecurityGuard.buildGuardedAutofillScript(
         bridgeToken: _bridgeToken,
-        adapterScript: '${ProfileCaptureHelper.buildPassiveCaptureScript(portal)}\n$script',
+        adapterScript: '${ProfileCaptureHelper.buildPassiveCaptureScript(portal)}\n$guide\n$script',
         payload: payload,
         portal: portal,
       );
@@ -603,42 +612,20 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       draft: widget.draft,
       template: widget.template,
     );
-    await Clipboard.setData(ClipboardData(text: summary));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Şikayet metni panoya kopyalandı.')),
+    await copyText(
+      context,
+      summary,
+      message: 'Şikayet metni panoya kopyalandı.',
     );
   }
 
   Future<void> _confirmExit() async {
-    final hasPartial =
-        _completedPortalIds.isNotEmpty && _remainingPortalIds.isNotEmpty;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          hasPartial
-              ? 'Gönderimden Çıkılsın mı?'
-              : 'Portal Ekranından Çıkılsın mı?',
-        ),
-        content: Text(
-          hasPartial
-              ? 'Kalan kurum(lar) henüz kaydedilmedi. Çıkarsanız taslağınız ve fotoğraflarınız kalan kurum(lar) için korunacak ve aynı olayla devam edebileceksiniz.'
-              : 'Bu başvuru henüz geçmişe kaydedilmedi. Çıkmak istediğinize emin misiniz?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Kal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(hasPartial ? 'Taslağı Koruyarak Çık' : 'Çık'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmPortalExit(
+      context,
+      someAlreadySaved:
+          _completedPortalIds.isNotEmpty && _remainingPortalIds.isNotEmpty,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     await _syncAndOfferSaveCapturedProfile();
     if (!mounted) return;
     Navigator.of(context).pop(
@@ -655,25 +642,14 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     _isShowingCaptureDialog = true;
     try {
       final masked = CapturedProfileFields.maskIdSerial(serial);
-      final save = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Kimlik Seri No Kaydedilsin mi?'),
-          content: Text(
+      final save = await askYesNo(
+        context,
+        title: 'Kimlik Seri No kaydedilsin mi?',
+        message:
             'Girdiğiniz Kimlik Seri No ($masked) bundan sonraki CİMER başvurularında otomatik doldurulsun mu?\n\n'
             'Bu bilgi yalnızca sizin cihazınızda AES-256-GCM şifreli ve biyometrik/ekran kilidi korumalı olarak saklanır; hiçbir sunucuya gönderilmez.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Hayır'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Evet, Şifreli Kaydet'),
-            ),
-          ],
-        ),
+        yes: 'Evet, şifreli kaydet',
+        no: 'Hayır',
       );
       if (save == true && mounted) {
         await widget.controller.saveProfile(
@@ -684,10 +660,9 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         );
         _sensitiveUnlockedForSession = true;
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Kimlik Seri No şifreli olarak cihazınıza kaydedildi.'),
-          ),
+        showMessage(
+          context,
+          'Kimlik Seri No şifreli olarak cihazınıza kaydedildi.',
         );
       }
     } finally {
@@ -731,97 +706,44 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     if (diff.isEmpty || !mounted) return;
 
     final lines = diff.summaryLines().join('\n');
-    final save = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Bilgilerinizi Cihazınıza Kaydetmek İster misiniz?'),
-        content: Text(
+    final save = await askYesNo(
+      context,
+      title: 'Bilgileriniz bu telefona kaydedilsin mi?',
+      message:
           '$lines\n\nBu bilgiler yalnızca sizin cihazınızda şifreli (AES-256-GCM) olarak saklanır; biz kesinlikle toplamıyoruz ve hiçbir sunucuya gönderilmez. Sonraki başvurularda formları otomatik doldurmak için kullanılır.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Hayır, Kaydetme'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Evet, Cihazıma Kaydet'),
-          ),
-        ],
-      ),
+      yes: 'Evet, kaydet',
+      no: 'Hayır',
     );
     if (save == true && mounted) {
       await widget.controller.saveProfile(
         diff.applyTo(widget.controller.profile),
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Bilgileriniz şifreli olarak cihazınıza kaydedildi.'),
-        ),
+      showMessage(
+        context,
+        'Bilgileriniz şifreli olarak cihazınıza kaydedildi.',
       );
     }
   }
 
-  Widget _buildSaveErrorBanner() {
-    final error = _saveError;
-    if (error == null) return const SizedBox.shrink();
-    return Container(
-      width: double.infinity,
-      color: Theme.of(context).colorScheme.errorContainer,
-      padding: const EdgeInsets.all(10),
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            error,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onErrorContainer,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+  Widget _buildSaveError(String error) => NoticeCard(
+        tone: NoticeTone.error,
+        title: error,
+        text: _pendingTrackingNumber.isEmpty
+            ? null
+            : 'Takip numarası: $_pendingTrackingNumber',
+        actions: [
+          if (_pendingTrackingNumber.isNotEmpty)
+            OutlinedButton(
+              onPressed: () => copyText(
+                context,
+                _pendingTrackingNumber,
+                message: 'Takip numarası panoya kopyalandı.',
+              ),
+              child: const Text('Takip numarasını kopyala'),
             ),
-          ),
-          if (_pendingTrackingNumber.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: SelectableText(
-                    'Takip Numarası: $_pendingTrackingNumber',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onErrorContainer,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Takip Numarasını Kopyala',
-                  icon: Icon(
-                    Icons.copy,
-                    size: 18,
-                    color: Theme.of(context).colorScheme.onErrorContainer,
-                  ),
-                  onPressed: () async {
-                    await Clipboard.setData(
-                      ClipboardData(text: _pendingTrackingNumber),
-                    );
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Takip numarası panoya kopyalandı.'),
-                      ),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ],
         ],
-      ),
-    );
-  }
+      );
 
   Future<void> _promptSaveAndContinue() async {
     final result = await showDialog<({String choice, String tracking})>(
@@ -865,16 +787,10 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
 
     await _syncAndOfferSaveCapturedProfile();
     if (!mounted) return;
-    final photoWarn = widget.controller.lastPhotoPersistWarning;
-    if (photoWarn != null && photoWarn.isNotEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(photoWarn)),
-      );
-      widget.controller.lastPhotoPersistWarning = null;
-    }
+    showPhotoSaveWarning(context, widget.controller);
     if (_portalIndex + 1 < widget.portals.length) {
       _navigationEpoch++;
-            _bridgeToken = PortalSecurityGuard.newBridgeToken();
+      _bridgeToken = PortalSecurityGuard.newBridgeToken();
       setState(() {
         _portalIndex++;
         _hasAutoFilledForCurrent = false;
@@ -889,16 +805,13 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         _statusMessage = null;
         _securityError = null;
         _lastReport = null;
-        _showFieldDetails = false;
       });
       if (!_currentPortal.isWhatsAppChannel) {
         final ctrl = _ensureWebController();
         await ctrl.loadRequest(Uri.parse(_currentPortal.entryUrl));
       }
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Olay ve başvuru geçmişinize kaydedildi.')),
-      );
+      showMessage(context, 'Olay ve başvuru geçmişinize kaydedildi.');
       Navigator.of(context).pop(
         PortalSubmissionResult(
           incidentId: _incidentId,
@@ -909,28 +822,20 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     }
   }
 
-  Future<void> _launchWhatsApp({required bool includePrefilledText}) async {
-    final portal = _currentPortal;
-    if (portal is! WhatsAppPortalAdapter) return;
-    final plan = portal.prepareLaunch(
-      profile: widget.controller.profile,
-      draft: widget.draft,
-      template: widget.template,
-      includePrefilledText: includePrefilledText,
-    );
-    await Clipboard.setData(ClipboardData(text: plan.fullMessage));
-    final launched =
-        await launchUrl(plan.uri, mode: LaunchMode.externalApplication);
-    if (!mounted) return;
-    final message = !launched
-        ? 'WhatsApp açılamadı; tam metin panoya kopyalandı.'
-        : (plan.omittedPrefillDueToLength
-            ? 'Metin ${WhatsAppPortalAdapter.maxPrefillLength} karakterden uzun olduğu için kesilmedi: tam metin panoya kopyalandı, WhatsApp sohbetine yapıştırın.'
-            : 'Metin panoya kopyalandı, WhatsApp açılıyor.');
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
-  }
+  Future<void> _launchWhatsApp(
+    WhatsAppPortalAdapter portal, {
+    required bool includePrefilledText,
+  }) =>
+      openWhatsAppChat(
+        context,
+        portal: portal,
+        controller: widget.controller,
+        draft: widget.draft,
+        template: widget.template,
+        includePrefilledText: includePrefilledText,
+      );
+
+  bool get _isLastPortal => _portalIndex + 1 >= widget.portals.length;
 
   Widget _buildWhatsAppHandoffBody(WhatsAppPortalAdapter portal) {
     final summary = portal.buildClipboardSummary(
@@ -941,136 +846,44 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
     final exceedsPrefillLimit =
         summary.length > WhatsAppPortalAdapter.maxPrefillLength;
     final photoCount = widget.draft.photoPaths.length;
+    final error = _saveError;
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    return AppPageBody(
+      bottom: FilledButton(
+        onPressed: _promptSaveAndContinue,
+        child: Text(
+          _isLastPortal
+              ? 'Gönderdim / Kaydet'
+              : 'Gönderdim — Sıradaki kuruma geç',
+        ),
+      ),
       children: [
-        _buildSaveErrorBanner(),
-        Card(
-          color: Theme.of(context).colorScheme.secondaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  portal.displayName,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                ),
-                const SizedBox(height: 6),
-                Text(portal.humanStepNote),
-                if (exceedsPrefillLimit) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'Not: Mesajınız ${summary.length} karakter (WhatsApp URL ön doldurma sınırı ${WhatsAppPortalAdapter.maxPrefillLength}). Metnin kesilmemesi için sohbet boş açılacak ve tam metin eksiksiz panoya kopyalanacaktır — sohbete yapıştırıp gönderebilirsiniz.',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ],
-                if (photoCount > 0) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    '📷 $photoCount fotoğrafınız hazır — WhatsApp sohbetinde ataç simgesinden ekleyebilirsiniz.',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ],
-            ),
-          ),
+        if (widget.portals.length > 1)
+          PortalProgress(portals: widget.portals, current: _portalIndex),
+        if (error != null) _buildSaveError(error),
+        NoticeCard(
+          title: portal.displayName,
+          text: [
+            portal.humanStepNote,
+            if (exceedsPrefillLimit)
+              'Not: Mesajınız ${summary.length} karakter (WhatsApp URL ön doldurma sınırı ${WhatsAppPortalAdapter.maxPrefillLength}). Metnin kesilmemesi için sohbet boş açılacak ve tam metin eksiksiz panoya kopyalanacaktır — sohbete yapıştırıp gönderebilirsiniz.',
+            if (photoCount > 0)
+              '$photoCount fotoğrafınız hazır — WhatsApp sohbetinde ataç simgesinden ekleyebilirsiniz.',
+          ].join('\n\n'),
         ),
-        const SizedBox(height: 16),
-        Text(
-          'Gönderilecek Mesaj',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            border: Border.all(color: Theme.of(context).dividerColor),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: SelectableText(summary),
-        ),
-        const SizedBox(height: 16),
+        const PageQuestion('Gönderilecek mesaj'),
+        TextFrame(summary),
         FilledButton.icon(
-          onPressed: () => _launchWhatsApp(includePrefilledText: true),
+          onPressed: () => _launchWhatsApp(portal, includePrefilledText: true),
           icon: const Icon(Icons.chat_outlined),
-          label: const Text("Metni Kopyala & WhatsApp'ı Aç"),
+          label: const Text("Metni kopyala ve WhatsApp'ı aç"),
         ),
-        const SizedBox(height: 8),
         OutlinedButton.icon(
-          onPressed: () => _launchWhatsApp(includePrefilledText: false),
+          onPressed: () => _launchWhatsApp(portal, includePrefilledText: false),
           icon: const Icon(Icons.open_in_new),
-          label: const Text('Sohbeti Boş Aç (Bot Menüsü)'),
-        ),
-        const SizedBox(height: 16),
-        FilledButton.tonalIcon(
-          onPressed: _promptSaveAndContinue,
-          icon: const Icon(Icons.check_circle_outline),
-          label: Text(
-            _portalIndex + 1 < widget.portals.length
-                ? 'Gönderdim — Sıradaki Kuruma Geç'
-                : 'Gönderdim / Kaydet',
-          ),
+          label: const Text('Sohbeti boş aç (bot menüsü)'),
         ),
       ],
-    );
-  }
-
-  Widget _buildFieldChip(AutofillFieldReport f) {
-    IconData icon;
-    Color bg;
-    switch (f.status) {
-      case 'filled':
-        icon = Icons.check_circle_outline;
-        bg = Colors.green.withValues(alpha: 0.14);
-        break;
-      case 'ambiguous':
-      case 'missing':
-        icon = Icons.warning_amber_rounded;
-        bg = Colors.orange.withValues(alpha: 0.20);
-        break;
-      default:
-        icon = Icons.touch_app_outlined;
-        bg = Colors.blue.withValues(alpha: 0.12);
-    }
-    final text = f.detail.isNotEmpty && f.status != 'filled'
-        ? '${f.label}: ${f.detail}'
-        : f.label;
-    final isInteractive = f.status == 'missing' ||
-        f.status == 'ambiguous' ||
-        f.status == 'manual';
-    final chipBody = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              text,
-              style: const TextStyle(fontSize: 11),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    );
-    if (!isInteractive) return chipBody;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => _focusFieldInWebView(f.key),
-        child: chipBody,
-      ),
     );
   }
 
@@ -1092,21 +905,22 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         if (!didPop) await _confirmExit();
       },
       child: Scaffold(
+        resizeToAvoidBottomInset: false,
         appBar: AppBar(
           title: Text(
             '${portal.shortName} (${_portalIndex + 1}/${widget.portals.length})',
           ),
           actions: [
             IconButton(
-              tooltip: 'Metni Kopyala',
+              tooltip: 'Metni kopyala',
               onPressed: _copyDescription,
               icon: const Icon(Icons.copy),
             ),
             if (showFillButton)
               IconButton(
                 tooltip: portal.authMode == PortalAuthMode.edevletManual
-                    ? 'Metni Doldur'
-                    : 'Tekrar Doldur',
+                    ? 'Metni doldur'
+                    : 'Tekrar doldur',
                 onPressed: () => _runAutofill(isManualTrigger: true),
                 icon: const Icon(Icons.auto_fix_high),
               ),
@@ -1114,109 +928,63 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         ),
         body: portal is WhatsAppPortalAdapter
             ? _buildWhatsAppHandoffBody(portal)
-            : Column(
+            : SettledKeyboardSpace(
+                child: Column(
           children: [
-            _buildSaveErrorBanner(),
-            if (_securityError != null)
-              Container(
-                width: double.infinity,
-                color: Theme.of(context).colorScheme.errorContainer,
-                padding: const EdgeInsets.all(10),
-                child: Text(
-                  _securityError!,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onErrorContainer,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            if (_isOnAuthOrigin)
-              Container(
-                width: double.infinity,
-                color: Colors.amber.withValues(alpha: 0.22),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Text(
-                  (_currentPortal.id == 'edevlet_ebelediye' &&
+            for (final notice in <Widget>[
+              if (_saveError case final error?) _buildSaveError(error),
+              if (_securityError case final error?)
+                NoticeCard(tone: NoticeTone.error, text: error),
+              if (_isOnAuthOrigin)
+                NoticeCard(
+                  tone: NoticeTone.attention,
+                  text: (_currentPortal.id == 'edevlet_ebelediye' &&
                           _currentAuthHost != 'giris.turkiye.gov.tr' &&
                           _currentAuthHost != 'kimlik.turkiye.gov.tr')
-                      ? '➡️ e-Devlet hizmet sayfasındasınız: alttaki "Uygulamaya Git" butonuna dokunun; e-Belediye açılınca "Yeni Kayıt" ve form otomatik yönlendirilecek.'
-                      : '🔒 Resmi giriş ekranındasınız — uygulama bu sayfaya erişmez. Girişi tamamladıktan sonra hızlı kopyala / doldur aktif olur.',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ? 'e-Devlet hizmet sayfasındasınız: alttaki "Uygulamaya Git" butonuna dokunun; e-Belediye açılınca "Yeni Kayıt" ve form otomatik yönlendirilecek.'
+                      : 'Resmi giriş ekranındasınız — uygulama bu sayfaya erişmez. Girişi tamamladıktan sonra hızlı kopyala / doldur aktif olur.',
                 ),
+            ])
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                child: notice,
               ),
             Container(
               width: double.infinity,
-              color: Theme.of(context).colorScheme.primaryContainer,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              color: Theme.of(context).colorScheme.surfaceContainer,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (widget.portals.length > 1)
+                    PortalProgress(
+                      portals: widget.portals,
+                      current: _portalIndex,
+                    ),
+                  if (portal.warning case final warning?)
+                    Text(
+                      warning,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                    ),
                   Row(
                     children: [
                       Expanded(
                         child: Text(
                           _statusMessage ?? portal.humanStepNote,
-                          style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ),
-                      if (report != null && report.fields.isNotEmpty)
+                      if (report?.problem != null)
                         TextButton(
-                          onPressed: () => setState(
-                            () => _showFieldDetails = !_showFieldDetails,
-                          ),
-                          child: Text(
-                            _showFieldDetails ? 'Gizle' : 'Alanlar',
-                            style: const TextStyle(fontSize: 12),
-                          ),
+                          onPressed: _showProblem,
+                          child: const Text('Göster'),
                         ),
                     ],
                   ),
                   if (copySnippets.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: copySnippets
-                            .map(
-                              (snippet) => Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ActionChip(
-                                  visualDensity: VisualDensity.compact,
-                                  avatar: const Icon(Icons.copy, size: 14),
-                                  label: Text(
-                                    snippet.label,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                  onPressed: () async {
-                                    await Clipboard.setData(
-                                      ClipboardData(text: snippet.text),
-                                    );
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          '${snippet.label} panoya kopyalandı.',
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            )
-                            .toList(),
-                      ),
-                    ),
-                  ],
-                  if (_showFieldDetails &&
-                      report != null &&
-                      report.fields.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: report.fields.map(_buildFieldChip).toList(),
-                    ),
+                    CopySnippetChips(copySnippets),
                   ],
                   const SizedBox(height: 6),
                   Row(
@@ -1227,7 +995,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                           icon: const Icon(Icons.auto_fix_high, size: 18),
                           label: Text(
                             portal.authMode == PortalAuthMode.edevletManual
-                                ? 'Metni Doldur'
+                                ? 'Metni doldur'
                                 : 'Doldur',
                           ),
                         ),
@@ -1268,9 +1036,9 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                           onPressed: _promptSaveAndContinue,
                           icon: const Icon(Icons.check, size: 18),
                           label: Text(
-                            _portalIndex + 1 < widget.portals.length
-                                ? 'Kaydet & Sonraki'
-                                : 'Gönderdim / Kaydet',
+                            _isLastPortal
+                                ? 'Gönderdim / Kaydet'
+                                : 'Kaydet ve sonraki',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -1283,20 +1051,14 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
             if (_isLoading) const LinearProgressIndicator(minHeight: 2),
             Expanded(
               child: _loadError != null
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.wifi_off_outlined, size: 48),
-                            const SizedBox(height: 12),
-                            Text(
-                              _loadError!,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 16),
-                            FilledButton.icon(
+                  ? AppPageBody(
+                      children: [
+                        NoticeCard(
+                          tone: NoticeTone.error,
+                          title: 'Sayfa açılamadı',
+                          text: _loadError,
+                          actions: [
+                            FilledButton(
                               onPressed: () {
                                 setState(() {
                                   _loadError = null;
@@ -1307,17 +1069,17 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
                                   Uri.parse(portal.entryUrl),
                                 );
                               },
-                              icon: const Icon(Icons.refresh),
-                              label: const Text('Yeniden Dene'),
+                              child: const Text('Yeniden dene'),
                             ),
                           ],
                         ),
-                      ),
+                      ],
                     )
                   : WebViewWidget(controller: _ensureWebController()),
             ),
           ],
         ),
+              ),
       ),
     );
   }
@@ -1354,7 +1116,7 @@ class _SaveSubmissionDialogState extends State<_SaveSubmissionDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('${widget.portalShortName} — Başvuru Kaydı'),
+      title: Text('${widget.portalShortName}: başvuru kaydı'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1366,8 +1128,7 @@ class _SaveSubmissionDialogState extends State<_SaveSubmissionDialog> {
           TextField(
             controller: _trackingCtrl,
             decoration: const InputDecoration(
-              labelText: 'Takip Numarası (Opsiyonel)',
-              border: OutlineInputBorder(),
+              labelText: 'Takip numarası (isteğe bağlı)',
             ),
           ),
         ],
@@ -1376,12 +1137,12 @@ class _SaveSubmissionDialogState extends State<_SaveSubmissionDialog> {
         TextButton(
           onPressed: () =>
               Navigator.of(context).pop((choice: 'cancel', tracking: '')),
-          child: const Text('Geri Dön'),
+          child: const Text('Geri dön'),
         ),
         TextButton(
           onPressed: () => Navigator.of(context)
               .pop((choice: 'draft', tracking: _trackingCtrl.text.trim())),
-          child: const Text('Taslak Olarak Kaydet'),
+          child: const Text('Taslak olarak kaydet'),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context)

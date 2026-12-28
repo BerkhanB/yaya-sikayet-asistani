@@ -60,6 +60,16 @@ class SafePathValidator {
     return _allowedImageExts.contains(ext);
   }
 
+  /// Link to a photo that stays in the Android gallery; only for showing it.
+  static bool isGalleryLink(String path) =>
+      RegExp(r'^content://[A-Za-z0-9._-]+/[^\s\u0000]+$').hasMatch(path) &&
+      !path.contains('/../');
+
+  /// What a history record may keep: a private copy or a gallery link.
+  static List<String> filterStoredPhotos(Iterable<String> paths) => paths
+      .where((p) => isSafeImageFilePath(p) || isGalleryLink(p))
+      .toList(growable: false);
+
   static List<String> filterSafeImagePaths(Iterable<String> paths) {
     return paths.where(isSafeImageFilePath).toList(growable: false);
   }

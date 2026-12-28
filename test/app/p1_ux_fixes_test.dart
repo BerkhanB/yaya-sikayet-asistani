@@ -19,6 +19,9 @@ class _FakeGeocodingService implements GeocodingService {
   int gpsCalls = 0;
 
   @override
+  Future<List<ResolvedAddress>> searchPlaces(String query) async => const [];
+
+  @override
   Future<ExifPhotoInfo> readPhotoExif(Uint8List imageBytes) async =>
       const ExifPhotoInfo();
 
@@ -145,7 +148,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Tap GPS Bul to populate coordinates + address
-    final gpsBtn = find.text('GPS Bul');
+    final gpsBtn = find.text('Konumumu bul');
     await tester.scrollUntilVisible(
       gpsBtn,
       300,
@@ -219,11 +222,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.byKey(const ValueKey('composer_district_text_field')),
+      find.byKey(const ValueKey('address_district_text_field')),
       findsOneWidget,
     );
     await tester.enterText(
-      find.byKey(const ValueKey('composer_district_text_field')),
+      find.byKey(const ValueKey('address_district_text_field')),
       'ÇANKAYA',
     );
     await tester.pumpAndSettle();

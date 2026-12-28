@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
 import 'package:sikayet_uygulamasi/domain/services/photo_triage.dart';
 import 'package:sikayet_uygulamasi/domain/services/service_interfaces.dart';
+import 'package:sikayet_uygulamasi/domain/services/vehicle_frame.dart';
 
 DetectedPlateBox _box(
   String plate, {
@@ -47,6 +48,41 @@ void main() {
         PhotoTriage.prominentPlates([far, mid, near]).map((b) => b.plate),
         ['34 NER 02', '34 MID 03', '34 FAR 01'],
       );
+    });
+  });
+
+  group('Frame around the whole car', () {
+    // A 460 px wide plate text means 1000 px per metre.
+    const plate = DetectedPlateBox(
+      plate: '34 ABC 123',
+      left: 1270,
+      top: 2460,
+      width: 460,
+      height: 80,
+      imageWidth: 3000,
+      imageHeight: 4000,
+    );
+    test('takes the size of a usual car', () {
+      final frame = VehicleFrame.around(plate);
+      // Cars are 1.6 to 2.1 m wide and 1.4 to 1.9 m high.
+      expect(frame.width, inInclusiveRange(1600, 2100));
+      expect(frame.height, inInclusiveRange(1400, 1900));
+      expect(frame.contains(const Offset(1500, 2500)), isTrue);
+    });
+
+    test('stays inside the photo', () {
+      const atEdge = DetectedPlateBox(
+        plate: '34 ABC 123',
+        left: 10,
+        top: 3900,
+        width: 460,
+        height: 80,
+        imageWidth: 3000,
+        imageHeight: 4000,
+      );
+      final frame = VehicleFrame.around(atEdge);
+      expect(frame.left, 0);
+      expect(frame.bottom, 4000);
     });
   });
 

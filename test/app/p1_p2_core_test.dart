@@ -134,7 +134,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Yeniden Dene'), findsOneWidget);
+    expect(find.text('Yeniden dene'), findsOneWidget);
     expect(find.textContaining('Uygulama başlatılamadı'), findsOneWidget);
   });
 

@@ -3,31 +3,14 @@
 
   const MAX_DESCRIPTION_LENGTH = 500;
 
+  // Loaded before this script by the app; Node tests load it here.
+  const guide = globalScope.__sikayetGuide || require("./form_guide.js");
+  const { highlightField, clearElementGuide, clearGuides, goTo } = guide;
+  const { normAscii } = guide;
+
   function messageBridge() {
     return globalScope.__sikayetBridge ||
       (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
-  }
-
-  function normAscii(str) {
-    return String(str || "")
-      .replace(/[ıİ]/g, "I")
-      .replace(/[şŞ]/g, "S")
-      .replace(/[ğĞ]/g, "G")
-      .replace(/[üÜ]/g, "U")
-      .replace(/[öÖ]/g, "O")
-      .replace(/[çÇ]/g, "C")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toUpperCase()
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function normalizeNeighborhood(raw) {
-    return normAscii(raw)
-      .replace(/\b(MAHALLESI|MAHALLE|MAH\.?)\b/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
   }
 
   function normalizePhoneDigits(raw) {
@@ -100,85 +83,6 @@
       return true;
     }
     return false;
-  }
-
-  function scrollToElement(el) {
-    if (!el || typeof el.scrollIntoView !== "function") return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    if (typeof window !== "undefined" && typeof setTimeout === "function") {
-      setTimeout(() => {
-        if (typeof el.scrollIntoView === "function") {
-          el.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
-      }, 350);
-    }
-  }
-
-  function highlightElement(el, message, color) {
-    if (!el || typeof document === "undefined" || !document.createElement) return;
-    if (typeof el.setAttribute === "function") {
-      el.setAttribute("data-sikayet-highlighted", "guide");
-    }
-    if (el.style) {
-      el.style.outline = "3px solid " + color;
-      el.style.outlineOffset = "2px";
-      el.style.borderRadius = "6px";
-    }
-    if (
-      el.previousElementSibling &&
-      el.previousElementSibling.classList?.contains("sikayet-guide-pill")
-    ) {
-      el.previousElementSibling.remove();
-    }
-    const pill = document.createElement("div");
-    pill.className = "sikayet-guide-pill";
-    pill.textContent = message;
-    pill.style.cssText =
-      "display:block;clear:both;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
-      "background:" +
-      color +
-      ";color:#fff;font-size:13px;font-weight:600;" +
-      "line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,0.20);z-index:9999;";
-    if (el.parentNode && el.parentNode.insertBefore) {
-      el.parentNode.insertBefore(pill, el);
-    }
-  }
-
-  function clearElementGuide(el) {
-    if (!el) return;
-    if (
-      el.previousElementSibling &&
-      el.previousElementSibling.classList?.contains("sikayet-guide-pill")
-    ) {
-      el.previousElementSibling.remove();
-    }
-    if (el.style) {
-      el.style.outline = "";
-      el.style.outlineOffset = "";
-      el.style.boxShadow = "";
-      el.style.borderRadius = "";
-    }
-    if (typeof el.removeAttribute === "function") {
-      el.removeAttribute("data-sikayet-highlighted");
-    }
-  }
-
-  function clearAllGuides() {
-    if (typeof document === "undefined" || !document.querySelectorAll) return;
-    document.querySelectorAll(".sikayet-guide-pill").forEach((el) => {
-      if (typeof el.remove === "function") el.remove();
-    });
-    document.querySelectorAll("[data-sikayet-highlighted]").forEach((el) => {
-      if (el.style) {
-        el.style.outline = "";
-        el.style.outlineOffset = "";
-        el.style.boxShadow = "";
-        el.style.borderRadius = "";
-      }
-      if (typeof el.removeAttribute === "function") {
-        el.removeAttribute("data-sikayet-highlighted");
-      }
-    });
   }
 
   function setInputValue(el, value, opts) {
@@ -273,16 +177,15 @@
     return opts;
   }
 
-  function selectOptionByText(sel, candidates, isNeighborhood) {
+  function selectOptionByText(sel, candidates) {
     if (!sel || !sel.options) return { status: "missing", detail: "" };
     const options = getValidSelectOptions(sel);
     if (options.length === 0) return { status: "missing", detail: "Seçenek yok" };
-    const normFn = isNeighborhood ? normalizeNeighborhood : normAscii;
 
     for (const raw of candidates) {
-      const q = normFn(raw);
+      const q = normAscii(raw);
       if (!q) continue;
-      const exact = options.filter((o) => normFn(o.text || o.textContent) === q);
+      const exact = options.filter((o) => normAscii(o.text || o.textContent) === q);
       if (exact.length === 1) {
         if (setSelectAndRefresh(sel, exact[0].value)) {
           return { status: "filled", detail: String(exact[0].text || exact[0].textContent || "").trim() };
@@ -292,9 +195,9 @@
       }
     }
     for (const raw of candidates) {
-      const q = normFn(raw);
+      const q = normAscii(raw);
       if (!q) continue;
-      const partial = options.filter((o) => normFn(o.text || o.textContent).includes(q));
+      const partial = options.filter((o) => normAscii(o.text || o.textContent).includes(q));
       if (partial.length === 1) {
         if (setSelectAndRefresh(sel, partial[0].value)) {
           return { status: "filled", detail: String(partial[0].text || partial[0].textContent || "").trim() };
@@ -304,6 +207,18 @@
       }
     }
     return { status: "missing", detail: "" };
+  }
+
+  /** Chooses an address in a list; [guide] asks when it is not there. */
+  function selectAddress(sel, wanted) {
+    const options = getValidSelectOptions(sel);
+    const texts = options.map((o) => String(o.text || o.textContent || "").trim());
+    const match = guide.matchAddress(wanted, texts);
+    if (match.status !== "matched") return guide.unmatched(match, wanted);
+    const { value } = options[match.index];
+    // Choosing it again would empty the lists below it.
+    if (String(sel.value) !== String(value)) setSelectAndRefresh(sel, value);
+    return { status: "filled", detail: match.text };
   }
 
   /**
@@ -620,7 +535,7 @@
         state.lastSavedPayload
       ) {
         state.lastKnownStep = cur;
-        clearAllGuides();
+        clearGuides();
         const res = await runAutofill(state.lastSavedPayload);
         if (messageBridge() && messageBridge().postMessage) {
           messageBridge().postMessage(res);
@@ -634,29 +549,18 @@
 
   async function runAutofill(payload) {
     const data = payload || {};
-    const fields = [];
-    const filled = [];
-    const skipped = [];
-    const warnings = [];
-    let firstProblemEl = null;
-
-    function record(key, label, status, mandatory, detail, element, hint) {
-      fields.push({ key, label, status, mandatory, detail: detail || "" });
-      if (status === "filled") filled.push(key);
-      else skipped.push(key);
-      if (status === "missing" || status === "ambiguous") {
-        warnings.push(label + (detail ? ": " + detail : " doldurulamadı"));
-        if (element) {
-          highlightElement(element, hint || "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : ""), "#E65100");
-          if (!firstProblemEl) firstProblemEl = element;
-        }
-      }
-    }
+    clearGuides();
+    const run = guide.startRun(data, runAutofill);
+    const { record } = run;
+    const fill = (el, value, opts) =>
+      guide.isWritten(el, data) || setInputValue(el, value, opts);
+    // The next screen is new: nothing on it was written by the user yet.
+    const nextStepData = { ...data, resume: false };
 
     try {
       if (isAuthScreen()) {
         record("auth", "e-Devlet", "manual", true, "e-Devlet ekranında 'Uygulamaya Git'e dokunun");
-        return JSON.stringify({ ok: true, step: "auth", fields, filled, skipped, warnings });
+        return run.report({ step: "auth" });
       }
 
       enhanceOtpInputs();
@@ -666,12 +570,12 @@
       if (step === "list") {
         const btn = findNewRecordButton();
         if (btn) {
-          highlightElement(btn, "➕ Yeni şikayet başlatmak için 'Yeni Kayıt' butonuna dokunun", "#2E7D32");
-          scrollToElement(btn);
+          highlightField(btn, "➕ Yeni şikayet başlatmak için 'Yeni Kayıt' butonuna dokunun", "success");
+          goTo(btn);
           record("newRecord", "Yeni Kayıt", "manual", true, "Yeni Kayıt butonuna dokunun");
         }
-        ensureStepWatcher(data);
-        return JSON.stringify({ ok: true, step, fields, filled, skipped, warnings });
+        ensureStepWatcher(nextStepData);
+        return run.report({ step });
       }
 
       // Screen 2: Wizard Step 1 (1. Talep Bilgileri)
@@ -680,13 +584,13 @@
           typeof document.getElementById === "function"
             ? document.getElementById("ddlTalepTip")
             : null;
-        if (tipSel) {
+        if (tipSel && !guide.isFixed("contentType", data)) {
           const ct = normAscii(data.contentType || "SIKAYET");
           const tipCandidates =
             ct === "TALEP" || ct === "ISTEK"
               ? ["ISTEK", "TALEP", "SIKAYET"]
               : ["SIKAYET", "ISTEK", "TALEP"];
-          const res = selectOptionByText(tipSel, tipCandidates, false);
+          const res = selectOptionByText(tipSel, tipCandidates);
           record("contentType", "Talep Tipi", res.status, true, res.detail, tipSel);
         }
 
@@ -696,20 +600,20 @@
           document.querySelector('textarea[name="Model.Icerik"]');
         const descText = String(data.description || "").trim();
         if (icerikEl && descText) {
-          const ok = setInputValue(icerikEl, descText);
-          if (descText.length > MAX_DESCRIPTION_LENGTH) {
-            record(
-              "description",
-              "İçerik",
-              "ambiguous",
-              true,
-              "Açıklama 500 karakter sınırını aşıyor — kısaltıp kontrol edin",
-              icerikEl,
-              "⚠️ İçerik alanı en fazla 500 karakter alıyor — metni kısaltıp kontrol edin"
-            );
-          } else {
-            record("description", "İçerik", ok ? "filled" : "missing", true, "", icerikEl);
-          }
+          const ok = fill(icerikEl, descText);
+          const isTooLong = String(icerikEl.value).trim().length > MAX_DESCRIPTION_LENGTH;
+          record(
+            "description",
+            "İçerik",
+            isTooLong ? "ambiguous" : ok ? "filled" : "missing",
+            true,
+            isTooLong ? "Açıklama 500 karakter sınırını aşıyor — kısaltıp kontrol edin" : "",
+            icerikEl,
+            isTooLong
+              ? "⚠️ İçerik alanı en fazla 500 karakter alıyor — metni kısaltıp kontrol edin"
+              : "",
+            { strict: true }
+          );
         } else if (!icerikEl) {
           record("description", "İçerik", "missing", true, "İçerik alanı bulunamadı");
         }
@@ -732,7 +636,10 @@
               ? document.getElementById("ddlIl")
               : null;
           const previousProvince = optionSignature(ilSel);
-          let mRes = selectMunicipalitySafely(belediyeSel, candidates);
+          const isChosenByUser = guide.isFixed("municipality", data);
+          let mRes = isChosenByUser
+            ? { status: "filled", detail: "Siz seçtiniz", ilOpts: getValidSelectOptions(ilSel) }
+            : selectMunicipalitySafely(belediyeSel, candidates);
 
           if (
             mRes.status === "ambiguous" &&
@@ -767,29 +674,31 @@
                   "ambiguous",
                   true,
                   "Seçilen belediye farklı bir ile ait görünüyor — listeden doğru belediyeyi seçin",
-                  belediyeWrap
+                  belediyeWrap,
+                  "",
+                  { input: belediyeSel, strict: true }
                 );
               } else {
                 record("municipality", "Belediye", "filled", true, mRes.detail, belediyeWrap);
                 if (ilOpts.length > 0) {
-                  const ilRes = selectOptionByText(ilSel, [data.city], false);
-                  record("city", "İl", ilRes.status, false, ilRes.detail, ilSel);
+                  const ilRes = selectAddress(ilSel, data.city);
+                  record("city", "İl", ilRes.status, false, ilRes.detail, ilSel, "", guide.askAbout(data.city, ilRes));
                   const ilceSel =
                     typeof document.getElementById === "function"
                       ? document.getElementById("ddlIlce")
                       : null;
                   if (ilRes.status === "filled" && ilceSel && data.district) {
                     await waitForSelectOptions(ilceSel, 1, 1800);
-                    const ilceRes = selectOptionByText(ilceSel, [data.district], false);
-                    record("district", "İlçe", ilceRes.status, false, ilceRes.detail, ilceSel);
+                    const ilceRes = selectAddress(ilceSel, data.district);
+                    record("district", "İlçe", ilceRes.status, false, ilceRes.detail, ilceSel, "", guide.askAbout(data.district, ilceRes));
                     const mahSel =
                       typeof document.getElementById === "function"
                         ? document.getElementById("ddlMahalle")
                         : null;
                     if (ilceRes.status === "filled" && mahSel && data.neighborhood) {
                       await waitForSelectOptions(mahSel, 1, 1800);
-                      const mahRes = selectOptionByText(mahSel, [data.neighborhood], true);
-                      record("neighborhood", "Mahalle", mahRes.status, false, mahRes.detail, mahSel);
+                      const mahRes = selectAddress(mahSel, data.neighborhood);
+                      record("neighborhood", "Mahalle", mahRes.status, false, mahRes.detail, mahSel, "", guide.askAbout(data.neighborhood, mahRes));
                     }
                   }
                 }
@@ -805,33 +714,31 @@
               true,
               mRes.detail,
               belediyeWrap,
-              "⚠️ Belediye seçin: " + (mRes.detail || data.district || "")
+              "⚠️ Belediye seçin: " + (mRes.detail || data.district || ""),
+              { input: belediyeSel }
             );
           }
         }
 
         const csbmEl = document.querySelector('input[name="Model.TalepYer.Csbm"]');
         if (csbmEl && data.street) {
-          record("street", "Cadde / Sokak", setInputValue(csbmEl, data.street) ? "filled" : "missing", false, "", csbmEl);
+          record("street", "Cadde / Sokak", fill(csbmEl, data.street) ? "filled" : "missing", false, "", csbmEl);
         }
         const disKapiEl = document.querySelector('input[name="Model.TalepYer.DisKapiNo"]');
         if (disKapiEl && data.doorNo) {
-          record("doorNo", "Dış Kapı No", setInputValue(disKapiEl, data.doorNo) ? "filled" : "missing", false, "", disKapiEl);
+          record("doorNo", "Dış Kapı No", fill(disKapiEl, data.doorNo) ? "filled" : "missing", false, "", disKapiEl);
         }
 
-        if (firstProblemEl) {
-          scrollToElement(firstProblemEl);
-        } else {
+        if (!run.leadToProblem()) {
           const nextBtn = findWizardButton("next");
           if (nextBtn) {
-            highlightElement(nextBtn, '✅ 1. adım hazır — "İleri" butonuna basın', "#2E7D32");
-            scrollToElement(nextBtn);
+            highlightField(nextBtn, '✅ 1. adım hazır — "İleri" butonuna basın', "success");
+            goTo(nextBtn);
           }
         }
 
-        ensureStepWatcher(data);
-        const mandatoryFailed = fields.some((f) => f.mandatory && f.status !== "filled" && f.status !== "manual");
-        return JSON.stringify({ ok: !mandatoryFailed, step, fields, filled, skipped, warnings });
+        ensureStepWatcher(nextStepData);
+        return run.report({ step });
       }
 
       // Screen 3: Wizard Step 2 (2.Talep Sahibi Bilgileri)
@@ -846,7 +753,7 @@
           if (existingDigits.length >= 10) {
             phoneOk = true;
           } else if (data.phone) {
-            phoneOk = setInputValue(telEl, data.phone, { phone: true });
+            phoneOk = fill(telEl, data.phone, { phone: true });
           } else {
             phoneOk = false;
           }
@@ -861,18 +768,16 @@
           );
         }
 
-        if (!phoneOk && telEl) {
-          scrollToElement(telEl);
-        } else {
+        if (!run.leadToProblem()) {
           const nextBtn = findWizardButton("next");
           if (nextBtn) {
-            highlightElement(nextBtn, '✅ 2. adım hazır — "İleri" butonuna basın', "#2E7D32");
-            scrollToElement(nextBtn);
+            highlightField(nextBtn, '✅ 2. adım hazır — "İleri" butonuna basın', "success");
+            goTo(nextBtn);
           }
         }
 
-        ensureStepWatcher(data);
-        return JSON.stringify({ ok: phoneOk, step, fields, filled, skipped, warnings });
+        ensureStepWatcher(nextStepData);
+        return run.report({ step });
       }
 
       // Screen 4: Wizard Step 3 (3. Talep Belgeleri)
@@ -893,12 +798,12 @@
 
         if (!photosDone && (data.photoCount || 0) > 0 && (dropzone || fileInput)) {
           const target = dropzone || fileInput.parentElement || fileInput;
-          highlightElement(
+          highlightField(
             target,
             "📷 " + data.photoCount + ' fotoğrafınız hazır — buraya dokunun, ardından "Ekle"ye basın',
-            "#0277BD"
+            "photo"
           );
-          scrollToElement(target);
+          goTo(target);
           record("photo", "Ek Dosya", "manual", false, data.photoCount + " fotoğraf hazır");
 
           if (
@@ -911,11 +816,11 @@
               if (fileInput.files && fileInput.files.length > 0) {
                 clearElementGuide(target);
                 if (addBtn) {
-                  highlightElement(addBtn, '➕ Dosyayı eklemek için "Ekle" butonuna basın', "#0277BD");
-                  scrollToElement(addBtn);
+                  highlightField(addBtn, '➕ Dosyayı eklemek için "Ekle" butonuna basın', "photo");
+                  goTo(addBtn);
                 } else if (submitBtn) {
-                  highlightElement(submitBtn, '✅ Başvuru hazır — kontrol edip "Kaydet" butonuna basın', "#2E7D32");
-                  scrollToElement(submitBtn);
+                  highlightField(submitBtn, '✅ Başvuru hazır — kontrol edip "Kaydet" butonuna basın', "success");
+                  goTo(submitBtn);
                 }
               }
             });
@@ -943,19 +848,19 @@
                 );
               }
               if (submitBtn) {
-                highlightElement(submitBtn, '✅ Başvuru hazır — kontrol edip "Kaydet" butonuna basın', "#2E7D32");
-                scrollToElement(submitBtn);
+                highlightField(submitBtn, '✅ Başvuru hazır — kontrol edip "Kaydet" butonuna basın', "success");
+                goTo(submitBtn);
               }
             });
           }
         } else if (submitBtn) {
-          highlightElement(submitBtn, '✅ Başvuru hazır — kontrol edip "Kaydet" butonuna basın', "#2E7D32");
-          scrollToElement(submitBtn);
+          highlightField(submitBtn, '✅ Başvuru hazır — kontrol edip "Kaydet" butonuna basın', "success");
+          goTo(submitBtn);
         }
 
         record("submit", "Kontrol & Kaydet", "manual", true, "Kontrol edip Kaydet butonuna basın");
-        ensureStepWatcher(data);
-        return JSON.stringify({ ok: true, step, fields, filled, skipped, warnings });
+        ensureStepWatcher(nextStepData);
+        return run.report({ step });
       }
 
       // Legacy fallback ("form") for generic municipality variants
@@ -963,13 +868,13 @@
       if (typeSel) {
         const ct = normAscii(data.contentType || "SIKAYET");
         const candidates = ct === "TALEP" || ct === "ISTEK" ? ["İSTEK", "TALEP", "ŞİKAYET"] : ["ŞİKAYET", "İSTEK", "TALEP"];
-        const res = selectOptionByText(typeSel, candidates, false);
+        const res = selectOptionByText(typeSel, candidates);
         record("contentType", "Talep Tipi", res.status, true, res.detail);
       }
       const citySel = findFieldBySig("select", /(\bIL\b|SEHIR|CITY)/);
       if (citySel && data.city) {
-        const res = selectOptionByText(citySel, [data.city], false);
-        record("city", "İl", res.status, false, res.detail);
+        const res = selectAddress(citySel, data.city);
+        record("city", "İl", res.status, false, res.detail, citySel, "", guide.askAbout(data.city, res));
       }
       const muniSel = findFieldBySig("select", /(BELEDIYE|ILCE|KURUM)/);
       if (muniSel && (data.municipality || data.district)) {
@@ -981,8 +886,8 @@
       }
       const mahSel = findFieldBySig("select", /MAHALLE/);
       if (mahSel && data.neighborhood) {
-        const res = selectOptionByText(mahSel, [data.neighborhood], true);
-        record("neighborhood", "Mahalle", res.status, false, res.detail);
+        const res = selectAddress(mahSel, data.neighborhood);
+        record("neighborhood", "Mahalle", res.status, false, res.detail, mahSel, "", guide.askAbout(data.neighborhood, res));
       }
       const descEl =
         findFieldBySig("textarea", /(ACIKLAMA|METIN|TALEP|SIKAYET|MESAJ|ICERIK)/) ||
@@ -990,7 +895,7 @@
           (el) => isElementVisible(el) && el.id !== "txtAciklama" && el.readOnly !== true
         );
       if (descEl && data.description) {
-        record("description", "Açıklama", setInputValue(descEl, data.description) ? "filled" : "missing", true, "");
+        record("description", "Açıklama", fill(descEl, data.description) ? "filled" : "missing", true, "");
       } else if (!descEl) {
         record("description", "Açıklama", "missing", true, "Açıklama alanı bulunamadı");
       }
@@ -999,16 +904,15 @@
         const txt = normAscii(el.textContent || el.value || "");
         return /(KAYDET|GONDER|BASVURUYU TAMAMLA|OLUSTUR)/.test(txt) && !/IPTAL|GERI/.test(txt);
       });
-      if (submitBtn) {
-        highlightElement(submitBtn, "Formu kontrol edip göndermek için buraya dokunun", "#2E7D32");
+      if (!run.leadToProblem() && submitBtn) {
+        highlightField(submitBtn, "Formu kontrol edip göndermek için buraya dokunun", "success");
       }
       record("submit", "Kontrol & Gönder", "manual", true, "Kontrol edip Kaydet/Gönder'e basın");
 
-      ensureStepWatcher(data);
-      const mandatoryFailed = fields.some((f) => f.mandatory && f.status !== "filled" && f.status !== "manual");
-      return JSON.stringify({ ok: !mandatoryFailed, step, fields, filled, skipped, warnings });
+      ensureStepWatcher(nextStepData);
+      return run.report({ step });
     } catch (err) {
-      return JSON.stringify({ ok: false, error: String(err), fields, filled, skipped, warnings: [String(err)] });
+      return run.report({ ok: false, error: String(err) });
     }
   }
 
@@ -1019,12 +923,12 @@
         ? document.getElementById("m-dropzone-one")
         : null;
     if (dropzone && isElementVisible(dropzone)) {
-      scrollToElement(dropzone);
+      goTo(dropzone);
       return;
     }
     const fileInput = Array.from(document.querySelectorAll('input[type="file"]')).find(isElementVisible);
     const target = (fileInput?.closest && fileInput.closest("label, .form-group")) || fileInput?.parentElement || fileInput;
-    if (target) scrollToElement(target);
+    if (target) goTo(target);
   };
 
   if (typeof module !== "undefined" && module.exports) {

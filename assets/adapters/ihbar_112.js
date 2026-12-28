@@ -3,200 +3,26 @@
 
   const MIN_DESCRIPTION_LENGTH = 50;
   const MAX_DESCRIPTION_LENGTH = 3000;
+  // How long İl may take: the page starts, then loads its lists.
+  const PAGE_START_TIMEOUT_MS = 25000;
+  const LIST_TIMEOUT_MS = 10000;
   const MIN_ADDRESS_LENGTH = 10;
   const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
   const ALLOWED_PHOTO_EXT = /\.(jpe?g|png)$/i;
   const ALLOWED_PHOTO_MIMES = new Set(["image/jpeg", "image/jpg", "image/png"]);
 
-  const STREET_TYPE_ALIASES = {
-    CD: "CADDESI",
-    CAD: "CADDESI",
-    CADDE: "CADDESI",
-    CADDESI: "CADDESI",
-    SK: "SOKAK",
-    SOK: "SOKAK",
-    SOKAK: "SOKAK",
-    SOKAGI: "SOKAK",
-    BLV: "BULVARI",
-    BUL: "BULVARI",
-    BULVAR: "BULVARI",
-    BULVARI: "BULVARI",
-    MEY: "MEYDANI",
-    MEYDAN: "MEYDANI",
-    MEYDANI: "MEYDANI",
-    CKM: "CIKMAZI",
-    CIKM: "CIKMAZI",
-    CIKMAZ: "CIKMAZI",
-    CIKMAZI: "CIKMAZI",
-    YOL: "YOLU",
-    YOLU: "YOLU",
-    GEC: "GECIDI",
-    GECIT: "GECIDI",
-    GECIDI: "GECIDI",
-    YKS: "YOKUSU",
-    YOKUS: "YOKUSU",
-    YOKUSU: "YOKUSU",
-  };
+  // Loaded before this script by the app; Node tests load it here.
+  const guide = globalScope.__sikayetGuide || require("./form_guide.js");
+  const { highlightField, clearElementGuide, clearGuides, goTo } = guide;
+  const { normAscii } = guide;
 
   function messageBridge() {
     return globalScope.__sikayetBridge ||
       (typeof module !== "undefined" && module.exports ? globalScope.SikayetBridge : null);
   }
 
-  function normAscii(str) {
-    return String(str || "")
-      .replace(/[ıİ]/g, "I")
-      .replace(/[şŞ]/g, "S")
-      .replace(/[ğĞ]/g, "G")
-      .replace(/[üÜ]/g, "U")
-      .replace(/[öÖ]/g, "O")
-      .replace(/[çÇ]/g, "C")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toUpperCase()
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function parseStreetCanonical(raw) {
-    const fold = normAscii(raw).replace(/[^A-Z0-9\s]/g, " ");
-    const tokens = fold.split(/\s+/).filter(Boolean);
-    let streetType = null;
-    const coreTokens = [];
-    for (const t of tokens) {
-      if (STREET_TYPE_ALIASES[t]) {
-        if (!streetType) streetType = STREET_TYPE_ALIASES[t];
-      } else {
-        coreTokens.push(t);
-      }
-    }
-    return { core: coreTokens.join(" "), type: streetType };
-  }
-
-  function pickBestStreetOption(rawQuery, optionTexts) {
-    const q = parseStreetCanonical(rawQuery);
-    if (!q.core || !optionTexts || optionTexts.length === 0) {
-      return { status: "missing", index: -1, candidates: [] };
-    }
-    const scored = [];
-    optionTexts.forEach((opt, index) => {
-      const o = parseStreetCanonical(opt);
-      if (!o.core) return;
-      let score = 0;
-      if (o.core === q.core) {
-        if (q.type && o.type === q.type) score = 100;
-        else if (!q.type) score = 80;
-        else score = 40;
-      } else if (o.core.includes(q.core) || q.core.includes(o.core)) {
-        if (q.type && o.type === q.type) score = 70;
-        else if (!q.type) score = 55;
-      }
-      if (score >= 55) scored.push({ opt, index, score });
-    });
-
-    if (scored.length === 0) {
-      return { status: "missing", index: -1, candidates: [] };
-    }
-    scored.sort((a, b) => b.score - a.score);
-    const topScore = scored[0].score;
-    const tied = scored.filter((s) => s.score === topScore);
-    if (tied.length > 1) {
-      return {
-        status: "ambiguous",
-        index: -1,
-        candidates: tied.map((t) => t.opt),
-      };
-    }
-    return {
-      status: "matched",
-      index: scored[0].index,
-      matchedText: scored[0].opt,
-      candidates: scored.map((s) => s.opt),
-    };
-  }
-
   function sleep(ms) {
     return new Promise((r) => setTimeout(r, ms));
-  }
-
-  let captchaWatcherId = null;
-
-  function stopCaptchaWatcher() {
-    if (captchaWatcherId !== null) {
-      clearInterval(captchaWatcherId);
-      captchaWatcherId = null;
-    }
-  }
-
-  function clearGuides() {
-    stopCaptchaWatcher();
-    if (typeof document === "undefined") return;
-    document.querySelectorAll(".sikayet-guide-pill").forEach((el) => el.remove());
-    document.querySelectorAll("[data-sikayet-highlighted]").forEach((el) => {
-      if (el.style) {
-        el.style.outline = "";
-        el.style.outlineOffset = "";
-        el.style.boxShadow = "";
-        el.style.borderRadius = "";
-      }
-      if (typeof el.removeAttribute === "function") {
-        el.removeAttribute("data-sikayet-highlighted");
-      }
-    });
-  }
-
-  function clearElementGuide(el) {
-    if (!el) return;
-    if (
-      el.previousElementSibling &&
-      el.previousElementSibling.classList?.contains("sikayet-guide-pill")
-    ) {
-      el.previousElementSibling.remove();
-    }
-    if (el.style) {
-      el.style.outline = "";
-      el.style.outlineOffset = "";
-      el.style.boxShadow = "";
-      el.style.borderRadius = "";
-    }
-    if (typeof el.removeAttribute === "function") {
-      el.removeAttribute("data-sikayet-highlighted");
-    }
-  }
-
-  function highlightField(el, message, kind) {
-    if (!el || typeof document === "undefined" || !document.createElement) return;
-    const palette =
-      kind === "photo"
-        ? { border: "#0277BD", bg: "#0277BD", glow: "rgba(2,119,189,0.22)" }
-        : kind === "success"
-        ? { border: "#2E7D32", bg: "#2E7D32", glow: "rgba(46,125,50,0.22)" }
-        : { border: "#E65100", bg: "#E65100", glow: "rgba(230,81,0,0.25)" };
-
-    el.setAttribute("data-sikayet-highlighted", kind || "warn");
-    el.style.outline = "3px solid " + palette.border;
-    el.style.outlineOffset = "2px";
-    el.style.borderRadius = "8px";
-    el.style.boxShadow = "0 0 0 5px " + palette.glow;
-
-    if (
-      el.previousElementSibling &&
-      el.previousElementSibling.classList?.contains("sikayet-guide-pill")
-    ) {
-      el.previousElementSibling.remove();
-    }
-
-    const pill = document.createElement("div");
-    pill.className = "sikayet-guide-pill";
-    pill.textContent = message;
-    pill.style.cssText =
-      "display:block;clear:both;margin:6px 0 4px 0;padding:7px 10px;border-radius:8px;" +
-      "background:" + palette.bg + ";color:#fff;font-size:13px;font-weight:600;" +
-      "line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,0.20);z-index:9999;";
-
-    if (el.parentNode && el.parentNode.insertBefore) {
-      el.parentNode.insertBefore(pill, el);
-    }
   }
 
   function highlightNextButton(message) {
@@ -206,22 +32,8 @@
     ).find((b) => normAscii(b.textContent).includes("DEVAM ET"));
     if (!btn) return null;
     highlightField(btn, message, "success");
-    if (typeof btn.scrollIntoView === "function") {
-      setTimeout(() => btn.scrollIntoView({ behavior: "smooth", block: "center" }), 200);
-    }
+    goTo(btn);
     return btn;
-  }
-
-  function scrollToElement(el) {
-    if (!el || typeof el.scrollIntoView !== "function") return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    if (typeof window !== "undefined" && typeof setTimeout === "function") {
-      setTimeout(() => {
-        if (typeof el.scrollIntoView === "function") {
-          el.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
-      }, 350);
-    }
   }
 
   function isCaptchaSolved() {
@@ -387,6 +199,14 @@
     };
   }
 
+  /** On this site a tap on the words only opens the text; the square ticks it. */
+  function consentMessage(meta) {
+    if (meta.isDeclaration) return "⚠️ Bilgilerin doğruluğunu onaylayan kareyi işaretleyin";
+    return meta.rememberable
+      ? "⚠️ KVKK / Açık Rıza için soldaki kareyi işaretleyin (sonraki ihbarlarda hatırlanır)"
+      : "⚠️ Soldaki kareyi işaretleyin";
+  }
+
   function getStep3Checkboxes() {
     if (typeof document === "undefined") return [];
     const seen = [];
@@ -449,7 +269,7 @@
         document.querySelectorAll('[data-sikayet-highlighted="warn"]')
       );
       for (const el of warned) {
-        if (!isElementVisible(el)) continue;
+        if (!isElementVisible(el) || guide.isLedTo(el)) continue;
         const msg =
           el.previousElementSibling &&
           el.previousElementSibling.textContent
@@ -465,106 +285,46 @@
         const box = boxes[i];
         if (!box.checked) {
           const meta = extractCheckboxConsentMeta(box, "kvkk_" + i);
-          const msg = meta.isDeclaration
-            ? "⚠️ Bilgilerin doğruluğunu onaylama kutusunu işaretleyin"
-            : meta.rememberable
-            ? "⚠️ KVKK / Açık Rıza onayını işaretleyin (sonraki ihbarlarda otomatik hatırlanır)"
-            : "⚠️ Onay kutusunu işaretleyin";
           return {
             element: meta.container || box,
-            message: msg,
+            message: consentMessage(meta),
             pageText: meta.labelPreview,
           };
         }
       }
     }
 
-    const submitBtn = findSubmitButton();
-    if (
-      submitBtn &&
-      (submitBtn.disabled === true ||
-        submitBtn.getAttribute?.("aria-disabled") === "true")
-    ) {
-      return {
-        element: submitBtn,
-        message:
-          "⚠️ Gönder butonu henüz aktif değil — sayfadaki eksik alanları ve onay kutularını tamamlayın",
-        pageText: "",
-      };
-    }
-
     return null;
   }
 
-  let lastShownIssueEl = null;
-  let lastShownIssueMsg = "";
-
-  function transitionCaptchaToSubmit(captchaBox) {
-    if (!isCaptchaSolved()) return false;
-    clearElementGuide(captchaBox);
-    const issue = findPageIssue();
-    if (issue && issue.element) {
-      if (issue.element !== lastShownIssueEl || issue.message !== lastShownIssueMsg) {
-        lastShownIssueEl = issue.element;
-        lastShownIssueMsg = issue.message;
-        highlightField(issue.element, issue.message, "warn");
-        scrollToElement(issue.element);
-      }
-      return false;
-    }
-    lastShownIssueEl = null;
-    lastShownIssueMsg = "";
-    stopCaptchaWatcher();
-    const submitBtn = findSubmitButton();
-    if (submitBtn) {
-      highlightField(
-        submitBtn,
-        '✅ Doğrulama tamamlandı — "İhbarı Gönder" butonuna basın',
-        "success"
-      );
-      scrollToElement(submitBtn);
-    }
-    return true;
-  }
-
+  /** What only the user can do, one step after the other. */
   function highlightCaptchaBox() {
-    stopCaptchaWatcher();
-    lastShownIssueEl = null;
-    lastShownIssueMsg = "";
     if (typeof document === "undefined") return null;
-    const box =
-      document.getElementById("h-captcha") ||
-      document.querySelector('iframe[src*="hcaptcha"]')?.parentElement ||
-      document.querySelector(".h-captcha");
-    if (!box) return null;
-    if (transitionCaptchaToSubmit(box)) {
-      return findSubmitButton() || box;
-    }
-    if (!isCaptchaSolved()) {
-      highlightField(
-        box,
-        '🤖 hCaptcha doğrulamasını tamamlayıp "İhbarı Gönder"e basın',
-        "success"
-      );
-      scrollToElement(box);
-    }
-    if (typeof setInterval === "function") {
-      let ticks = 0;
-      captchaWatcherId = setInterval(() => {
-        ticks++;
-        if (transitionCaptchaToSubmit(box) || ticks >= 750) {
-          stopCaptchaWatcher();
-        }
-      }, 400);
-      if (captchaWatcherId && typeof captchaWatcherId.unref === "function") {
-        captchaWatcherId.unref();
-      }
-    }
-    return box;
+    return guide.leadToSubmit({
+      findIssue: findPageIssue,
+      findCaptcha() {
+        return (
+          document.getElementById("h-captcha") ||
+          document.querySelector('iframe[src*="hcaptcha"]')?.parentElement ||
+          document.querySelector(".h-captcha")
+        );
+      },
+      isSolved: isCaptchaSolved,
+      findSubmit: findSubmitButton,
+      captchaMessage: "🤖 hCaptcha doğrulamasını tamamlayın",
+      submitMessage: '✅ Doğrulama tamamlandı — "İhbarı Gönder" butonuna basın',
+      disabledMessage:
+        "⚠️ Gönder butonu henüz aktif değil — sayfadaki eksik alanları ve onay kutularını tamamlayın",
+    });
   }
 
   function setReactInputValue(input, value) {
     if (!input || value === undefined || value === null || value === "") return false;
+    writeReactInput(input, value);
+    return true;
+  }
+
+  function writeReactInput(input, value) {
     input.focus();
     if (typeof FocusEvent !== "undefined") {
       input.dispatchEvent(new FocusEvent("focus", { bubbles: true }));
@@ -583,7 +343,6 @@
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
     input.dispatchEvent(new Event("blur", { bubbles: true }));
-    return true;
   }
 
   /**
@@ -646,15 +405,25 @@
     return document.getElementById(id);
   }
 
-  function getVisibleAntDropdownOptions() {
+  /** The open list that belongs to this input. */
+  function ownDropdown(input) {
+    const list = document.getElementById(input.id + "_list");
+    return list?.closest?.(".ant-select-dropdown");
+  }
+
+  function getVisibleAntDropdownOptions(input) {
+    // A closing list of another field may still be visible, so the own one wins.
+    const own = ownDropdown(input);
+    if (own?.classList.contains("ant-select-dropdown-hidden")) return [];
     const dropdowns = Array.from(document.querySelectorAll(".ant-select-dropdown")).filter(
       (d) => !d.classList.contains("ant-select-dropdown-hidden") && d.offsetParent !== null
     );
-    const scope = dropdowns.length > 0 ? dropdowns[dropdowns.length - 1] : document;
+    const scope = own || (dropdowns.length > 0 ? dropdowns[dropdowns.length - 1] : document);
     const raw = Array.from(scope.querySelectorAll(".ant-select-item-option"));
     const seen = new Set();
     const out = [];
     for (const opt of raw) {
+      if (opt.classList?.contains("ant-select-item-option-disabled")) continue;
       const text = (opt.getAttribute("title") || opt.textContent || "").trim();
       const key = normAscii(text);
       if (key && !seen.has(key)) {
@@ -665,122 +434,137 @@
     return out;
   }
 
+  /** Text of the chosen option; null when this page version doesn't show it. */
+  function selectedAntText(container) {
+    const value =
+      container.querySelector?.(".ant-select-selector .ant-select-selection-item") ||
+      container.querySelector?.(".ant-select-selection-item") ||
+      container.querySelector?.(".ant-select-content-has-value");
+    if (value) {
+      return (value.getAttribute?.("title") || value.textContent || "").trim();
+    }
+    const known = container.querySelector?.(".ant-select-selector, .ant-select-content");
+    return known ? "" : null;
+  }
+
   /**
-   * Selects a value from 112 v1.1.39's Ant Design <Select showSearch> by input ID
+   * Selects a value from 112's Ant Design <Select showSearch> by input ID
    * (cityDropdown, districtDropdown, neighboorhoodDropdown, streetDropdown).
+   *
+   * The official page arrives as finished HTML: its fields look ready before its
+   * own code runs, and are then replaced by new ones. So every try looks the
+   * field up again, and the tries go on until the page answers or time is up.
    */
-  async function selectAntComboboxById(inputId, rawQuery, isStreet) {
+  async function selectAntComboboxById(inputId, rawQuery, isStreet, timeoutMs) {
     if (!rawQuery) return { status: "skipped", element: null };
-    const input = await waitUntilEnabled(inputId, 6000);
-    if (!input) {
-      return { status: "missing", detail: inputId + " bulunamadı", element: null };
-    }
-    const container = input.closest(".ant-select") || input.parentElement || input;
-    if (input.disabled) {
-      return { status: "missing", detail: "Üst alan seçilmeden aktif olmadı", element: container };
-    }
+    const name = isStreet
+      ? guide.parseStreetCanonical(rawQuery).core
+      : guide.normalizePlace(rawQuery);
+    // Virtualized list requires typing to filter off-screen options! The page
+    // finds whole pieces only, so similar names need shorter searches.
+    const longWords = name.split(" ").filter((w) => w.length >= 3).sort((a, b) => b.length - a.length);
+    const searches = [
+      ...new Set([
+        name || normAscii(rawQuery),
+        ...guide.otherNames(rawQuery, isStreet),
+        rawQuery.toLocaleLowerCase("tr-TR"),
+        ...longWords.slice(0, 2),
+        name.replace(/ /g, "").slice(0, 4),
+      ]),
+    ].filter(Boolean);
+    const seen = new Set();
+    const deadline = Date.now() + timeoutMs;
+    let container = null;
+    let clickedText = "";
+    let unconfirmedClicks = 0;
+    let failure = null;
 
-    // Open combobox
-    container.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    container.click();
-    input.focus();
-    input.click();
-    await sleep(150);
+    for (let attempt = 0; attempt === 0 || Date.now() < deadline; attempt++) {
+      if (attempt > 0) {
+        await dismissSplashModal();
+        await sleep(200);
+        const step = detectCurrentStep();
+        if (step !== "unknown" && step !== "step1") break; // the user moved on
+      }
+      const input = await waitUntilEnabled(inputId, 6000);
+      if (!input) {
+        return { status: "missing", detail: inputId + " bulunamadı", element: null };
+      }
+      container = input.closest(".ant-select") || input.parentElement || input;
+      if (input.disabled) {
+        failure = { status: "missing", detail: "Üst alan seçilmeden aktif olmadı" };
+        continue;
+      }
+      const present = selectedAntText(container);
+      if (present) {
+        const isWanted =
+          present === clickedText ||
+          guide.matchAddress(rawQuery, [present], isStreet).status === "matched";
+        if (isWanted) return { status: "filled", detail: present, element: container };
+        // Chosen by the user in the meantime: never fight it.
+        if (attempt > 0) {
+          return { status: "missing", detail: "Sayfada seçili: " + present, element: container };
+        }
+      }
 
-    // Virtualized list requires typing to filter off-screen options!
-    const parsedStreet = isStreet ? parseStreetCanonical(rawQuery) : null;
-    const searchStr =
-      isStreet && parsedStreet && parsedStreet.core
-        ? parsedStreet.core
-        : normAscii(rawQuery);
-    setReactInputValue(input, searchStr);
+      // Open combobox
+      container.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      container.click();
+      input.focus();
+      input.click();
+      await sleep(150);
+      setReactInputValue(input, searches[attempt % searches.length]);
 
-    let options = [];
-    for (let i = 0; i < 16; i++) {
-      await sleep(180);
-      options = getVisibleAntDropdownOptions();
-      if (options.length > 0) break;
-    }
-
-    // Retry with Turkish lowercase if ASCII uppercase yielded 0 virtualized options
-    if (options.length === 0) {
-      setReactInputValue(input, rawQuery.toLocaleLowerCase("tr-TR"));
-      for (let i = 0; i < 12; i++) {
+      let match = { status: "missing" };
+      let options = [];
+      let previous = "";
+      let emptyLooks = 0;
+      for (let i = 0; i < 10; i++) {
         await sleep(180);
-        options = getVisibleAntDropdownOptions();
-        if (options.length > 0) break;
+        if (input.isConnected === false) break; // replaced by the page: try the new one
+        options = getVisibleAntDropdownOptions(input);
+        // Two equal looks in a row: the list is no longer changing.
+        const now = options.map((o) => o.text).join("|");
+        const isSettled = options.length > 0 && now === previous;
+        previous = now;
+        if (ownDropdown(input)?.querySelector?.(".ant-select-item-empty") && ++emptyLooks >= 3) {
+          break; // the page has answered: nothing for this search
+        }
+        if (!isSettled) continue;
+        options.forEach((o) => seen.add(o.text));
+        match = guide.matchAddress(rawQuery, options.map((o) => o.text), isStreet);
+        break;
       }
-    }
 
-    if (options.length === 0) {
-      return { status: "missing", detail: "Seçenek bulunamadı: " + rawQuery, element: container };
-    }
-
-    const texts = options.map((o) => o.text);
-    let chosen = null;
-
-    if (isStreet) {
-      const picked = pickBestStreetOption(rawQuery, texts);
-      if (picked.status === "matched") chosen = options[picked.index];
-      else if (picked.status === "ambiguous") {
-        return {
-          status: "ambiguous",
-          detail: "Birden fazla eşleşme: " + picked.candidates.slice(0, 3).join(", "),
-          element: container,
-        };
+      if (match.status !== "matched") {
+        failure = guide.unmatched(
+          guide.matchAddress(rawQuery, [...seen], isStreet),
+          rawQuery
+        );
+        // Every search was made and the page did answer.
+        if (seen.size > 0 && attempt >= searches.length - 1) break;
+        continue;
       }
-    } else {
-      const qNorm = normAscii(rawQuery);
-      const exact = options.filter((o) => normAscii(o.text) === qNorm);
-      const partial = options.filter(
-        (o) => normAscii(o.text).includes(qNorm) || qNorm.includes(normAscii(o.text))
-      );
-      if (exact.length === 1) chosen = exact[0];
-      else if (partial.length === 1) chosen = partial[0];
-      else if (partial.length > 1) {
-        return {
-          status: "ambiguous",
-          detail:
-            "Birden fazla eşleşme: " +
-            partial
-              .slice(0, 3)
-              .map((o) => o.text)
-              .join(", "),
-          element: container,
-        };
+
+      const option = options[match.index];
+      option.el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      option.el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      option.el.click();
+      clickedText = option.text;
+      await sleep(300);
+
+      // Verify Ant Design actually accepted the selection
+      if (selectedAntText(container) !== "") {
+        return { status: "filled", detail: clickedText, element: container };
       }
+      failure = { status: "missing", detail: "Seçim formda onaylanmadı: " + clickedText };
+      if (++unconfirmedClicks >= 3) break;
     }
-
-    if (!chosen) {
-      return { status: "missing", detail: "Eşleşme bulunamadı: " + rawQuery, element: container };
-    }
-
-    chosen.el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    chosen.el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-    chosen.el.click();
-    await sleep(300);
-
-    // Verify Ant Design actually accepted the selection when a real selector DOM is present
-    const selectorEl = container.querySelector?.(".ant-select-selector");
-    if (selectorEl) {
-      const selectedItem =
-        selectorEl.querySelector?.(".ant-select-selection-item") ||
-        container.querySelector?.(".ant-select-selection-item");
-      const selectedText = (
-        selectedItem?.getAttribute?.("title") ||
-        selectedItem?.textContent ||
-        ""
-      ).trim();
-      if (!selectedText) {
-        return {
-          status: "missing",
-          detail: "Seçim formda onaylanmadı: " + chosen.text,
-          element: container,
-        };
-      }
-    }
-
-    return { status: "filled", detail: chosen.text, element: container };
+    // Our search must not hide the names from the user, who chooses now.
+    const open = document.getElementById(inputId);
+    if (open?.value) writeReactInput(open, "");
+    open?.blur?.();
+    return { ...failure, element: container };
   }
 
   function validatePhotoFiles(files) {
@@ -895,19 +679,31 @@
     return "unknown";
   }
 
+  function fillText(input, value, payload) {
+    return guide.isWritten(input, payload) || setReactInputValue(input, value);
+  }
+
+  function readAntSelect(inputId) {
+    return () => {
+      const container = document.getElementById(inputId)?.closest?.(".ant-select");
+      return container ? selectedAntText(container) : "";
+    };
+  }
+
   async function fillStep1(payload, record) {
-    const cityRes = await selectAntComboboxById("cityDropdown", payload.city || "İSTANBUL", false);
-    record("city", "İl", cityRes.status, true, cityRes.detail, cityRes.element, "⚠️ İl seçin: " + (payload.city || "İSTANBUL"));
+    const city = payload.city || "İSTANBUL";
+    const cityRes = await selectAntComboboxById("cityDropdown", city, false, PAGE_START_TIMEOUT_MS);
+    record("city", "İl", cityRes.status, true, cityRes.detail, cityRes.element, "⚠️ İl seçin: " + city, guide.askAbout(city, cityRes, readAntSelect("cityDropdown")));
 
     let distStatus = "missing";
     if (cityRes.status === "filled") {
       if (payload.district) {
-        const distRes = await selectAntComboboxById("districtDropdown", payload.district, false);
+        const distRes = await selectAntComboboxById("districtDropdown", payload.district, false, LIST_TIMEOUT_MS);
         distStatus = distRes.status;
-        record("district", "İlçe", distRes.status, true, distRes.detail, distRes.element, "⚠️ İlçe seçin: " + payload.district);
+        record("district", "İlçe", distRes.status, true, distRes.detail, distRes.element, "⚠️ İlçe seçin: " + payload.district, guide.askAbout(payload.district, distRes, readAntSelect("districtDropdown")));
       } else {
         const distEl = document.getElementById("districtDropdown")?.closest?.(".ant-select") || document.getElementById("districtDropdown");
-        record("district", "İlçe", "missing", true, "İlçe zorunlu — seçiniz", distEl, "⚠️ İlçe zorunludur, listeden seçin");
+        record("district", "İlçe", "missing", true, "İlçe zorunlu — seçiniz", distEl, "⚠️ İlçe zorunludur, listeden seçin", guide.askAbout("", {}, readAntSelect("districtDropdown")));
       }
     } else {
       const distEl = document.getElementById("districtDropdown")?.closest?.(".ant-select") || document.getElementById("districtDropdown");
@@ -917,12 +713,12 @@
     let mahStatus = "missing";
     if (distStatus === "filled") {
       if (payload.neighborhood) {
-        const mahRes = await selectAntComboboxById("neighboorhoodDropdown", payload.neighborhood, false);
+        const mahRes = await selectAntComboboxById("neighboorhoodDropdown", payload.neighborhood, false, LIST_TIMEOUT_MS);
         mahStatus = mahRes.status;
-        record("neighborhood", "Mahalle", mahRes.status, true, mahRes.detail, mahRes.element, "⚠️ Mahalle seçin: " + payload.neighborhood);
+        record("neighborhood", "Mahalle", mahRes.status, true, mahRes.detail, mahRes.element, "⚠️ Mahalle seçin: " + payload.neighborhood, guide.askAbout(payload.neighborhood, mahRes, readAntSelect("neighboorhoodDropdown")));
       } else {
         const mahEl = document.getElementById("neighboorhoodDropdown")?.closest?.(".ant-select") || document.getElementById("neighboorhoodDropdown");
-        record("neighborhood", "Mahalle", "missing", true, "Mahalle zorunlu — seçiniz", mahEl, "⚠️ Mahalle zorunludur, listeden seçin");
+        record("neighborhood", "Mahalle", "missing", true, "Mahalle zorunlu — seçiniz", mahEl, "⚠️ Mahalle zorunludur, listeden seçin", guide.askAbout("", {}, readAntSelect("neighboorhoodDropdown")));
       }
     } else {
       const mahEl = document.getElementById("neighboorhoodDropdown")?.closest?.(".ant-select") || document.getElementById("neighboorhoodDropdown");
@@ -932,12 +728,12 @@
     let streetStatus = "missing";
     if (mahStatus === "filled") {
       if (payload.street) {
-        const stRes = await selectAntComboboxById("streetDropdown", payload.street, true);
+        const stRes = await selectAntComboboxById("streetDropdown", payload.street, true, LIST_TIMEOUT_MS);
         streetStatus = stRes.status;
-        record("street", "Cadde / Sokak", stRes.status, true, stRes.detail, stRes.element, "⚠️ Cadde/Sokak seçin: " + (stRes.detail || payload.street));
+        record("street", "Cadde / Sokak", stRes.status, true, stRes.detail, stRes.element, "⚠️ Cadde/Sokak seçin: " + payload.street, guide.askAbout(payload.street, stRes, readAntSelect("streetDropdown")));
       } else {
         const stEl = document.getElementById("streetDropdown")?.closest?.(".ant-select") || document.getElementById("streetDropdown");
-        record("street", "Cadde / Sokak", "missing", true, "112 için zorunlu — listeden seçin", stEl, "⚠️ Cadde/Sokak zorunludur, listeden seçin");
+        record("street", "Cadde / Sokak", "missing", true, "112 için zorunlu — listeden seçin", stEl, "⚠️ Cadde/Sokak zorunludur, listeden seçin", guide.askAbout("", {}, readAntSelect("streetDropdown")));
       }
     } else {
       const stEl = document.getElementById("streetDropdown")?.closest?.(".ant-select") || document.getElementById("streetDropdown");
@@ -947,7 +743,7 @@
     if (streetStatus === "filled" && payload.doorNo) {
       const doorInput = await waitUntilEnabled("doorDropdown", 2500);
       if (doorInput && !doorInput.disabled) {
-        const ok = setReactInputValue(doorInput, payload.doorNo);
+        const ok = fillText(doorInput, payload.doorNo, payload);
         record("doorNo", "Kapı No", ok ? "filled" : "missing", false, "", doorInput);
       }
     }
@@ -958,7 +754,7 @@
       const tarifLabel = labels.find((l) => normAscii(l.textContent).includes("ADRES TARIFI"));
       const tarifInput = tarifLabel?.parentElement?.querySelector("input");
       if (tarifInput) {
-        const ok = setReactInputValue(tarifInput, payload.extraAddress);
+        const ok = fillText(tarifInput, payload.extraAddress, payload);
         record("extraAddress", "Adres Tarifi", ok ? "filled" : "missing", false, "", tarifInput);
       }
     }
@@ -977,7 +773,7 @@
       ) {
         const radio = card.querySelector?.('input[type="radio"]');
         if (radio && !radio.disabled) {
-          if (!radio.checked) {
+          if (!radio.checked && !guide.isFixed("securityUnit", payload)) {
             radio.click();
             if (!radio.checked && typeof card.click === "function") {
               card.click();
@@ -1004,7 +800,7 @@
   async function fillStep2(payload, record) {
     const descEl = document.getElementById("description") || document.querySelector("textarea");
     const descText = String(payload.description || "").trim();
-    const setOk = setReactInputValue(descEl, descText);
+    const setOk = fillText(descEl, descText, payload);
     const actualDesc = String(descEl?.value || "").trim();
     const tooShort = actualDesc.length < MIN_DESCRIPTION_LENGTH;
     const tooLong = actualDesc.length > MAX_DESCRIPTION_LENGTH;
@@ -1023,7 +819,8 @@
       descEl,
       tooLong
         ? "⚠️ 112 açıklaması en fazla " + MAX_DESCRIPTION_LENGTH + " karakter olabilir"
-        : "⚠️ 112 açıklaması en az " + MIN_DESCRIPTION_LENGTH + " karakter olmalıdır"
+        : "⚠️ 112 açıklaması en az " + MIN_DESCRIPTION_LENGTH + " karakter olmalıdır",
+      { strict: true }
     );
 
     const fileInput = document.querySelector('.ant-upload input[type="file"], input[type="file"]');
@@ -1130,9 +927,6 @@
       ) {
         if (box.dataset) box.dataset.sikayetConsentBound = "1";
         box.addEventListener("change", (ev) => {
-          if (box.checked) {
-            clearElementGuide(meta.container || box);
-          }
           if (
             meta.rememberable &&
             meta.textHash &&
@@ -1153,15 +947,6 @@
                 labelPreview: meta.labelPreview,
               })
             );
-          }
-          if (box.checked) {
-            const nextIssue = findPageIssue();
-            if (nextIssue && nextIssue.element) {
-              highlightField(nextIssue.element, nextIssue.message, "warn");
-              scrollToElement(nextIssue.element);
-            } else {
-              highlightCaptchaBox();
-            }
           }
         });
       }
@@ -1194,20 +979,10 @@
       }
     });
 
-    let firstUncheckedEl = null;
-    let firstUncheckedMsg = "";
-    for (const item of uncheckedItems) {
-      const msg = item.meta.isDeclaration
-        ? "⚠️ Bilgilerin doğruluğunu onaylama kutusunu işaretleyin"
-        : item.meta.rememberable
-        ? "⚠️ KVKK / Açık Rıza onayını işaretleyin (sonraki ihbarlarda otomatik hatırlanır)"
-        : "⚠️ Onay kutusunu işaretleyin";
-      highlightField(item.meta.container || item.box, msg, "warn");
-      if (!firstUncheckedEl) {
-        firstUncheckedEl = item.meta.container || item.box;
-        firstUncheckedMsg = msg;
-      }
-    }
+    // The boxes are pointed to one by one, see [highlightCaptchaBox].
+    const first = uncheckedItems[0]?.meta;
+    const firstUncheckedEl = first ? first.container || uncheckedItems[0].box : null;
+    const firstUncheckedMsg = first ? consentMessage(first) : "";
 
     if (failedReadback > 0) {
       return {
@@ -1267,7 +1042,7 @@
 
     for (const [id, label, val, mandatory, validator] of fieldDefs) {
       const input = document.getElementById(id);
-      const setOk = setReactInputValue(input, val);
+      const setOk = fillText(input, val, payload);
       const actualVal = String(input?.value || "").trim();
       const valid = Boolean(input && setOk && validator(actualVal));
       let detail = "";
@@ -1300,7 +1075,8 @@
         mandatory,
         detail,
         input,
-        actionHint
+        actionHint,
+        { strict: true }
       );
     }
 
@@ -1322,8 +1098,6 @@
       true,
       'hCaptcha doğrulamasını tamamlayıp "İhbarı Gönder"e basın'
     );
-
-    return consentRes.firstUncheckedEl;
   }
 
   // S-14: Singleton Next.js SPA step-transition watcher on window/globalScope.
@@ -1343,7 +1117,8 @@
 
   function ensureStepWatcher(payload) {
     const state = getWatcherState();
-    state.lastSavedPayload = payload;
+    // The next step is new: nothing on it was written by the user yet.
+    state.lastSavedPayload = { ...payload, resume: false };
     const currentNow = detectCurrentStep();
     state.lastKnownStep = currentNow;
     if (currentNow !== "unknown") {
@@ -1369,12 +1144,13 @@
         state.lastSavedPayload
       ) {
         state.lastKnownStep = current;
-        if (state.filledSteps.has(current)) {
-          return;
-        }
+        const isBack = state.filledSteps.has(current);
+        // Back on a filled step nothing is written again; the approvals of the
+        // last one are drawn anew, so the user is led through them again.
+        if (isBack && current !== "step3") return;
         state.filledSteps.add(current);
         await sleep(350);
-        const res = await runAutofill(state.lastSavedPayload);
+        const res = await runAutofill({ ...state.lastSavedPayload, resume: isBack });
         if (messageBridge() && messageBridge().postMessage) {
           messageBridge().postMessage(res);
         }
@@ -1382,41 +1158,23 @@
     }, 500);
   }
 
-  async function runAutofill(payload) {
-    clearGuides();
-    const fields = [];
-    const filled = [];
-    const skipped = [];
-    const warnings = [];
-    const problemFields = [];
-    const fieldTargets = Object.create(null);
-    globalScope.__sikayetFieldTargets = fieldTargets;
-    let firstProblem = null;
+  /** "Doldur" during a running fill joins it; two at once would undo each other. */
+  function runAutofill(payload) {
+    const step = detectCurrentStep();
+    const running = globalScope.__sikayet112Running;
+    if (running && running.step === step) return running.promise;
+    const mine = { step };
+    mine.promise = fillCurrentStep(payload, mine).finally(() => {
+      if (globalScope.__sikayet112Running === mine) globalScope.__sikayet112Running = null;
+    });
+    globalScope.__sikayet112Running = mine;
+    return mine.promise;
+  }
 
-    function record(key, label, status, mandatory, detail, element, actionHint) {
-      fields.push({ key, label, status, mandatory, detail: detail || "" });
-      if (status === "filled") filled.push(key);
-      else skipped.push(key);
-      const msg =
-        actionHint ||
-        "⚠️ " + label + " alanını kontrol edin" + (detail ? " (" + detail + ")" : "");
-      if (element) {
-        fieldTargets[key] = {
-          element,
-          message: msg,
-          kind: status === "photo" ? "photo" : "warn",
-        };
-      }
-      const isProblem = status === "missing" || status === "ambiguous";
-      if (isProblem) {
-        warnings.push(label + (detail ? ": " + detail : " doldurulamadı"));
-        if (element) {
-          const item = { key, label, element, message: msg };
-          problemFields.push(item);
-          if (!firstProblem) firstProblem = item;
-        }
-      }
-    }
+  async function fillCurrentStep(payload, mine) {
+    clearGuides();
+    const run = guide.startRun(payload, runAutofill);
+    const { record, warnings } = run;
 
     try {
       await dismissSplashModal();
@@ -1430,85 +1188,56 @@
       }
 
       if (step === "unknown") {
-        return JSON.stringify({
+        return run.report({
           ok: false,
           error: "112 İhbar adımı algılanamadı (sayfa henüz yüklenmedi veya değişti).",
-          fields,
-          filled,
-          skipped,
-          warnings: ["112 form adımı algılanamadı."],
         });
       }
 
+      mine.step = step;
       ensureStepWatcher(payload);
 
       let photoTarget = null;
-      let step3UncheckedConsent = null;
       if (step === "step1") {
         await fillStep1(payload, record);
       } else if (step === "step2") {
         photoTarget = await fillStep2(payload, record);
       } else if (step === "step3") {
-        step3UncheckedConsent = await fillStep3(payload, record);
+        await fillStep3(payload, record);
         const pageErr = findVisibleValidationError();
         if (pageErr && pageErr.pageText && !warnings.some((w) => w.includes(pageErr.pageText))) {
           warnings.push("Sayfa uyarısı: " + pageErr.pageText);
-          if (!problemFields.some((p) => p.element === pageErr.element)) {
-            const item = {
+          if (!run.problems.some((p) => p.element === pageErr.element)) {
+            run.problems.push({
               key: "pageError",
               label: "Sayfa Uyarısı",
               element: pageErr.element,
               message: pageErr.message,
-            };
-            problemFields.push(item);
-            if (!firstProblem) firstProblem = item;
+              mandatory: true,
+            });
           }
         }
       }
 
-      for (const p of problemFields) {
-        highlightField(p.element, p.message, "warn");
-      }
-
-      if (firstProblem && firstProblem.element) {
-        scrollToElement(firstProblem.element);
+      if (run.problems.length > 0) {
+        // Only the problem is marked, not what comes after it.
+        clearGuides();
+        run.leadToProblem();
       } else if (step === "step1") {
         highlightNextButton('✅ Adım 1/3 tamam — "Devam Et"e basın (Adım 2 otomatik dolacak)');
       } else if (step === "step2") {
         if (photoTarget) {
-          scrollToElement(photoTarget);
+          goTo(photoTarget);
         } else {
           highlightNextButton('✅ Adım 2/3 tamam — "Devam Et"e basın (Adım 3 otomatik dolacak)');
         }
       } else if (step === "step3") {
-        if (step3UncheckedConsent) {
-          scrollToElement(step3UncheckedConsent);
-        } else {
-          highlightCaptchaBox();
-        }
+        highlightCaptchaBox();
       }
 
-      const mandatoryFailed = fields.some(
-        (f) => f.mandatory && f.status !== "filled" && f.status !== "manual"
-      );
-
-      return JSON.stringify({
-        ok: !mandatoryFailed,
-        step,
-        fields,
-        filled,
-        skipped,
-        warnings,
-      });
+      return run.report({ step });
     } catch (err) {
-      return JSON.stringify({
-        ok: false,
-        error: String(err),
-        fields,
-        filled,
-        skipped,
-        warnings: [...warnings, String(err)],
-      });
+      return run.report({ ok: false, error: String(err) });
     }
   }
 
@@ -1538,15 +1267,6 @@
   }
 
   globalScope.__sikayetAutofill = runAutofill;
-  globalScope.__sikayetFocusField = function (fieldKey) {
-    const entry =
-      globalScope.__sikayetFieldTargets &&
-      globalScope.__sikayetFieldTargets[fieldKey];
-    if (!entry || !entry.element) return false;
-    highlightField(entry.element, entry.message, entry.kind || "warn");
-    scrollToElement(entry.element);
-    return true;
-  };
   globalScope.__sikayetScrollToPhoto = function () {
     const fileInput = document.querySelector('.ant-upload input[type="file"], input[type="file"]');
     const target =
@@ -1554,16 +1274,12 @@
       fileInput?.closest(".ant-upload") ||
       fileInput?.parentElement ||
       fileInput;
-    if (target && typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
+    goTo(target);
   };
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       normAscii,
-      parseStreetCanonical,
-      pickBestStreetOption,
       detectCurrentStep,
       dismissSplashModal,
       validatePhotoFiles,
@@ -1575,9 +1291,9 @@
       enhanceOtpInputs,
       runAutofill,
       getWatcherState,
-      stopCaptchaWatcher,
+      stopCaptchaWatcher: guide.stopLeading,
       stopStepWatcher: () => {
-        stopCaptchaWatcher();
+        guide.stopLeading();
         const state = globalScope.__sikayet112State;
         if (state && state.intervalId) {
           clearInterval(state.intervalId);

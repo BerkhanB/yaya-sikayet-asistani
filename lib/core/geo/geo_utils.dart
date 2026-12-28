@@ -125,26 +125,33 @@ class GeoUtils {
     return expanded.join(' ');
   }
 
-  /// Extracts canonical `(coreTokens, streetType)` for resilient Turkish street matching.
-  /// S-31 cross-runtime note: mirrors `parseStreetCanonical` in `assets/adapters/bridge360.js`
-  /// and the Turkish normalization helpers in `assets/adapters/ulakbel.js` (verified in parallel
-  /// by `test/core/geo_utils_test.dart` and `test/adapters/js_adapters_test.mjs`).
+  /// Name and type of a street. The last type word is the type: "Çınar Meydanı
+  /// Sokak" is a street called "Çınar Meydanı", not a square called "Çınar".
+  /// S-31 cross-runtime note: mirrors `parseStreetCanonical` in
+  /// `assets/adapters/form_guide.js` (verified in parallel by
+  /// `test/core/geo_utils_test.dart` and `test/adapters/js_adapters_test.mjs`).
   static ({String core, String? type}) parseStreetCanonical(String raw) {
-    final fold = TurkishValidators.foldToAsciiUpper(raw)
-        .replaceAll(RegExp(r'[^A-Z0-9\s]'), ' ');
-    final tokens = fold.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
-    String? streetType;
-    final coreTokens = <String>[];
-    for (final t in tokens) {
-      final mapped = _streetTypeAliases[t];
-      if (mapped != null) {
-        streetType ??= mapped;
-      } else {
-        coreTokens.add(t);
-      }
-    }
-    return (core: coreTokens.join(' '), type: streetType);
+    final tokens = TurkishValidators.foldToAsciiUpper(raw)
+        .replaceAll(RegExp(r'[^A-Z0-9\s]'), ' ')
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+    final typeAt = tokens.lastIndexWhere(_streetTypeAliases.containsKey);
+    // A name is never empty: "Meydan" alone is a name.
+    final type = typeAt > 0 ? _streetTypeAliases[tokens[typeAt]] : null;
+    return (
+      core: [
+        for (final (i, t) in tokens.indexed)
+          if (type == null || i != typeAt) _streetTypeAliases[t] ?? t,
+      ].join(' '),
+      type: type,
+    );
   }
+
+  /// Without spaces; two numbers stay apart: "16/1" and "161" are two streets.
+  static String _joinLetters(String core) => core
+      .replaceAllMapped(RegExp(r'(\d) (?=\d)'), (m) => '${m[1]}/')
+      .replaceAll(' ', '');
 
   /// Matches a user/GPS street string (e.g. `büyükdere cd`) against official portal
   /// street options without silently picking an ambiguous first row.
@@ -163,7 +170,8 @@ class GeoUtils {
       if (o.core.isEmpty) continue;
 
       var score = 0;
-      if (o.core == q.core) {
+      // The official lists write some names as one word: "ÇINARMEYDANI SOKAK".
+      if (_joinLetters(o.core) == _joinLetters(q.core)) {
         if (q.type != null && o.type == q.type) {
           score = 100;
         } else if (q.type == null) {

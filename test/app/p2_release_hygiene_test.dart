@@ -9,7 +9,7 @@ import 'package:sikayet_uygulamasi/domain/models/complaint_record.dart';
 import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
 import 'package:sikayet_uygulamasi/domain/services/service_interfaces.dart';
 import 'package:sikayet_uygulamasi/features/quick/quick_address_editor.dart';
-import 'package:sikayet_uygulamasi/features/profile/profile_screen.dart';
+import 'package:sikayet_uygulamasi/features/settings/privacy_page.dart';
 import 'package:sikayet_uygulamasi/main.dart';
 
 class _MemProfileRepo implements ProfileRepository {
@@ -100,7 +100,7 @@ void main() {
     expect(app.localizationsDelegates!.length, greaterThanOrEqualTo(3));
   });
 
-  testWidgets('S-25 & S-30: ProfileScreen opens privacy dialog and shows OSM attribution',
+  testWidgets('S-25 & S-30: PrivacyPage opens privacy dialog and shows OSM attribution',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final controller = AppController(
@@ -110,7 +110,7 @@ void main() {
     );
     await tester.runAsync(() => controller.initialize());
     await tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: ProfileScreen(controller: controller))),
+      MaterialApp(home: PrivacyPage(controller: controller)),
     );
     await tester.pumpAndSettle();
 
@@ -131,8 +131,14 @@ void main() {
     await tester.tap(privacyBtn);
     await tester.pumpAndSettle();
 
-    expect(find.text('Gizlilik ve Veri Politikası'), findsWidgets);
-    expect(find.textContaining('AES-256-GCM'), findsOneWidget);
+    expect(find.text('Gizlilik ve veri politikası'), findsWidgets);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('AES-256-GCM'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Kapat'));
     await tester.pumpAndSettle();
   });

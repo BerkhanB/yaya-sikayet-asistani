@@ -73,7 +73,7 @@ class LocalHistoryRepository implements HistoryRepository {
         .map((e) => ComplaintRecord.fromJson(e as Map<String, dynamic>))
         .map(
           (r) => r.copyWith(
-            photoPaths: SafePathValidator.filterSafeImagePaths(r.photoPaths),
+            photoPaths: SafePathValidator.filterStoredPhotos(r.photoPaths),
           ),
         )
         .toList();
@@ -110,7 +110,7 @@ class LocalHistoryRepository implements HistoryRepository {
       );
     }
     final safeRecord = record.copyWith(
-      photoPaths: SafePathValidator.filterSafeImagePaths(record.photoPaths),
+      photoPaths: SafePathValidator.filterStoredPhotos(record.photoPaths),
     );
     all.insert(0, safeRecord);
     await _saveAll(all);
@@ -127,7 +127,7 @@ class LocalHistoryRepository implements HistoryRepository {
     final idx = all.indexWhere((r) => r.id == record.id);
     if (idx >= 0) {
       all[idx] = record.copyWith(
-        photoPaths: SafePathValidator.filterSafeImagePaths(record.photoPaths),
+        photoPaths: SafePathValidator.filterStoredPhotos(record.photoPaths),
       );
       await _saveAll(all);
     }

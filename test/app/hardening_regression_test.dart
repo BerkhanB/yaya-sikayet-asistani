@@ -64,6 +64,9 @@ class _ControllableGeocodingService implements GeocodingService {
   int resolveCurrentLocationCalls = 0;
 
   @override
+  Future<List<ResolvedAddress>> searchPlaces(String query) async => const [];
+
+  @override
   Future<ExifPhotoInfo> readPhotoExif(Uint8List imageBytes) async {
     readPhotoExifCalls++;
     return nextExif;
@@ -291,7 +294,7 @@ void main() {
 
     await tester.tap(find.text('Fotoğrafsız bildir'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Kaldırıma Park'));
+    await tester.tap(find.text('Kaldırıma park'));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Adres bulunuyor…'), findsOneWidget);
 
@@ -313,7 +316,7 @@ void main() {
       'YAZILAN SOKAK',
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Adresi kaydet'));
+    await tester.tap(find.text('Adresi onayla'));
     await tester.pumpAndSettle();
 
     // Now the stale GPS response arrives
@@ -346,7 +349,7 @@ void main() {
     await tester.pumpWidget(SikayetUygulamasiApp(controller: controller));
     await tester.pumpAndSettle();
 
-    expect(find.text('Şifreli Depolama Uyarısı'), findsOneWidget);
+    expect(find.text('Şifreli depolama uyarısı'), findsOneWidget);
   });
 
   testWidgets(
@@ -389,17 +392,28 @@ void main() {
     // Switch to Geçmiş tab and tap "Yeniden Kullan"
     await tester.tap(find.text('Geçmiş'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Yeniden Kullan'));
+    await tester.tap(find.text('Kaldırıma park'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Yeniden kullan'));
     await tester.pumpAndSettle();
 
-    // Old photo is not attached, and old plate appears ONLY as unverified chip (not auto-inserted into text!)
+    // Old photo is not attached, and old plate appears ONLY as unverified (not auto-inserted into text!)
     expect(
       find.textContaining('Yeni olay için güncel fotoğraf ekleyin'),
       findsOneWidget,
     );
-    expect(find.text('Onayla: 34 OLD 999'), findsOneWidget);
-    // The verified chip '34 OLD 999' must NOT exist!
-    expect(find.text('34 OLD 999'), findsNothing);
+    expect(find.text('34 OLD 999'), findsOneWidget);
+    expect(find.text('Plakayı kontrol edin'), findsOneWidget);
+    // It must not count as confirmed, on screen or in the text.
+    expect(find.text('Doğrulandı'), findsNothing);
+    // The text is there once the user has said which kind it is.
+    await tester.tap(find.text('Kaldırım üzerinde'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Metni oku'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Metni oku'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('34 OLD 999'), findsOneWidget);
   });
 
   testWidgets(
@@ -427,14 +441,14 @@ void main() {
 
     // Type a sensitive note, choose a topic, and let autosave complete.
     final noteField =
-        find.widgetWithText(TextField, 'Kısaca yazın (isteğe bağlı)');
+        find.widgetWithText(TextField, 'Ara veya sorunu kısaca yazın');
     await tester.enterText(noteField, 'Silinmesi gereken gizli not');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Kaldırıma Park'));
+    await tester.tap(find.text('Kaldırıma park'));
     await tester.pumpAndSettle();
     expect(find.text('Silinmesi gereken gizli not'), findsOneWidget);
 
-    // Wipe all local data (as triggered from ProfileScreen)
+    // Wipe all local data (as triggered from settings)
     final wipeFuture = controller.wipeAllLocalData();
     await tester.pumpAndSettle();
     await wipeFuture;
@@ -502,7 +516,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
 
-    await tester.tap(find.text('Kaldırıma Park'));
+    await tester.tap(find.text('Tüm konuları göster'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kaldırıma park'));
     await tester.pumpAndSettle();
     expect(geo.readPhotoExifCalls, 1);
     expect(geo.resolveCurrentLocationCalls, 0);

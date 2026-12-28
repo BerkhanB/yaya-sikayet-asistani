@@ -1,0 +1,33 @@
+{
+  "abbreviations": {
+    "DR": "DOKTOR",
+    "PROF": "PROFESOR",
+    "ORD": "ORDINARYUS",
+    "AV": "AVUKAT",
+    "MUH": "MUHENDIS",
+    "ECZ": "ECZACI",
+    "OGR": "OGRETMEN",
+    "ORG": "ORGENERAL",
+    "GEN": "GENERAL",
+    "MRSL": "MARESAL",
+    "ALB": "ALBAY",
+    "BNB": "BINBASI",
+    "YZB": "YUZBASI",
+    "USTGM": "USTEGMEN",
+    "TGM": "TEGMEN",
+    "ASTSB": "ASTSUBAY",
+    "KPT": "KAPTAN",
+    "SHT": "SEHIT",
+    "HZ": "HAZRETI"
+  },
+  "sameNames": [
+    {
+      "level": "street",
+      "city": "İSTANBUL",
+      "district": "BEŞİKTAŞ",
+      "neighborhood": "NİSBETİYE",
+      "name": "NİSPETİYE CADDESİ",
+      "official": "NİSBETİYE CADDESİ"
+    }
+  ]
+}

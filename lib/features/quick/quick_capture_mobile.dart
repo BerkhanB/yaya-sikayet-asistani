@@ -2,8 +2,10 @@ import 'package:camera/camera.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/app_theme.dart';
 import '../../core/platform/file_bytes_factory.dart';
-import 'gallery_strip_mobile.dart';
+import '../../data/storage/gallery_photos_mobile.dart';
+import '../shared/dialogs.dart';
 import 'quick_photo.dart';
 
 /// Opens the in-app camera and returns the photo the user took or picked.
@@ -11,6 +13,17 @@ Future<QuickPhoto?> captureQuickPhoto(BuildContext context) =>
     Navigator.of(context).push<QuickPhoto>(
       MaterialPageRoute(builder: (_) => const QuickCameraScreen()),
     );
+
+/// Opens Android's own photo picker with every photo; null when cancelled.
+Future<QuickPhoto?> pickQuickPhoto() async {
+  final path = GalleryPhotos.isSupported
+      ? await GalleryPhotos.pick()
+      : (await ImagePicker().pickImage(source: ImageSource.gallery))?.path;
+  if (path == null) return null;
+  final bytes = await readLocalFileBytes(path);
+  if (bytes == null) throw StateError('Picked photo cannot be read');
+  return QuickPhoto(path: path, bytes: bytes);
+}
 
 class QuickCameraScreen extends StatefulWidget {
   const QuickCameraScreen({super.key});
@@ -26,16 +39,15 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
   String? _cameraError;
   bool _isBusy = false;
   bool _torchOn = false;
-  bool _showStrip = false;
+
+  /// The camera stays off while the gallery is open.
+  bool _galleryOpen = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _openCamera();
-    GalleryStrip.isSupported().then((supported) {
-      if (mounted && supported) setState(() => _showStrip = true);
-    });
   }
 
   @override
@@ -49,19 +61,22 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      if (_camera == null) _openCamera();
+      if (_camera == null && !_galleryOpen) _openCamera();
     } else if (state == AppLifecycleState.paused) {
       // Release the camera so other apps can use it while we are hidden.
-      _openAttempt++;
-      final camera = _camera;
-      if (camera != null) {
-        setState(() {
-          _camera = null;
-          _torchOn = false;
-        });
-        camera.dispose();
-      }
+      _closeCamera();
     }
+  }
+
+  void _closeCamera() {
+    _openAttempt++;
+    final camera = _camera;
+    if (camera == null) return;
+    setState(() {
+      _camera = null;
+      _torchOn = false;
+    });
+    camera.dispose();
   }
 
   Future<void> _openCamera() async {
@@ -101,14 +116,11 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
     }
   }
 
-  void _showMessage(String text) => ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(text)));
-
   Future<void> _finishWith(String path, {bool fromCamera = false}) async {
     final bytes = await readLocalFileBytes(path);
     if (!mounted) return;
     if (bytes == null) {
-      _showMessage('Fotoğraf okunamadı. Lütfen tekrar deneyin.');
+      showMessage(context, 'Fotoğraf okunamadı. Lütfen tekrar deneyin.');
       return;
     }
     Navigator.of(context).pop(
@@ -122,7 +134,7 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
     try {
       await action();
     } catch (_) {
-      if (mounted) _showMessage('Fotoğraf alınamadı. Lütfen tekrar deneyin.');
+      if (mounted) showMessage(context, 'Fotoğraf alınamadı. Lütfen tekrar deneyin.');
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -136,8 +148,16 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
       });
 
   Future<void> _pickFromGallery() => _guarded(() async {
-        final file = await ImagePicker().pickImage(source: ImageSource.gallery);
-        if (file != null) await _finishWith(file.path);
+        _galleryOpen = true;
+        _closeCamera();
+        QuickPhoto? photo;
+        try {
+          photo = await pickQuickPhoto();
+        } finally {
+          _galleryOpen = false;
+          if (mounted && photo == null) _openCamera();
+        }
+        if (photo != null && mounted) Navigator.of(context).pop(photo);
       });
 
   Future<void> _toggleTorch() async {
@@ -146,7 +166,7 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
       await _camera?.setFlashMode(next ? FlashMode.torch : FlashMode.off);
       if (mounted) setState(() => _torchOn = next);
     } catch (_) {
-      if (mounted) _showMessage('Bu telefonda ışık açılamadı.');
+      if (mounted) showMessage(context, 'Bu telefonda ışık açılamadı.');
     }
   }
 
@@ -154,12 +174,7 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
   Widget build(BuildContext context) {
     final camera = _camera;
     return Theme(
-      data: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0F6D5E),
-          brightness: Brightness.dark,
-        ),
-      ),
+      data: AppTheme.dark,
       child: Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(
@@ -179,56 +194,53 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
           child: Column(
             children: [
               Expanded(
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    if (camera != null)
-                      CameraPreview(camera)
-                    else if (_cameraError != null)
-                      Padding(
+                child: Center(
+                  child: switch ((camera, _cameraError)) {
+                    (final camera?, _) => CameraPreview(camera),
+                    (_, final error?) => Padding(
                         padding: const EdgeInsets.all(32),
                         child: Text(
-                          _cameraError!,
+                          error,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 16,
                           ),
                         ),
-                      )
-                    else
-                      const CircularProgressIndicator(),
-                    if (camera != null)
-                      Positioned(
-                        bottom: 20,
-                        child: _ShutterButton(
-                          onPressed: _isBusy ? null : _shoot,
-                        ),
                       ),
+                    _ => const CircularProgressIndicator(),
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.page,
+                  vertical: AppSpacing.gap,
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: IconButton.outlined(
+                        tooltip: 'Galeriden seç',
+                        style: IconButton.styleFrom(
+                          fixedSize: const Size.square(56),
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(AppSpacing.controlRadius),
+                          ),
+                        ),
+                        onPressed: _isBusy ? null : _pickFromGallery,
+                        icon: const Icon(Icons.photo_library_outlined),
+                      ),
+                    ),
+                    _ShutterButton(
+                      onPressed: _isBusy || camera == null ? null : _shoot,
+                    ),
                   ],
                 ),
               ),
-              if (_showStrip)
-                SizedBox(
-                  height: 220,
-                  child: GalleryStrip(
-                    onPhotoPicked: (path) => _guarded(() => _finishWith(path)),
-                    onUnavailable: () => setState(() => _showStrip = false),
-                  ),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: FilledButton.tonalIcon(
-                      onPressed: _isBusy ? null : _pickFromGallery,
-                      icon: const Icon(Icons.photo_library_outlined),
-                      label: const Text('Galeriden seç'),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),
@@ -251,7 +263,7 @@ class _ShutterButton extends StatelessWidget {
       child: Material(
         color: onPressed == null ? Colors.white54 : Colors.white,
         shape: const CircleBorder(
-          side: BorderSide(color: Color(0xFF0F6D5E), width: 6),
+          side: BorderSide(color: AppTheme.seed, width: 6),
         ),
         child: InkWell(
           customBorder: const CircleBorder(),
