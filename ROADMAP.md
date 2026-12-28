@@ -2,8 +2,8 @@
 
 ## Şu An (Aktif Durum)
 - **Aktif Faz:** Faz 1.5 (Güvenilirlik, Güvenlik & Saha Doğrulaması)
-- **Son Otomatik Doğrulama:** 2026-12-28, inceleme bulguları ve farklı yazılan sokakların haritada bulunması — `scripts/verify.ps1`, Android profil derlemesi ve web derlemesi geçti. Test sayılarını başka belgeye kopyalama.
-- **Gerçek Cihaz Doğrulaması:** Beşiktaş kullanıcının telefonunda denendi (K3). Yeni arayüz ve 112 form doldurma telefonda kısmen denendi; açık kaynak plaka okuma 4 fotoğrafta denendi (4/4), adres arama, sonraki adım oku ve inceleme düzeltmeleri henüz denenmedi. Diğer portallar için kayıtlı cihaz denemesi yok (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
+- **Son Otomatik Doğrulama:** 2026-12-28, telefonun adres servisi, "gördüm" diliyle metinler ve acil uyarılar — `scripts/verify.ps1`, Android profil derlemesi ve web derlemesi geçti. Test sayılarını başka belgeye kopyalama.
+- **Gerçek Cihaz Doğrulaması:** Beşiktaş kullanıcının telefonunda denendi (K3). Yeni arayüz ve 112 form doldurma telefonda kısmen denendi; açık kaynak plaka okuma 4 fotoğrafta denendi (4/4), adres arama, sonraki adım oku, yeni metinler ve klavye düzeltmesi henüz denenmedi. Diğer portallar için kayıtlı cihaz denemesi yok (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
 - **Bilinen Hatalar:** `docs/ACIK_SORUNLAR.md` — açık P0, P1 ve P2 maddesi yok; canlı portal denemeleri açık.
 - **Açık Dallar:** Yok — hızlı fotoğraf, yeni arayüz ve mağaza hazırlığı `main` dalında.
 - **Sıradaki Adımlar:**
