@@ -553,7 +553,7 @@
     if (current && current !== strVal.trim() && normAscii(current) !== normAscii(strVal)) {
       return true;
     }
-    if (typeof el.focus === "function") el.focus();
+    guide.focusQuietly(el);
     const proto =
       el.tagName === "TEXTAREA"
         ? globalScope.HTMLTextAreaElement?.prototype
@@ -1122,6 +1122,14 @@
   }
 
   async function runAutofill(payload) {
+    try {
+      return await fillScreen(payload);
+    } finally {
+      guide.letGo();
+    }
+  }
+
+  async function fillScreen(payload) {
     const fields = [];
     const filled = [];
     const skipped = [];

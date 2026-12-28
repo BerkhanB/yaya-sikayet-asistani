@@ -662,6 +662,65 @@
    * Notes what one filling did. A field the user has solved or left empty on
    * purpose is no problem any more; [strict] fields are always checked again.
    */
+  // Shared by every copy of this script on the page: the field the user tapped
+  // last, and the fields we keep the keyboard away from with their own setting.
+  const focus = globalScope.__sikayetFocus || { tapped: null, quieted: new Map() };
+  globalScope.__sikayetFocus = focus;
+
+  const isTextField = (el) => /^(INPUT|TEXTAREA)$/i.test(String(el?.tagName || ""));
+
+  function restoreKeyboard(el) {
+    if (!focus.quieted.has(el)) return;
+    const own = focus.quieted.get(el);
+    focus.quieted.delete(el);
+    if (own === null) el.removeAttribute?.("inputmode");
+    else el.setAttribute("inputmode", own);
+  }
+
+  if (typeof document !== "undefined") watchTaps();
+
+  function watchTaps() {
+    if (document.__sikayetTapsWatched || !document.addEventListener) return;
+    document.__sikayetTapsWatched = true;
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (!event.isTrusted) return;
+        focus.tapped = event.target;
+        restoreKeyboard(event.target);
+      },
+      { passive: true, capture: true }
+    );
+  }
+
+  /** Keeps the keyboard closed while we use the text fields in [root]. */
+  function quiet(root) {
+    watchTaps();
+    const fields = isTextField(root)
+      ? [root]
+      : Array.from(root?.querySelectorAll?.("input, textarea") || []);
+    for (const el of fields) {
+      if (!el.setAttribute || focus.quieted.has(el)) continue;
+      if (el === focus.tapped && el === document.activeElement) continue;
+      focus.quieted.set(el, el.getAttribute?.("inputmode") ?? null);
+      el.setAttribute("inputmode", "none");
+    }
+  }
+
+  function focusQuietly(el) {
+    quiet(el);
+    // From now on it is ours, unless the user is in it already.
+    if (el === focus.tapped && el !== document.activeElement) focus.tapped = null;
+    el.focus?.();
+  }
+
+  /** After filling: no field stays selected, except one the user tapped. */
+  function letGo() {
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    if (isTextField(active) && active !== focus.tapped) active.blur?.();
+    for (const el of [...focus.quieted.keys()]) restoreKeyboard(el);
+  }
+
   function startRun(payload, runAgain) {
     useNames(payload.addressNames);
     const fields = [];
@@ -697,6 +756,7 @@
         return problems.length > 0;
       },
       report(more) {
+        letGo();
         return JSON.stringify({
           ok: !fields.some(
             (f) => f.mandatory && f.status !== "filled" && f.status !== "manual"
@@ -740,6 +800,9 @@
     startRun,
     isWritten,
     isFixed,
+    quiet,
+    focusQuietly,
+    letGo,
     stop,
     current,
     highlightField,

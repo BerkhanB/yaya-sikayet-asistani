@@ -154,7 +154,7 @@
 
   function setVueInput(el, value) {
     if (!el || value === undefined || value === null || value === "") return false;
-    el.focus();
+    guide.focusQuietly(el);
     const proto =
       el.tagName === "TEXTAREA"
         ? globalScope.HTMLTextAreaElement?.prototype

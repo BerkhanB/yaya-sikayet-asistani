@@ -269,7 +269,7 @@
   function setAngularInput(el, value, opts) {
     if (!el || value === undefined || value === null || value === "") return false;
     const expected = String(value);
-    el.focus();
+    guide.focusQuietly(el);
     const proto =
       el.tagName === "TEXTAREA"
         ? globalScope.HTMLTextAreaElement?.prototype
@@ -586,6 +586,8 @@
       return { status: "filled", detail: rawQuery, element: visibleWrap };
     }
 
+    // The page selects the list's search field itself, before and after a choice.
+    guide.quiet(visibleWrap);
     if (!openUiSelect(visibleWrap)) {
       return { status: "missing", detail: "Açılır liste bulunamadı", element: visibleWrap };
     }

@@ -97,7 +97,7 @@
       }
       return true;
     }
-    if (typeof el.focus === "function") el.focus();
+    guide.focusQuietly(el);
     const proto =
       el.tagName === "TEXTAREA"
         ? globalScope.HTMLTextAreaElement?.prototype

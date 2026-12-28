@@ -196,7 +196,7 @@
   }
 
   function writeInput(el, value) {
-    if (typeof el.focus === "function") el.focus();
+    guide.focusQuietly(el);
     const proto =
       el.tagName === "TEXTAREA"
         ? globalScope.HTMLTextAreaElement?.prototype
@@ -248,6 +248,7 @@
       return { status: "missing", detail: "Liste henüz aktif değil", element: field };
     }
 
+    guide.quiet(input);
     if (typeof field.click === "function") field.click();
     if (input && typeof input.click === "function") input.click();
 

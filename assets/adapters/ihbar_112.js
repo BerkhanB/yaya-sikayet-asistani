@@ -325,7 +325,7 @@
   }
 
   function writeReactInput(input, value) {
-    input.focus();
+    guide.focusQuietly(input);
     if (typeof FocusEvent !== "undefined") {
       input.dispatchEvent(new FocusEvent("focus", { bubbles: true }));
     }
@@ -507,10 +507,11 @@
         }
       }
 
-      // Open combobox
+      // Open combobox; the page selects its search field itself
+      guide.quiet(input);
       container.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
       container.click();
-      input.focus();
+      guide.focusQuietly(input);
       input.click();
       await sleep(150);
       setReactInputValue(input, searches[attempt % searches.length]);

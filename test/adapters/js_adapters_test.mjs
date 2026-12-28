@@ -2,6 +2,7 @@
 // Run with: node --test test/adapters/js_adapters_test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -3916,5 +3917,113 @@ test("an arrow shows the way to a step that is out of view", async () => {
   } finally {
     ihbar112.stopStepWatcher();
     guide.clearGuides();
+  }
+});
+
+/** An input that takes and gives up the focus as in a browser. */
+function focusable(name = "", tag = "INPUT") {
+  return {
+    tagName: tag,
+    type: "text",
+    name,
+    value: "",
+    style: {},
+    attrs: {},
+    modeWhenFocused: undefined,
+    focus() {
+      this.modeWhenFocused = this.attrs.inputmode;
+      document.activeElement = this;
+    },
+    blur() {
+      if (document.activeElement === this) document.activeElement = null;
+    },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    dispatchEvent() {},
+    addEventListener() {},
+    scrollIntoView() {},
+    closest() { return null; },
+  };
+}
+
+test("no field stays selected after filling, so the keyboard does not come up", async () => {
+  globalThis.Event = class Event { constructor(t) { this.type = t; } };
+  const noKeyboard = (inputs) => {
+    assert.equal(document.activeElement ?? null, null);
+    for (const el of inputs) {
+      assert.equal(el.modeWhenFocused, "none", "the keyboard may not even flash");
+      assert.equal(el.attrs.inputmode, undefined, "the user's own tap opens it again");
+    }
+  };
+
+  // CİMER, which reports on its own.
+  const names = ["TcKimlikNo", "Ad", "Soyad", "DogumTarihi", "CepTelefonu"];
+  const cimerInputs = names.map((n) => focusable("Vatandas." + n));
+  globalThis.location = { hostname: "www.cimer.gov.tr", pathname: "/" };
+  globalThis.document = {
+    querySelector: (sel) => cimerInputs.find((el) => sel.includes(`name="${el.name}"`)) || null,
+    querySelectorAll: (sel) => (sel === "input" ? cimerInputs : []),
+  };
+  await cimer.runAutofill({
+    tc: "10000000146", firstName: "Deniz", lastName: "Yılmaz",
+    birthDateIso: "1992-03-05", phone: "5321234567",
+  });
+  assert.equal(cimerInputs[4].value, "5321234567");
+  noKeyboard(cimerInputs);
+
+  // A site with the shared report; its last field is a text.
+  const byId = { Ad: focusable(), Soyad: focusable(), KonuAciklamasi: focusable("", "TEXTAREA") };
+  globalThis.document = {
+    getElementById: (id) => byId[id] || null,
+    querySelector: (sel) => (sel.includes("#Ad") ? byId.Ad : null),
+    querySelectorAll: () => [],
+    createElement: () => ({ className: "", textContent: "", style: {}, remove() {} }),
+  };
+  await universal.runAutofill({
+    firstName: "Deniz", lastName: "Yılmaz", description: "Kaldırım işgali şikayet metni.", photoCount: 0,
+  });
+  assert.equal(byId.KonuAciklamasi.value, "Kaldırım işgali şikayet metni.");
+  noKeyboard(Object.values(byId));
+});
+
+test("letting go of the fields never interrupts what the user types", () => {
+  let tap = null;
+  globalThis.__sikayetFocus = undefined;
+  globalThis.document = {
+    addEventListener: (type, listener) => { if (type === "pointerdown") tap = listener; },
+  };
+  const ours = focusable();
+  const theirs = focusable();
+  ours.setAttribute("inputmode", "numeric");
+  guide.focusQuietly(ours);
+  assert.equal(ours.attrs.inputmode, "none");
+  tap({ isTrusted: true, target: theirs });
+  theirs.focus();
+  guide.letGo();
+  assert.equal(document.activeElement, theirs);
+  assert.equal(ours.attrs.inputmode, "numeric");
+
+  // A tap on a field that we are filling gives it its keyboard back at once.
+  guide.focusQuietly(ours);
+  tap({ isTrusted: true, target: ours });
+  assert.equal(ours.attrs.inputmode, "numeric");
+  guide.letGo();
+  assert.equal(document.activeElement, ours);
+
+  // A tap of the page's own script is not the user's.
+  guide.focusQuietly(theirs);
+  tap({ isTrusted: false, target: theirs });
+  guide.letGo();
+  assert.equal(document.activeElement, null);
+});
+
+test("every form script selects fields only through the shared, quiet way", () => {
+  const dir = new URL("../../assets/adapters/", import.meta.url);
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".js") && f !== "form_guide.js")) {
+    const source = readFileSync(new URL(file, dir), "utf8");
+    assert.doesNotMatch(source, /\.focus\(\)/, file);
+    assert.match(source, /guide\.focusQuietly\(/, file);
+    assert.match(source, /run\.report\(|guide\.letGo\(/, file);
   }
 });
