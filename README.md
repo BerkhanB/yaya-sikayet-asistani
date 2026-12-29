@@ -4,15 +4,17 @@ Yaya güvenliği ve kent düzeni ihlallerini (kaldırım işgali, hatalı park, 
 
 > Resmi bir devlet uygulaması değildir ve hiçbir kurumla bağlantısı yoktur. Acil durumda 112'yi arayın.
 
-## Deneyin: 0.1 beta (Android)
+## Deneyin: 0.1.1 beta (Android)
 
-### [APK'yı indir](https://github.com/BerkhanB/yaya-sikayet-asistani/releases/download/v0.1.0-beta/yaya-sikayet-asistani-0.1-beta.apk)
+### [APK'yı indir](https://github.com/BerkhanB/yaya-sikayet-asistani/releases/download/v0.1.1-beta/yaya-sikayet-asistani-0.1.1-beta.apk)
 
 1. Bağlantıyı Android telefonunuzda açın ve dosyayı indirin.
 2. İndirilen dosyaya dokunun. Telefon sorarsa tarayıcınıza "bilinmeyen uygulamaları yükleme" izni verin. Play Protect uyarı gösterebilir; uygulama henüz mağazada değildir.
 3. Uygulamayı açın, fotoğrafı çekin ve sorunu seçin. Başvuruyu göndermeden önce her bilgiyi siz kontrol edersiniz.
 
 Android 7 ve üzeri, 64 bit telefonlar içindir (son yıllarda çıkanların neredeyse hepsi). iPhone sürümü henüz yoktur. Yeni sürümler ve değişiklikler: [Releases](https://github.com/BerkhanB/yaya-sikayet-asistani/releases).
+
+**0.1 betayı kurduysanız:** Bu sürüm ayrı bir uygulama olarak kurulur; eski uygulamadaki bilgileriniz ve geçmişiniz buraya geçmez. Eskisini silerseniz içindeki kayıtlar da silinir.
 
 **Bu bir deneme sürümüdür.** Gerçek telefonda şimdilik Beşiktaş Belediyesi ve kısmen 112 İhbar formu denendi; diğer kurumların formlarında alanlar eksik dolabilir. Göndermeden önce adresi, plakayı ve metni mutlaka okuyun; gerçek olmayan başvuru göndermeyin.
 
