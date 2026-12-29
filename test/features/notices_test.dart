@@ -109,9 +109,13 @@ void main() {
     expect(kPrivacyPolicyUrl, endsWith('/docs/magaza/GIZLILIK_POLITIKASI.md'));
   });
 
-  test('the app and the readme credit every source of the address lists', () {
+  test('the app and the source list credit every source of the address lists', () {
+    expect(
+      File('README.md').readAsStringSync(),
+      contains('(docs/KAYNAKLAR.md)'),
+    );
     for (final path in [
-      'README.md',
+      'docs/KAYNAKLAR.md',
       'lib/features/settings/settings_screen.dart',
     ]) {
       final text = File(path).readAsStringSync();
