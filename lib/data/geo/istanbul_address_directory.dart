@@ -11,9 +11,9 @@ import '../../domain/services/service_interfaces.dart';
 import '../../portals/istanbul_portals.dart';
 
 /// Neighbourhoods and streets of İstanbul, without any network call: from
-/// OpenStreetMap, from municipalities with open data, and from the official
-/// forms the user has filled in on this phone. Not complete; every address
-/// field also takes a name that is not listed.
+/// OpenStreetMap, from municipalities with open data, from the turkey-geo-api
+/// project, and from the official forms the user has filled in on this phone.
+/// Every address field also takes a name that is not listed.
 class IstanbulAddressDirectory {
   static const String neighborhoodsAssetPath =
       'assets/geo/istanbul_neighborhoods.json';
@@ -28,6 +28,10 @@ class IstanbulAddressDirectory {
   final Map<String, List<String>> _neighborhoodsByDistrict = {};
   final Map<String, Map<String, List<String>>> _streetsByDistrict = {};
   bool _neighborhoodsLoaded = false;
+
+  /// The fullest list, from turkey-geo-api (MIT). Kept apart from the others,
+  /// so that it can be renewed or removed on its own.
+  static const String streetNamesAssetDir = 'assets/geo/street_names';
 
   /// Streets that official forms have shown on this phone.
   List<StreetList> learned = const [];
@@ -323,18 +327,23 @@ class IstanbulAddressDirectory {
       for (final MapEntry(:key, :value) in places.entries)
         key: value.streets.keys.toList(),
     };
+    final names = jsonDecode(
+      await rootBundle.loadString('$streetNamesAssetDir/$slug.json'),
+    ) as Map<String, dynamic>;
+    for (final MapEntry(key: neighborhood, value: all) in names.entries) {
+      // Complete, and spelled as the official forms spell it.
+      streets[neighborhood] = List<String>.from(all as List);
+    }
     if (municipalDistricts.any((d) => districtSlug(d) == slug)) {
       final decoded = jsonDecode(
         await rootBundle.loadString('$municipalStreetsAssetDir/$slug.json'),
       ) as Map<String, dynamic>;
       for (final MapEntry(key: neighborhood, value: more)
           in (decoded['neighborhoods'] as Map<String, dynamic>).entries) {
-        streets[neighborhood] = _joinStreets(
-          streets[neighborhood] ?? const [],
-          List<String>.from(more as List),
-        );
+        (streets[neighborhood] ??= []).addAll(List<String>.from(more as List));
       }
     }
+    streets.updateAll((_, names) => _joinStreets(const [], names));
     return _streetsByDistrict[slug] = streets;
   }
 

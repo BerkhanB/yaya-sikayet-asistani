@@ -93,11 +93,13 @@ flutter:
   # Shown with the packages' licences under Ayarlar > Yardım.
   licenses:
     - assets/models/LICENSES.txt
+    - assets/geo/street_names/LICENSE.txt
 
   assets:
     - assets/templates/
     - assets/geo/
     - assets/geo/municipal_streets/
+    - assets/geo/street_names/
     - assets/geo/istanbul_street_points/
     - assets/adapters/
     - assets/models/plate_detector.onnx

@@ -115,7 +115,12 @@ void main() {
       'lib/features/settings/settings_screen.dart',
     ]) {
       final text = File(path).readAsStringSync();
-      for (final source in ['OpenStreetMap', 'Kadıköy', 'Küçükçekmece']) {
+      for (final source in [
+        'OpenStreetMap',
+        'Kadıköy',
+        'Küçükçekmece',
+        'turkey-geo-api',
+      ]) {
         expect(text, contains(source), reason: path);
       }
       expect(text, contains('CC BY 4.0'), reason: path);

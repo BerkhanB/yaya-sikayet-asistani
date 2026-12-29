@@ -55,3 +55,6 @@ personal_info*.json
 key.properties
 **/*.keystore
 **/*.jks
+
+# The publisher's own notes, kept outside the repository
+YAYIN_KILAVUZU.md

@@ -10,7 +10,7 @@
   1. Yeni arayüzü, plaka okumayı ve adres aramayı gerçek telefonda dene.
   2. 112'yi ve yeni portalları gerçek Android cihazda dene (sahte başvuru göndermeden).
   3. 0.1 beta geri bildirimlerini (GitHub Issues) düzelt; 0.2'ye uygulama içi "Sorun bildir" düğmesini ekle (Faz 4).
-  4. Mağaza yayını: `docs/magaza/YAYIN_KILAVUZU.md` adımları. Yeni kimlik (`io.github.berkhanb.yayasikayet`) telefona ayrı uygulama olarak kurulur; eskisinin verisi geçmez.
+  4. Mağaza yayını (adımlar geliştiricinin kendi notlarında, repo dışında). Yeni kimlik (`io.github.berkhanb.yayasikayet`) telefona ayrı uygulama olarak kurulur; eskisinin verisi geçmez.
 - **Paralel:** Yeni portal ekleme hata düzeltmeleriyle birlikte sürer.
 
 ---

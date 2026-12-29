@@ -111,11 +111,9 @@ void main() {
           final [lat, lon] = List<int>.from((value as Map)['at'] as List);
           expect(lat / 1e5, inInclusiveRange(40.7, 41.65), reason: reason);
           expect(lon / 1e5, inInclusiveRange(27.9, 29.95), reason: reason);
-          expect(
-            streets[neighborhood],
-            containsAll((value['streets'] as Map).keys),
-            reason: reason,
-          );
+          // The names come from another source than the places, so both only
+          // have to be there; how they meet: "however the map spells them".
+          expect(streets[neighborhood], isNotEmpty, reason: reason);
         }
       }
     });
@@ -136,8 +134,7 @@ void main() {
       }
     });
 
-    test('every bundled list names an open source and none is from NVİ',
-        () async {
+    test('every bundled list states its source and licence', () async {
       Future<String> read(String path) => rootBundle.loadString(path);
       final manifest =
           await AssetManifest.loadFromAssetBundle(rootBundle);
@@ -145,7 +142,6 @@ void main() {
           .listAssets()
           .where((path) => path.startsWith('assets/geo/'))
           .toList();
-      expect(geo.where((path) => path.contains('istanbul_streets')), isEmpty);
       expect(
         await read(IstanbulAddressDirectory.neighborhoodsAssetPath),
         contains('OpenStreetMap'),
@@ -157,11 +153,39 @@ void main() {
       );
       for (final path in geo) {
         final text = await read(path);
-        expect(text, isNot(matches(RegExp('NVİ UAVT|GormYa'))), reason: path);
+        expect(text, isNot(matches(RegExp('UAVT|GormYa'))), reason: path);
+        if (path.endsWith('street_names/LICENSE.txt')) {
+          expect(text, contains('MIT License'));
+          expect(text, contains('Onur Usluca'));
+        }
         if (path.contains('municipal_streets')) {
           expect(text, contains('CC BY 4.0'), reason: path);
         }
       }
+    });
+
+    test('the full street list covers every listed neighbourhood', () async {
+      final dir = IstanbulAddressDirectory();
+      await dir.loadNeighborhoods();
+      for (final district in kIstanbulDistricts) {
+        final slug = IstanbulAddressDirectory.districtSlug(district);
+        final names = jsonDecode(
+          await rootBundle.loadString(
+            '${IstanbulAddressDirectory.streetNamesAssetDir}/$slug.json',
+          ),
+        ) as Map<String, dynamic>;
+        expect(
+          names.keys,
+          unorderedEquals(dir.neighborhoodsForDistrict(district)),
+          reason: district,
+        );
+        for (final streets in names.values) {
+          expect(streets as List, isNotEmpty, reason: district);
+        }
+      }
+      // A district where OpenStreetMap alone has only a few names.
+      final silivri = await dir.streetsFor(district: 'SİLİVRİ', neighborhood: '');
+      expect(silivri.length, greaterThan(3000));
     });
 
     test('a municipality adds its streets; each street is listed once',

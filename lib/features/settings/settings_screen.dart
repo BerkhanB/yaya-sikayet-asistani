@@ -116,11 +116,15 @@ class _Sources extends StatelessWidget {
         children: [
           const PartHeader('Kaynaklar'),
           const Text(
-            'Harita, adres, mahalle ve sokak adları, sınırlar ve yerler: © OpenStreetMap katkıda bulunanlar (ODbL, openstreetmap.org/copyright).',
+            'Harita, adres, mahalle adları, sınırlar ve sokakların yerleri: © OpenStreetMap katkıda bulunanlar (ODbL, openstreetmap.org/copyright).',
           ),
           const SizedBox(height: 8),
           const Text(
             'Ana arter listesi: İstanbul Büyükşehir Belediyesi Açık Veri Portalı, UKOME ana arterler (data.ibb.gov.tr). Atıf 4.0 Uluslararası (CC BY 4.0) kapsamında lisanslanan kamu sektörü bilgilerini içerir. Bu uygulama İBB\'nin onayladığı bir uygulama değildir.',
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Sokak adları: turkey-geo-api, Onur Usluca (MIT, github.com/onurusluca/turkey-geo-api).',
           ),
           const SizedBox(height: 8),
           const Text(
