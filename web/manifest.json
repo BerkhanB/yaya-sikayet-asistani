@@ -1,11 +1,11 @@
 {
-    "name": "sikayet_uygulamasi",
-    "short_name": "sikayet_uygulamasi",
+    "name": "Yaya Şikayet Asistanı",
+    "short_name": "Yaya Şikayet",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0F6D5E",
+    "theme_color": "#0F6D5E",
+    "description": "Kaldırım işgali, hatalı park ve benzeri sorunlar için şikayetinizi hazırlar. Resmi uygulama değildir.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

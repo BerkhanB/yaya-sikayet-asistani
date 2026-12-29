@@ -4,9 +4,9 @@ Yaya güvenliği ve kent düzeni ihlallerini (kaldırım işgali, hatalı park, 
 
 > Resmi bir devlet uygulaması değildir ve hiçbir kurumla bağlantısı yoktur. Acil durumda 112'yi arayın.
 
-## Deneyin: 0.1.1 beta (Android)
+## Deneyin: 0.1.2 (Android)
 
-### [APK'yı indir](https://github.com/BerkhanB/yaya-sikayet-asistani/releases/download/v0.1.1-beta/yaya-sikayet-asistani-0.1.1-beta.apk)
+### [APK'yı indir](https://github.com/BerkhanB/yaya-sikayet-asistani/releases/download/v0.1.2/yaya-sikayet-asistani-0.1.2.apk)
 
 1. Bağlantıyı Android telefonunuzda açın ve dosyayı indirin.
 2. İndirilen dosyaya dokunun. Telefon sorarsa tarayıcınıza "bilinmeyen uygulamaları yükleme" izni verin. Play Protect uyarı gösterebilir; uygulama henüz mağazada değildir.
