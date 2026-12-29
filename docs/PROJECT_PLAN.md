@@ -47,6 +47,8 @@ sikayet_uygulamasi/
 │   ├── templates/
 │   │   └── pedestrian_templates.json # Toplu yaya öncelikli şablonlar
 │   ├── geo/
+│   │   ├── istanbul_neighborhoods.json, istanbul_street_points/  # OpenStreetMap
+│   │   ├── municipal_streets/        # Belediyelerin açık verisi (ayrı lisans)
 │   │   └── besiktas_districts.json   # Beşiktaş mahalle listesi & eşleştirme verisi
 │   └── adapters/
 │       ├── bridge360.js              # Bridge 360 (Beşiktaş + 20 İstanbul ilçesi) WebView doldurucu

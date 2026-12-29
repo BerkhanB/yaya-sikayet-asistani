@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_controller.dart';
+import '../../app/project_links.dart';
 import '../../core/platform/platform_capabilities.dart';
 import '../home/how_it_works.dart';
 import '../shared/app_widgets.dart';
+import '../shared/dialogs.dart';
 import 'data_page.dart';
 import 'home_address_page.dart';
 import 'identity_page.dart';
@@ -105,20 +107,42 @@ class _LookPage extends StatelessWidget {
       );
 }
 
-/// The licences of the map and road data ask for this.
+/// The licences of the data, the plate models and the packages ask for this.
 class _Sources extends StatelessWidget {
   const _Sources();
 
   @override
-  Widget build(BuildContext context) => const AppPanel(
+  Widget build(BuildContext context) => AppPanel(
         children: [
-          PartHeader('Kaynaklar'),
-          Text(
-            'Harita, adres, mahalle sınırları ve sokakların yerleri: © OpenStreetMap katkıda bulunanlar (ODbL, openstreetmap.org/copyright).',
+          const PartHeader('Kaynaklar'),
+          const Text(
+            'Harita, adres, mahalle ve sokak adları, sınırlar ve yerler: © OpenStreetMap katkıda bulunanlar (ODbL, openstreetmap.org/copyright).',
           ),
-          SizedBox(height: 8),
-          Text(
+          const SizedBox(height: 8),
+          const Text(
             'Ana arter listesi: İstanbul Büyükşehir Belediyesi Açık Veri Portalı, UKOME ana arterler (data.ibb.gov.tr). Atıf 4.0 Uluslararası (CC BY 4.0) kapsamında lisanslanan kamu sektörü bilgilerini içerir. Bu uygulama İBB\'nin onayladığı bir uygulama değildir.',
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Kadıköy ve Küçükçekmece sokak adları: bu belediyelerin açık veri portalları (acikveri.kadikoy.bel.tr, acikveri.kucukcekmece.bel.tr), CC BY 4.0 (creativecommons.org/licenses/by/4.0); yazımları düzenlendi. Belediyeler bu uygulamayı onaylamış değildir.',
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Bu uygulama açık kaynaktır (GPL-3.0). Plaka okuma: open-image-models ve fast-plate-ocr.',
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: () => showLicensePage(
+              context: context,
+              applicationName: 'Yaya Şikayet Asistanı',
+              applicationLegalese: 'GPL-3.0. Kaynak kodu: $kProjectUrl',
+            ),
+            child: const Text('Açık kaynak lisansları'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => openWebPage(context, kProjectUrl),
+            icon: const Icon(Icons.open_in_new),
+            label: const Text('Kaynak kodu'),
           ),
         ],
       );

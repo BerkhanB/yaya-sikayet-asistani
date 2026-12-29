@@ -1,4 +1,4 @@
-package tr.yaya.sikayet.sikayet_uygulamasi
+package io.github.berkhanb.yayasikayet
 
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterFragmentActivity

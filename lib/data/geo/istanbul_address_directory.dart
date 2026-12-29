@@ -6,21 +6,31 @@ import '../../core/geo/geo_utils.dart';
 import '../../core/validators/turkish_validators.dart';
 import '../../domain/models/address_alias.dart';
 import '../../domain/models/complaint_draft.dart';
+import '../../domain/models/street_list.dart';
 import '../../domain/services/service_interfaces.dart';
 import '../../portals/istanbul_portals.dart';
 
-/// Offline Istanbul neighborhood and lazy-loaded per-district street directory
-/// backed by bundled NVİ UAVT JSON assets (zero network calls, Web-safe).
+/// Neighbourhoods and streets of İstanbul, without any network call: from
+/// OpenStreetMap, from municipalities with open data, and from the official
+/// forms the user has filled in on this phone. Not complete; every address
+/// field also takes a name that is not listed.
 class IstanbulAddressDirectory {
   static const String neighborhoodsAssetPath =
       'assets/geo/istanbul_neighborhoods.json';
-  static const String streetsAssetDir = 'assets/geo/istanbul_streets';
+
+  /// The lists of the municipalities stay apart from the OpenStreetMap files,
+  /// because their licences differ.
+  static const String municipalStreetsAssetDir = 'assets/geo/municipal_streets';
+  static const List<String> municipalDistricts = ['KADIKÖY', 'KÜÇÜKÇEKMECE'];
   static const String knownNamesAssetPath = 'assets/geo/address_names.json';
   static const String mainRoadsAssetPath = 'assets/geo/istanbul_main_roads.json';
 
   final Map<String, List<String>> _neighborhoodsByDistrict = {};
   final Map<String, Map<String, List<String>>> _streetsByDistrict = {};
   bool _neighborhoodsLoaded = false;
+
+  /// Streets that official forms have shown on this phone.
+  List<StreetList> learned = const [];
 
   /// Short forms inside names, e.g. DR for DOKTOR; ASCII uppercase.
   Map<String, String> nameAbbreviations = const {};
@@ -40,7 +50,7 @@ class IstanbulAddressDirectory {
 
   bool get isLoaded => _neighborhoodsLoaded;
 
-  /// Deterministic ASCII slug matching bundled `assets/geo/istanbul_streets/<slug>.json`.
+  /// Deterministic ASCII slug matching bundled `assets/geo/istanbul_street_points/<slug>.json`.
   static String districtSlug(String district) {
     final folded = TurkishValidators.foldToAsciiUpper(district).toLowerCase();
     return folded.replaceAll(RegExp(r'[^a-z0-9]+'), '');
@@ -232,7 +242,13 @@ class IstanbulAddressDirectory {
         if (GeoUtils.parseStreetCanonical(s).type == type) s,
     ];
     // "Çınar" alone may be a street and an avenue.
-    final match = exact.isNotEmpty ? exact : same;
+    final match = exact.isNotEmpty
+        ? exact
+        : same.isNotEmpty
+            ? same
+            : streets.keys
+                .where((s) => GeoUtils.isAlmostSameStreet(s, street))
+                .toList();
     return match.length == 1
         ? _place(streets[match.single]!, district, neighborhood, match.single)
         : null;
@@ -276,45 +292,65 @@ class IstanbulAddressDirectory {
     return [...exact, ...longer].take(limit).toList();
   }
 
-  /// Returns official neighborhoods for any Istanbul district (empty outside Istanbul).
+  Iterable<StreetList> _learnedIn(String district) {
+    final slug = districtSlug(district);
+    return learned.where((list) => districtSlug(list.district) == slug);
+  }
+
+  /// The neighbourhoods of an İstanbul district; empty outside İstanbul.
   List<String> neighborhoodsForDistrict(String district) {
     final key = TurkishValidators.foldToAsciiUpper(district);
     if (key.isEmpty) return const [];
-    return _neighborhoodsByDistrict[key] ?? const [];
+    final listed = _neighborhoodsByDistrict[key] ?? const <String>[];
+    final known = listed.map(TurkishValidators.foldToAsciiUpper).toSet();
+    return [
+      ...listed,
+      for (final list in _learnedIn(district))
+        if (known.add(TurkishValidators.foldToAsciiUpper(list.neighborhood)))
+          list.neighborhood,
+    ];
   }
 
-  /// Lazy-loads and caches street lists for a single Istanbul district.
+  /// The app's own streets of a district, by neighbourhood; read once.
   Future<Map<String, List<String>>> loadDistrictStreets(String district) async {
     final slug = districtSlug(district);
     if (slug.isEmpty) return const {};
     final cached = _streetsByDistrict[slug];
     if (cached != null) return cached;
-
-    try {
-      final raw = await rootBundle.loadString('$streetsAssetDir/$slug.json');
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      final mapped = <String, List<String>>{};
-      for (final entry in decoded.entries) {
-        mapped[entry.key] =
-            List<String>.unmodifiable(List<String>.from(entry.value as List));
+    final places = await _placesOf(district);
+    if (places.isEmpty) return const {};
+    final streets = {
+      for (final MapEntry(:key, :value) in places.entries)
+        key: value.streets.keys.toList(),
+    };
+    if (municipalDistricts.any((d) => districtSlug(d) == slug)) {
+      final decoded = jsonDecode(
+        await rootBundle.loadString('$municipalStreetsAssetDir/$slug.json'),
+      ) as Map<String, dynamic>;
+      for (final MapEntry(key: neighborhood, value: more)
+          in (decoded['neighborhoods'] as Map<String, dynamic>).entries) {
+        streets[neighborhood] = _joinStreets(
+          streets[neighborhood] ?? const [],
+          List<String>.from(more as List),
+        );
       }
-      _streetsByDistrict[slug] = mapped;
-      return mapped;
-    } catch (_) {
-      return const {};
     }
+    return _streetsByDistrict[slug] = streets;
   }
 
-  /// Synchronously returns cached streets when the district JSON is already loaded.
-  List<String> cachedStreetsFor({
-    required String district,
-    required String neighborhood,
-  }) {
-    final slug = districtSlug(district);
-    final map = _streetsByDistrict[slug];
-    if (map == null || map.isEmpty) return const [];
-    return _lookupInDistrictMap(map, neighborhood);
+  /// Both lists in order, each street once and as [first] writes it.
+  static List<String> _joinStreets(List<String> first, List<String> second) {
+    String keyOf(String street) =>
+        '${GeoUtils.joinedStreetName(street)}|${GeoUtils.parseStreetCanonical(street).type}';
+    final known = first.map(keyOf).toSet();
+    return _sorted([...first, ...second.where((s) => known.add(keyOf(s)))]);
   }
+
+  static List<String> _sorted(Iterable<String> names) => names.toList()
+    ..sort(
+      (a, b) => TurkishValidators.foldToAsciiUpper(a)
+          .compareTo(TurkishValidators.foldToAsciiUpper(b)),
+    );
 
   /// Returns streets for [district] and [neighborhood].
   /// When [neighborhood] is empty, returns the deduplicated district-wide union.
@@ -322,8 +358,12 @@ class IstanbulAddressDirectory {
     required String district,
     required String neighborhood,
   }) async {
-    final map = await loadDistrictStreets(district);
-    if (map.isEmpty) return const [];
+    final map = {...await loadDistrictStreets(district)};
+    for (final list in _learnedIn(district)) {
+      // The form's own spelling is the one it will accept.
+      map[list.neighborhood] =
+          _joinStreets(list.streets, map[list.neighborhood] ?? const []);
+    }
     return _lookupInDistrictMap(map, neighborhood);
   }
 
@@ -333,16 +373,7 @@ class IstanbulAddressDirectory {
   ) {
     final trimmedMah = neighborhood.trim();
     if (trimmedMah.isEmpty) {
-      final all = <String>{};
-      for (final list in map.values) {
-        all.addAll(list);
-      }
-      final sorted = all.toList()
-        ..sort(
-          (a, b) => TurkishValidators.foldToAsciiUpper(a)
-              .compareTo(TurkishValidators.foldToAsciiUpper(b)),
-        );
-      return sorted;
+      return _sorted({for (final list in map.values) ...list});
     }
 
     final foldedMah = TurkishValidators.foldToAsciiUpper(trimmedMah);

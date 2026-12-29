@@ -92,6 +92,9 @@ class TurkishValidators {
         .replaceAll('Ü', 'U')
         .replaceAll('Ö', 'O')
         .replaceAll('Ç', 'C')
+        .replaceAll('Â', 'A')
+        .replaceAll('Î', 'I')
+        .replaceAll('Û', 'U')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
   }

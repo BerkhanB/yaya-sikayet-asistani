@@ -16,7 +16,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "tr.yaya.sikayet.sikayet_uygulamasi"
+    namespace = "io.github.berkhanb.yayasikayet"
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
@@ -26,7 +26,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "tr.yaya.sikayet.sikayet_uygulamasi"
+        applicationId = "io.github.berkhanb.yayasikayet"
         minSdk = maxOf(flutter.minSdkVersion, 21)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

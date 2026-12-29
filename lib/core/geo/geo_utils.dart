@@ -167,6 +167,17 @@ class GeoUtils {
         (x.type == null || y.type == null || x.type == y.type);
   }
 
+  /// One letter differs: "Nisbetiye" and "Nispetiye". Never for short names or
+  /// numbers, where one letter makes another street.
+  static bool isAlmostSameStreet(String a, String b) {
+    final x = joinedStreetName(a);
+    final y = joinedStreetName(b);
+    return x.length > 6 &&
+        !RegExp(r'\d').hasMatch('$x$y') &&
+        parseStreetCanonical(a).type == parseStreetCanonical(b).type &&
+        _levenshtein(x, y) == 1;
+  }
+
   /// Matches a user/GPS street string (e.g. `büyükdere cd`) against official portal
   /// street options without silently picking an ambiguous first row.
   static StreetMatchResult matchOfficialStreet(
@@ -231,22 +242,24 @@ class GeoUtils {
   ) {
     if (rawNeighborhood == null || rawNeighborhood.trim().isEmpty) return null;
 
-    final cleaned = TurkishValidators.foldToAsciiUpper(rawNeighborhood)
+    // Both sides alike: the list writes "YENİ MAHALLE", others only "Yeni".
+    String clean(String name) => TurkishValidators.foldToAsciiUpper(name)
         .replaceAll(RegExp(r'\b(MAHALLESI|MAHALLE|MAH\.?|MH\.?)\b'), '')
         .replaceAll(RegExp(r'[^A-Z0-9\s]'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
+    final cleaned = clean(rawNeighborhood);
 
     if (cleaned.isEmpty) return null;
 
     for (final official in officialList) {
-      if (TurkishValidators.foldToAsciiUpper(official) == cleaned) {
+      if (clean(official) == cleaned) {
         return official;
       }
     }
 
     for (final official in officialList) {
-      final offFold = TurkishValidators.foldToAsciiUpper(official);
+      final offFold = clean(official);
       if (cleaned.contains(offFold) || offFold.contains(cleaned)) {
         return official;
       }
@@ -255,7 +268,7 @@ class GeoUtils {
     String? bestMatch;
     var bestDistance = 3;
     for (final official in officialList) {
-      final offFold = TurkishValidators.foldToAsciiUpper(official);
+      final offFold = clean(official);
       final dist = _levenshtein(cleaned, offFold);
       if (dist < bestDistance) {
         bestDistance = dist;

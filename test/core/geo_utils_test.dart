@@ -39,6 +39,29 @@ void main() {
       'SİNANPAŞA',
     ];
 
+    test('a neighbourhood called "Yeni" is not taken for a longer name', () {
+      const listed = ['BAHÇEKÖY YENİ MAHALLE', 'YENİKÖY', 'YENİ MAHALLE'];
+      for (final name in ['Yeni', 'Yeni Mah.', 'Yeni Mahalle Mahallesi']) {
+        expect(
+          GeoUtils.matchOfficialNeighborhood(name, listed),
+          'YENİ MAHALLE',
+          reason: name,
+        );
+      }
+      expect(
+        GeoUtils.matchOfficialNeighborhood('Bahçeköy Yeni Mahallesi', listed),
+        'BAHÇEKÖY YENİ MAHALLE',
+      );
+    });
+
+    test('a hat on a letter makes no other name', () {
+      expect(
+        GeoUtils.matchOfficialNeighborhood('Kâzım Mah.', ['KAZIM', 'KAZIMİYE']),
+        'KAZIM',
+      );
+      expect(GeoUtils.isSameStreet('Rûmî Sk.', 'RUMİ SOKAK'), isTrue);
+    });
+
     test('matches Turkish suffixes and ASCII-folded spellings', () {
       expect(
         GeoUtils.matchOfficialNeighborhood('Abbasağa Mahallesi', official),
@@ -109,6 +132,15 @@ void main() {
         const ['ÇINARMEYDANI SOKAK', 'BÜYÜKDERE CADDESİ'],
       );
       expect(res.matched, 'ÇINARMEYDANI SOKAK');
+    });
+
+    test('one other letter is almost the same, but not in short names', () {
+      bool almost(String a, String b) => GeoUtils.isAlmostSameStreet(a, b);
+      expect(almost('Nisbetiye Cd', 'NİSPETİYE CADDESİ'), isTrue);
+      expect(almost('Nisbetiye Cd', 'NİSBETİYE CADDESİ'), isFalse);
+      expect(almost('Nisbetiye Cd', 'NİSPETİYE SOKAK'), isFalse);
+      expect(almost('Gül Sokak', 'GÖL SOKAK'), isFalse);
+      expect(almost('Örnekler 12 Sokak', 'ÖRNEKLER 13 SOKAK'), isFalse);
     });
 
     test('16/1 and 161 are two streets', () {

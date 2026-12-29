@@ -248,6 +248,7 @@
       return { status: "missing", detail: "Liste henüz aktif değil", element: field };
     }
 
+    const before = readQuasarField(labelText)();
     guide.quiet(input);
     if (typeof field.click === "function") field.click();
     if (input && typeof input.click === "function") input.click();
@@ -268,17 +269,26 @@
       }
       const items = await waitForQuasarItems(1600);
       const texts = items.map((el) => (el.textContent || "").trim());
+      seen.push(...texts.filter((t) => !seen.includes(t)));
       const match = guide.matchAddress(rawQuery, texts, isStreet);
       if (match.status === "matched") {
         items[match.index].click();
-        return { status: "filled", detail: match.text, element: field };
+        return {
+          status: "filled",
+          detail: match.text,
+          element: field,
+          isReplaced: guide.isReplaced(before, seen, match.text),
+          listed: seen,
+        };
       }
-      seen.push(...texts.filter((t) => !seen.includes(t)));
     }
     // Neither our search nor the open list may hide what the user needs now.
     if (input?.value) writeInput(input, "");
     document.body?.click?.();
-    return guide.unmatched(guide.matchAddress(rawQuery, seen, isStreet), rawQuery, field);
+    return {
+      ...guide.unmatched(guide.matchAddress(rawQuery, seen, isStreet), rawQuery, field),
+      listed: seen,
+    };
   }
 
   /** The chosen value; what is being typed to search the list does not count. */
@@ -341,8 +351,9 @@
 
       // 2. Adres Bilgileri (İlçe ESENLER varsayılan seçili gelir)
       let mahOk = false;
+      let mRes = {};
       if (payload.neighborhood) {
-        const mRes = await selectQuasarOption("Mahalle", payload.neighborhood, {
+        mRes = await selectQuasarOption("Mahalle", payload.neighborhood, {
           isNeighborhood: true,
         });
         mahOk = mRes.status === "filled";
@@ -363,6 +374,7 @@
         const sRes = await selectQuasarOption("Yol", payload.street, {
           isStreet: true,
         });
+        guide.shareStreets(payload, mRes, sRes);
         record(
           "street",
           "Yol / Sokak",

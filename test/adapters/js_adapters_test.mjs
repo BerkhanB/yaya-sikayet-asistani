@@ -253,6 +253,18 @@ test("a street is a type word at the end; the same words in front are its name",
   assert.deepEqual(guide.parseStreetCanonical("Meydan"), { core: "MEYDANI", type: null });
 });
 
+/** Collects the street lists that a form script gives to the app. */
+function listenForStreets() {
+  const lists = [];
+  globalThis.SikayetBridge = {
+    postMessage(m) {
+      const message = JSON.parse(m);
+      if (message.type === "streetList") lists.push(message);
+    },
+  };
+  return lists;
+}
+
 // Small page with only what the Bridge 360 form needs, for the steps after a problem.
 function makeBridgePage(lists) {
   const pills = [];
@@ -359,6 +371,7 @@ function makeBridgePage(lists) {
       postMessage(m) {
         const message = JSON.parse(m);
         if (message.type === "addressAlias") page.approved.push(message);
+        else if (message.type === "streetList") return;
         else resolve(message);
       },
     };
@@ -421,6 +434,37 @@ test("bridge360 asks about a similar street and goes on with the approved one", 
   assert.equal(report.ok, true);
   assert.equal(again.pills.length, 0);
   assert.deepEqual(again.clicks, ["NİSBETİYE", "ÇINARMEYDAN SOKAK"]);
+});
+
+test("bridge360 tells the app the streets of the chosen neighbourhood, and only those", async () => {
+  makeBridgePage(bridgeLists);
+  const lists = listenForStreets();
+  await besiktas.runAutofill({ ...bridgePayload, street: "Büyükdere Cd" });
+  assert.deepEqual(lists, [
+    {
+      type: "streetList",
+      district: "",
+      neighborhood: "NİSBETİYE",
+      streets: bridgeLists["form.streetId"],
+      isWhole: true,
+    },
+  ]);
+
+  // The page still had another neighbourhood: its old streets may be showing.
+  const changed = makeBridgePage(bridgeLists);
+  changed.selected["form.districtId"] = "BEBEK";
+  const none = listenForStreets();
+  await besiktas.runAutofill({ ...bridgePayload, street: "Büyükdere Cd" });
+  assert.deepEqual(changed.clicks, ["NİSBETİYE", "BÜYÜKDERE CADDESİ"]);
+  assert.deepEqual(none, []);
+
+  // Text that asks for a choice is no neighbourhood.
+  const empty = makeBridgePage(bridgeLists);
+  empty.selected["form.districtId"] = "Mahalle Seçiniz";
+  const some = listenForStreets();
+  await besiktas.runAutofill({ ...bridgePayload, street: "Büyükdere Cd" });
+  assert.equal(some.length, 1);
+  delete globalThis.SikayetBridge;
 });
 
 test("only a real tap is remembered, and the question itself is scrolled into view", async () => {
@@ -616,6 +660,7 @@ test("ihbar112 v1.1.39 Step 1 verifies all 5 mandatory fields and AntD selection
     },
   };
 
+  const lists = listenForStreets();
   // All 5 mandatory fields valid -> ok: true
   const okRaw = await ihbar112.runAutofill({
     city: "İSTANBUL",
@@ -628,6 +673,17 @@ test("ihbar112 v1.1.39 Step 1 verifies all 5 mandatory fields and AntD selection
   const okParsed = JSON.parse(okRaw);
   assert.equal(okParsed.step, "step1");
   assert.equal(okParsed.ok, true);
+  // The list shows only what was searched for, so it is never the whole one.
+  assert.deepEqual(lists, [
+    {
+      type: "streetList",
+      district: "BEŞİKTAŞ",
+      neighborhood: "NİSBETİYE",
+      streets: ["BÜYÜKDERE CADDESİ"],
+      isWhole: false,
+    },
+  ]);
+  delete globalThis.SikayetBridge;
 
   // Missing street -> ok: false and street recorded as missing mandatory
   const noStreetRaw = await ihbar112.runAutofill({
@@ -1029,6 +1085,7 @@ test("universal_ebelediye fills fields, matches MAH/MAHALLE, cascades street or 
     createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
   };
 
+  const lists = listenForStreets();
   const raw = await universal.runAutofill({
     portalName: "Kağıthane Belediyesi",
     firstName: "Deniz",
@@ -1052,6 +1109,10 @@ test("universal_ebelediye fills fields, matches MAH/MAHALLE, cascades street or 
   assert.equal(byId.DogumTarihInputKisi.value, "05.03.1992");
   assert.equal(mahSel.value, "10");
   assert.equal(streetSel.value, "102");
+  assert.deepEqual(lists.map((l) => [l.neighborhood, l.streets, l.isWhole]), [
+    ["Çeliktepe Mahallesi", ["BÜYÜKDERE SOKAK", "BÜYÜKDERE CADDESİ"], true],
+  ]);
+  delete globalThis.SikayetBridge;
   assert.equal(uyrukClicked, false);
   assert.equal(gizliClicked, false);
 });
@@ -1470,6 +1531,7 @@ test("esenler_omis fills Quasar fields and selects cascading Mahalle -> Yol", as
     createElement() { return { className: "", textContent: "", style: {}, remove() {} }; },
   };
 
+  const lists = listenForStreets();
   const raw = await esenler.runAutofill({
     portalName: "Esenler Belediyesi",
     identityNumber: "10000000146",
@@ -1487,6 +1549,10 @@ test("esenler_omis fills Quasar fields and selects cascading Mahalle -> Yol", as
   assert.equal(tcIn.value, "10000000146");
   assert.equal(selectedMah, "MENDERES");
   assert.equal(selectedYol, "BÜYÜKDERE CADDESİ");
+  assert.deepEqual(lists.map((l) => [l.neighborhood, l.streets, l.isWhole]), [
+    ["Menderes Mah.", ["BÜYÜKDERE SOKAK", "BÜYÜKDERE CADDESİ"], false],
+  ]);
+  delete globalThis.SikayetBridge;
   assert.equal(subjIn.value, "Bozuk Kaldırım");
   assert.equal(descIn.value, "Kaldırım onarım talebidir.");
 });

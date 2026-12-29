@@ -10,12 +10,15 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../../app/app_controller.dart';
 import '../../core/platform/biometric_auth_factory.dart';
 import '../../core/validators/safe_path_validator.dart';
+import '../../core/validators/turkish_validators.dart';
 import '../../data/storage/consent_memory_repository.dart';
 import '../../domain/models/address_alias.dart';
 import '../../domain/models/complaint_draft.dart';
 import '../../domain/models/complaint_record.dart';
 import '../../domain/models/complaint_template.dart';
+import '../../domain/models/street_list.dart';
 import '../../portals/bridge360_adapter.dart';
+import '../../portals/istanbul_portals.dart';
 import '../../portals/portal_adapter.dart';
 import '../../portals/portal_description.dart';
 import '../../portals/portal_security_guard.dart';
@@ -159,10 +162,36 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
         await _rememberAddressAlias(decoded);
         return;
       }
+      if (decoded is Map<String, dynamic> && decoded['type'] == 'streetList') {
+        await _learnStreets(decoded, expectedPortal);
+        return;
+      }
     } catch (_) {
       // Fall through to report parser
     }
     _handleAutofillResult(rawMessage);
+  }
+
+  Future<void> _learnStreets(
+    Map<String, dynamic> message,
+    PortalAdapter portal,
+  ) async {
+    if (TurkishValidators.foldToAsciiUpper(widget.draft.city) != 'ISTANBUL') {
+      return;
+    }
+    // A municipality's own form knows no other district.
+    final district = portal.coverage.district ?? '${message['district']}';
+    final seen = StreetList.fromPage(
+      message,
+      district: resolveIstanbulDistrict(district),
+      at: DateTime.now(),
+    );
+    if (seen == null) return;
+    try {
+      await widget.controller.learnStreets(seen);
+    } catch (_) {
+      // The next complaint only has fewer suggestions.
+    }
   }
 
   Future<void> _rememberAddressAlias(Map<String, dynamic> message) async {

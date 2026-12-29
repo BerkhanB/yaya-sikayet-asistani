@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// Short message at the bottom; it always goes away by itself.
 void showMessage(BuildContext context, String text, {SnackBarAction? action}) =>
@@ -22,6 +23,21 @@ Future<void> copyText(
 }) async {
   await Clipboard.setData(ClipboardData(text: text));
   if (context.mounted) showMessage(context, message);
+}
+
+/// Opens [url] in the phone's browser; without one the address is copied.
+Future<void> openWebPage(BuildContext context, String url) async {
+  var opened = false;
+  try {
+    opened = await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    );
+  } catch (_) {
+    // Handled like a phone without a browser.
+  }
+  if (opened || !context.mounted) return;
+  await copyText(context, url, message: 'Sayfa açılamadı, adresi kopyalandı.');
 }
 
 /// Asks a question with two answers. True for [yes], false for [no] and null

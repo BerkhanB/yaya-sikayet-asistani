@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Sikayet Uygulamasi</string>
+	<string>Yaya Şikayet</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -27,13 +27,13 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Kimlik seri numarasini korumak icin kimliginizi dogrular.</string>
+	<string>Kayıtlı kimlik seri numaranızı göstermeden veya forma yazmadan önce kimliğinizi doğrulamak için kullanılır.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Yaya ihlalini ve olay yerini belgelemek için fotoğraf çekmek amacıyla kamera kullanılır.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Şikayetinize kanıt fotoğrafı eklemek ve varsa EXIF konumunu okumak için fotoğraf galerisi kullanılır.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Bildirim yaptığınız noktanın koordinatını eklemek için konumunuz yalnızca siz istediğinizde okunur.</string>
+	<string>Yeni şikayet başlattığınızda veya haritada konumunuzu istediğinizde olay yerini bulmak için konumunuz okunur. Uygulama kapalıyken okunmaz.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

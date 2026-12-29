@@ -307,6 +307,11 @@ void main() {
     await _tap(tester, find.text('Yardım'));
     expect(find.text('Nasıl çalışır?'), findsOneWidget);
     expect(find.text('Anladım'), findsNothing);
+    final licences = find.text('Açık kaynak lisansları');
+    await tester.ensureVisible(licences);
+    await _tap(tester, licences);
+    expect(find.byType(LicensePage), findsOneWidget);
+    expect(find.textContaining('GPL-3.0. Kaynak kodu:'), findsOneWidget);
     await tester.runAsync(controller.initialize);
     expect(controller.showsIntro, isFalse);
   });

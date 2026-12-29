@@ -478,6 +478,7 @@
     let clickedText = "";
     let unconfirmedClicks = 0;
     let failure = null;
+    let isReplaced = false;
 
     for (let attempt = 0; attempt === 0 || Date.now() < deadline; attempt++) {
       if (attempt > 0) {
@@ -501,6 +502,7 @@
           present === clickedText ||
           guide.matchAddress(rawQuery, [present], isStreet).status === "matched";
         if (isWanted) return { status: "filled", detail: present, element: container };
+        isReplaced = true;
         // Chosen by the user in the meantime: never fight it.
         if (attempt > 0) {
           return { status: "missing", detail: "Sayfada seçili: " + present, element: container };
@@ -556,7 +558,14 @@
 
       // Verify Ant Design actually accepted the selection
       if (selectedAntText(container) !== "") {
-        return { status: "filled", detail: clickedText, element: container };
+        // Only the names that our searches brought up, never the whole list.
+        return {
+          status: "filled",
+          detail: clickedText,
+          element: container,
+          isReplaced,
+          listed: [...seen],
+        };
       }
       failure = { status: "missing", detail: "Seçim formda onaylanmadı: " + clickedText };
       if (++unconfirmedClicks >= 3) break;
@@ -565,7 +574,7 @@
     const open = document.getElementById(inputId);
     if (open?.value) writeReactInput(open, "");
     open?.blur?.();
-    return { ...failure, element: container };
+    return { ...failure, element: container, listed: [...seen] };
   }
 
   function validatePhotoFiles(files) {
@@ -712,9 +721,10 @@
     }
 
     let mahStatus = "missing";
+    let mahRes = {};
     if (distStatus === "filled") {
       if (payload.neighborhood) {
-        const mahRes = await selectAntComboboxById("neighboorhoodDropdown", payload.neighborhood, false, LIST_TIMEOUT_MS);
+        mahRes = await selectAntComboboxById("neighboorhoodDropdown", payload.neighborhood, false, LIST_TIMEOUT_MS);
         mahStatus = mahRes.status;
         record("neighborhood", "Mahalle", mahRes.status, true, mahRes.detail, mahRes.element, "⚠️ Mahalle seçin: " + payload.neighborhood, guide.askAbout(payload.neighborhood, mahRes, readAntSelect("neighboorhoodDropdown")));
       } else {
@@ -731,6 +741,7 @@
       if (payload.street) {
         const stRes = await selectAntComboboxById("streetDropdown", payload.street, true, LIST_TIMEOUT_MS);
         streetStatus = stRes.status;
+        guide.shareStreets(payload, mahRes, stRes);
         record("street", "Cadde / Sokak", stRes.status, true, stRes.detail, stRes.element, "⚠️ Cadde/Sokak seçin: " + payload.street, guide.askAbout(payload.street, stRes, readAntSelect("streetDropdown")));
       } else {
         const stEl = document.getElementById("streetDropdown")?.closest?.(".ant-select") || document.getElementById("streetDropdown");

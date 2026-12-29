@@ -216,6 +216,35 @@
     return { isAddress: true, wanted, choices: answer.choices, read };
   }
 
+  /** Whether the page had another one of these names chosen before ours. */
+  function isReplaced(before, texts, chosen) {
+    const had = normAscii(before);
+    return had !== normAscii(chosen) && texts.some((t) => normAscii(t) === had);
+  }
+
+  /**
+   * Tells the app which streets the page listed for the neighbourhood, so that
+   * it can suggest them next time. The app keeps them on this phone. After the
+   * page changed from another neighbourhood its old streets may still be there.
+   */
+  function shareStreets(payload, neighborhoodAnswer, streetAnswer) {
+    const streets = [
+      ...new Set(
+        (streetAnswer.listed || []).map((t) => String(t || "").replace(/\s+/g, " ").trim())
+      ),
+    ].filter(Boolean);
+    if (neighborhoodAnswer.isReplaced || !payload.neighborhood || streets.length === 0) return;
+    messageBridge()?.postMessage?.(
+      JSON.stringify({
+        type: "streetList",
+        district: payload.district || "",
+        neighborhood: payload.neighborhood,
+        streets,
+        isWhole: streetAnswer.isWhole === true,
+      })
+    );
+  }
+
   function messageBridge() {
     return (
       globalScope.__sikayetBridge ||
@@ -797,6 +826,8 @@
     useNames,
     unmatched,
     askAbout,
+    isReplaced,
+    shareStreets,
     startRun,
     isWritten,
     isFixed,

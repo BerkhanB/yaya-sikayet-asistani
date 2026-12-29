@@ -19,6 +19,7 @@ import '../data/storage/local_draft_repository.dart';
 import '../data/storage/local_history_repository.dart';
 import '../data/storage/local_profile_repository.dart';
 import '../data/storage/secure_kv_store.dart';
+import '../data/storage/street_list_repository.dart';
 import '../data/storage/webview_data_cleaner_factory.dart';
 import '../data/templates/keyword_template_matcher.dart';
 import '../data/templates/template_engine.dart';
@@ -26,6 +27,7 @@ import '../domain/models/address_alias.dart';
 import '../domain/models/complaint_draft.dart';
 import '../domain/models/complaint_record.dart';
 import '../domain/models/complaint_template.dart';
+import '../domain/models/street_list.dart';
 import '../domain/models/user_profile.dart';
 import '../domain/services/service_interfaces.dart';
 import '../portals/portal_registry.dart';
@@ -54,6 +56,7 @@ class AppController extends ChangeNotifier {
   final LocalDraftRepository draftRepo;
   final ConsentMemoryRepository consentRepo;
   final AddressAliasRepository addressAliasRepo;
+  final StreetListRepository streetListRepo;
   final PlatformIncidentPhotoStore photoStore;
   final Future<void> Function() webViewDataCleaner;
   final TemplateEngine templateEngine;
@@ -135,6 +138,7 @@ class AppController extends ChangeNotifier {
     final consentErr = consentRepo.lastError;
     if (consentErr != null && consentErr.isNotEmpty) warnings.add(consentErr);
     if (addressAliasRepo.lastError case final error?) warnings.add(error);
+    if (streetListRepo.lastError case final error?) warnings.add(error);
     if (warnings.isEmpty) return null;
     return warnings.join('\n');
   }
@@ -147,6 +151,7 @@ class AppController extends ChangeNotifier {
     required this.draftRepo,
     required this.consentRepo,
     required this.addressAliasRepo,
+    required this.streetListRepo,
     required this.photoStore,
     required this.webViewDataCleaner,
     required this.templateEngine,
@@ -166,6 +171,7 @@ class AppController extends ChangeNotifier {
     LocalDraftRepository? draftRepo,
     ConsentMemoryRepository? consentRepo,
     AddressAliasRepository? addressAliasRepo,
+    StreetListRepository? streetListRepo,
     PlatformIncidentPhotoStore? photoStore,
     Future<void> Function()? webViewDataCleaner,
     TemplateEngine? templateEngine,
@@ -192,6 +198,8 @@ class AppController extends ChangeNotifier {
           ConsentMemoryRepository(secureStore: store, cipher: cipher),
       addressAliasRepo: addressAliasRepo ??
           AddressAliasRepository(secureStore: store, cipher: cipher),
+      streetListRepo: streetListRepo ??
+          StreetListRepository(secureStore: store, cipher: cipher),
       photoStore: photoStore ?? PlatformIncidentPhotoStore(),
       webViewDataCleaner:
           webViewDataCleaner ?? (() => PlatformWebViewDataCleaner().clearAll()),
@@ -223,6 +231,7 @@ class AppController extends ChangeNotifier {
         addressAliasRepo.loadAll(),
         addressDirectory.loadKnownNames(),
         addressDirectory.loadMainRoads(),
+        streetListRepo.loadAll(),
       ]);
 
       profile = results[0] as UserProfile;
@@ -232,6 +241,7 @@ class AppController extends ChangeNotifier {
       pendingRecoveredDraft = results[4] as SavedDraftEntry?;
       consentApprovals = results[6] as List<ConsentApprovalRecord>;
       addressAliases = results[7] as List<AddressAlias>;
+      addressDirectory.learned = results[10] as List<StreetList>;
 
       final defaultDist = profile.defaultDistrict.trim().isNotEmpty
           ? profile.defaultDistrict
@@ -359,6 +369,40 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   });
 
+  /// Streets that official forms have shown on this phone, newest first.
+  List<StreetList> get learnedStreets => addressDirectory.learned;
+
+  /// Keeps what an official form listed, for the next complaint there.
+  Future<void> learnStreets(StreetList seen) => _mutateLocalData(() async {
+    String fold(String name) => TurkishValidators.foldToAsciiUpper(name);
+    final name = fold(seen.neighborhood);
+    // The form may know the neighbourhood by a name the user has approved.
+    final own = [
+      ...addressDirectory
+          .neighborhoodsForDistrict(seen.district)
+          .where((n) => fold(n) == name),
+      for (final alias in addressAliases)
+        if (alias.level == AddressLevel.neighborhood &&
+            fold(alias.district) == fold(seen.district) &&
+            fold(alias.official) == name)
+          alias.name,
+    ].firstOrNull;
+    final named = seen.joined(null, neighborhood: own ?? seen.neighborhood);
+    final known =
+        learnedStreets.where((list) => list.key == named.key).firstOrNull;
+    final updated = seen.joined(known, neighborhood: named.neighborhood);
+    if (known != null && setEquals(known.streets.toSet(), updated.streets.toSet())) {
+      return;
+    }
+    addressDirectory.learned = await streetListRepo.record(updated);
+    notifyListeners();
+  });
+
+  Future<void> forgetStreets(String key) => _mutateLocalData(() async {
+    addressDirectory.learned = await streetListRepo.remove(key);
+    notifyListeners();
+  });
+
   Future<void> saveProfile(UserProfile updated) => _mutateLocalData(() async {
     await profileRepo.save(updated);
     profile = updated;
@@ -483,6 +527,7 @@ class AppController extends ChangeNotifier {
         historyCleared = await runStep('Geçmiş deposu', historyRepo.clearAll);
         await runStep('KVKK onay kayıtları', consentRepo.clearAll);
         await runStep('Hatırlanan adres adları', addressAliasRepo.clearAll);
+        await runStep('Formlardan öğrenilen sokaklar', streetListRepo.clearAll);
         await runStep('Kayıtlı fotoğraflar', photoStore.clearAll);
         await runStep('Geçici fotoğraflar ve harita önbelleği', photoStore.clearTemporaryPhotos);
         await runStep('WebView oturum ve çerez verileri', webViewDataCleaner);
@@ -498,6 +543,7 @@ class AppController extends ChangeNotifier {
       }
       consentApprovals = const [];
       addressAliases = const [];
+      addressDirectory.learned = const [];
       pendingRecoveredDraft = null;
       pendingSharedPhotos = const [];
       _dataWipeEpoch++;

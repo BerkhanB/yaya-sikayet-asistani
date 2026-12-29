@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sikayet_uygulamasi/app/app_controller.dart';
+import 'package:sikayet_uygulamasi/app/project_links.dart';
 import 'package:sikayet_uygulamasi/data/storage/secure_kv_store.dart';
 import 'package:sikayet_uygulamasi/features/home/how_it_works.dart';
 import 'package:sikayet_uygulamasi/features/quick/quick_part_editors.dart';
@@ -83,5 +86,52 @@ void main() {
       findsOneWidget,
     );
     expect(inDialog('hiçbir kurumla bağlantısı yoktur'), findsOneWidget);
+    // Every kind of receiver, and that typed details are read from the form.
+    expect(
+      inDialog('belediye, 112 İhbar, CİMER veya e-Belediye'),
+      findsOneWidget,
+    );
+    expect(inDialog('kendiniz yazdığınız ad, T.C. kimlik no'), findsOneWidget);
+    expect(inDialog('formlardan öğrenilen sokaklar'), findsOneWidget);
+    await tester.tap(find.text('Kapat'));
+    await tester.pumpAndSettle();
+    expect(find.text('Politikanın tamamı ve iletişim'), findsOneWidget);
+  });
+
+  test('the full policy names every official site that gets data', () {
+    final policy =
+        File('docs/magaza/GIZLILIK_POLITIKASI.md').readAsStringSync();
+    for (final name in ['belediye', '112 İhbar', 'CİMER', 'e-Belediye']) {
+      expect(policy, contains(name));
+    }
+    expect(policy, contains('Resmi formda yazdıklarınızın okunması'));
+    expect(policy, contains('sokak listesi de okunup telefonda saklanır'));
+    expect(kPrivacyPolicyUrl, endsWith('/docs/magaza/GIZLILIK_POLITIKASI.md'));
+  });
+
+  test('the app and the readme credit every source of the address lists', () {
+    for (final path in [
+      'README.md',
+      'lib/features/settings/settings_screen.dart',
+    ]) {
+      final text = File(path).readAsStringSync();
+      for (final source in ['OpenStreetMap', 'Kadıköy', 'Küçükçekmece']) {
+        expect(text, contains(source), reason: path);
+      }
+      expect(text, contains('CC BY 4.0'), reason: path);
+      expect(text, contains('ODbL'), reason: path);
+    }
+  });
+
+  test('the plate models are among the licences shown in the app', () {
+    expect(
+      File('pubspec.yaml').readAsStringSync(),
+      contains('- assets/models/LICENSES.txt'),
+    );
+    final licences = File('assets/models/LICENSES.txt').readAsStringSync();
+    for (final model in ['plate_detector.onnx', 'plate_ocr.onnx']) {
+      expect(licences, contains(model));
+    }
+    expect('Permission is hereby granted'.allMatches(licences), hasLength(2));
   });
 }

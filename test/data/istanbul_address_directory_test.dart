@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sikayet_uygulamasi/app/app_controller.dart';
+import 'package:sikayet_uygulamasi/core/geo/geo_utils.dart';
 import 'package:sikayet_uygulamasi/data/geo/istanbul_address_directory.dart';
 import 'package:sikayet_uygulamasi/data/storage/secure_kv_store.dart';
 import 'package:sikayet_uygulamasi/domain/models/user_profile.dart';
@@ -88,9 +89,10 @@ void main() {
       expect(await dir.searchStreets('çi'), isEmpty);
     });
 
-    test('street places belong to the official lists and lie in İstanbul',
+    test('street places belong to the listed neighbourhoods and lie in İstanbul',
         () async {
       final dir = IstanbulAddressDirectory();
+      await dir.loadNeighborhoods();
       for (final district in kIstanbulDistricts) {
         final slug = IstanbulAddressDirectory.districtSlug(district);
         final areas = jsonDecode(
@@ -99,6 +101,11 @@ void main() {
           ),
         ) as Map<String, dynamic>;
         final streets = await dir.loadDistrictStreets(district);
+        expect(
+          areas.keys,
+          unorderedEquals(dir.neighborhoodsForDistrict(district)),
+          reason: district,
+        );
         for (final MapEntry(key: neighborhood, :value) in areas.entries) {
           final reason = '$district/$neighborhood';
           final [lat, lon] = List<int>.from((value as Map)['at'] as List);
@@ -126,6 +133,64 @@ void main() {
           containsAll((value as Map).keys),
           reason: district,
         );
+      }
+    });
+
+    test('every bundled list names an open source and none is from NVİ',
+        () async {
+      Future<String> read(String path) => rootBundle.loadString(path);
+      final manifest =
+          await AssetManifest.loadFromAssetBundle(rootBundle);
+      final geo = manifest
+          .listAssets()
+          .where((path) => path.startsWith('assets/geo/'))
+          .toList();
+      expect(geo.where((path) => path.contains('istanbul_streets')), isEmpty);
+      expect(
+        await read(IstanbulAddressDirectory.neighborhoodsAssetPath),
+        contains('OpenStreetMap'),
+      );
+      expect(
+        geo.where((path) => path
+            .startsWith(IstanbulAddressDirectory.municipalStreetsAssetDir)),
+        hasLength(IstanbulAddressDirectory.municipalDistricts.length),
+      );
+      for (final path in geo) {
+        final text = await read(path);
+        expect(text, isNot(matches(RegExp('NVİ UAVT|GormYa'))), reason: path);
+        if (path.contains('municipal_streets')) {
+          expect(text, contains('CC BY 4.0'), reason: path);
+        }
+      }
+    });
+
+    test('a municipality adds its streets; each street is listed once',
+        () async {
+      final dir = IstanbulAddressDirectory();
+      await dir.loadNeighborhoods();
+      for (final district in IstanbulAddressDirectory.municipalDistricts) {
+        final slug = IstanbulAddressDirectory.districtSlug(district);
+        final own = (jsonDecode(
+          await rootBundle.loadString(
+            '${IstanbulAddressDirectory.municipalStreetsAssetDir}/$slug.json',
+          ),
+        ) as Map)['neighborhoods'] as Map;
+        expect(
+          dir.neighborhoodsForDistrict(district),
+          containsAll(own.keys),
+        );
+        for (final MapEntry(key: neighborhood, value: streets)
+            in own.entries) {
+          final listed = await dir.streetsFor(
+            district: district,
+            neighborhood: neighborhood as String,
+          );
+          String keyOf(Object? s) =>
+              '${GeoUtils.joinedStreetName('$s')} ${GeoUtils.parseStreetCanonical('$s').type}';
+          final keys = listed.map(keyOf).toList();
+          expect(keys.toSet(), hasLength(keys.length), reason: neighborhood);
+          expect(keys, containsAll((streets as List).map(keyOf)));
+        }
       }
     });
 

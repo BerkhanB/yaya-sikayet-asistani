@@ -1,4 +1,4 @@
-package tr.yaya.sikayet.sikayet_uygulamasi
+package io.github.berkhanb.yayasikayet
 
 import android.content.ContentResolver
 import android.content.Intent

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_controller.dart';
+import '../../app/project_links.dart';
 import '../../core/platform/biometric_auth_factory.dart';
 import '../../core/platform/platform_capabilities.dart';
 import '../../domain/models/user_profile.dart';
@@ -36,11 +37,13 @@ class PrivacyPage extends StatelessWidget {
         title: 'Gizlilik ve veri politikası',
         message:
             '• Bu uygulama resmi bir devlet uygulaması değildir ve hiçbir kurumla bağlantısı yoktur.\n'
-            '• Kişisel bilgileriniz, şikayet geçmişiniz, KVKK onay kayıtlarınız ve onayladığınız adres adları yalnızca cihazınızda AES-256-GCM ile şifreli olarak saklanır.\n'
+            '• Kişisel bilgileriniz, şikayet geçmişiniz, KVKK onay kayıtlarınız, onayladığınız adres adları ve formlardan öğrenilen sokaklar yalnızca cihazınızda AES-256-GCM ile şifreli olarak saklanır.\n'
             '• Galeriden seçtiğiniz fotoğraf kopyalanmaz: geçmişte galerinizdeki aslı gösterilir, galeriden silerseniz geçmişte de görünmez. Uygulamanın kamerasıyla çekilen veya başka uygulamadan paylaşılan fotoğrafın tek bir kopyası uygulamada saklanır.\n'
             '• Bulut yedeklemesi, reklam veya kullanım ölçümü yoktur.\n'
             '• Plaka telefonda okunur; bunun için hiçbir yere veri gönderilmez.\n'
-            '• Veriler yalnızca sizin açık onayınızla seçtiğiniz resmi belediye portalına, WhatsApp hattına veya 112 İhbar ekranına aktarılır. Uygulama bazı konularda ve ana arterlerde büyükşehirin WhatsApp hattını önerir; kurumu değiştirebilirsiniz.\n'
+            '• Veriler yalnızca sizin açık onayınızla seçtiğiniz resmi forma (belediye, 112 İhbar, CİMER veya e-Belediye) ya da WhatsApp hattına aktarılır. Uygulama bazı konularda ve ana arterlerde büyükşehirin WhatsApp hattını önerir; kurumu değiştirebilirsiniz.\n'
+            '• Resmi formda kendiniz yazdığınız ad, T.C. kimlik no, kimlik seri no, doğum tarihi, telefon ve e-posta, sonraki başvuruda hazır olması için uygulamaca okunur. Kaydetmeden önce size sorulur; "Hayır" derseniz saklanmaz. e-Devlet giriş sayfası, parola ve doğrulama kodları okunmaz.\n'
+            '• Doldurduğunuz belediye veya 112 formunun seçilen mahalle için gösterdiği sokak adları, sonraki şikayette önerilmek üzere yalnızca telefonunuzda saklanır. Bu sayfadan silebilirsiniz.\n'
             '• Harita ve adres bulma varsayılan olarak kapalıdır. Açtığınızda koordinat telefonunuzun adres servisine (çoğu telefonda Google) ve OpenStreetMap\'e gönderilir; haritada baktığınız yer ve aradığınız adres yalnızca OpenStreetMap\'e gider (© OpenStreetMap katkıda bulunanlar). Google adres servisini bu sayfadan kapatabilirsiniz.\n'
             '• "Tüm yerel verileri sil" düğmesiyle tüm kayıtları, fotoğrafları, şifreleme anahtarını, harita önbelleğini ve WebView çerezlerini tek seferde kalıcı olarak silebilirsiniz.',
         button: 'Kapat',
@@ -72,6 +75,7 @@ class PrivacyPage extends StatelessWidget {
     final profile = controller.profile;
     final approvals = controller.consentApprovals;
     final aliases = controller.addressAliases;
+    final streets = controller.learnedStreets;
     return AppPage(
       title: 'Gizlilik ve izinler',
       children: [
@@ -166,10 +170,30 @@ class PrivacyPage extends StatelessWidget {
             ],
           ),
         ],
+        if (streets.isNotEmpty) ...[
+          PartHeader('Formlardan öğrenilen sokaklar (${streets.length} mahalle)'),
+          RowsCard(
+            rows: [
+              for (final list in streets)
+                _buildRemembered(
+                  title: '${list.neighborhood}, ${list.district}',
+                  subtitle:
+                      '${list.streets.length} sokak • Doldurduğunuz resmi formdan; yalnızca bu telefonda',
+                  forgetLabel: 'Sokakları unut',
+                  onForget: () => controller.forgetStreets(list.key),
+                ),
+            ],
+          ),
+        ],
         OutlinedButton(
           key: const ValueKey('privacy_policy_btn'),
           onPressed: () => _showPolicy(context),
           child: const Text('Gizlilik ve veri politikası'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => openWebPage(context, kPrivacyPolicyUrl),
+          icon: const Icon(Icons.open_in_new),
+          label: const Text('Politikanın tamamı ve iletişim'),
         ),
       ],
     );

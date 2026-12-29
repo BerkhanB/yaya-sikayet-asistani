@@ -1,5 +1,6 @@
 """Builds assets/geo/istanbul_main_roads.json: which ana arter runs through which
-neighbourhood of İstanbul. Run by hand when İBB publishes a new list:
+neighbourhood of İstanbul. Run by hand when İBB publishes a new list, and after
+build_street_points.py:
 
   python scripts/build_main_roads.py ROADS.csv BORDERS.json
 
@@ -32,11 +33,13 @@ TYPES = {
     'SK': 'SOKAK', 'SOK': 'SOKAK', 'SOKAK': 'SOKAK', 'SOKAĞI': 'SOKAK',
     'YOLU': 'YOLU', 'MEYDANI': 'MEYDANI',
 }
+NO_HAT = str.maketrans('ÂÎÛ', 'AİU')
 FOLD = str.maketrans('ÇĞİIÖŞÜÂÎÛ', 'CGIIOSUAIU')
 
 
 def upper(s):
-    return s.replace('i', 'İ').replace('ı', 'I').upper()
+    """As official lists write it, so without the hat of "Kâğıthane"."""
+    return s.replace('i', 'İ').replace('ı', 'I').upper().translate(NO_HAT)
 
 
 def fold(s):
@@ -55,6 +58,16 @@ def road_name(raw):
     if re.search(r'\b(KAVŞA\w*|BAĞL|BAĞLANTI\w*|KÖPRÜ\w*|TÜNEL\w*|YANYOL)\b', upper(raw)):
         return None
     return re.sub(r'\s+', ' ', ' '.join(words[:-1]).replace('. ', '.').strip()) + ' ' + kind
+
+
+def neighborhood_name(raw):
+    """As lists write it: "ERENKÖY", not "Erenköy Mahallesi"."""
+    # "Yeni Mahalle" is a name of its own.
+    return re.sub(r'\s+(MAHALL?ESİ|MAH|KÖYÜ)\b.*$|(?<!YENİ)\s+MAHALLE$', '', upper(raw.strip()))
+
+
+def slug_of(district):
+    return re.sub(r'[^a-z0-9]', '', fold(district).lower())
 
 
 def to_metres(lon, lat):
@@ -149,8 +162,7 @@ def main(roads_csv, borders_json):
             grid = big
         votes = [(inside(grid, b).sum(), d) for d, b in districts]
         district = by_key[fold(max(votes)[1])]
-        plain = re.sub(r'(?i)\s+(mahall?esi|mahalle|köyü)$', '', name)
-        match = [n for n in official[district] if fold(n) == fold(plain)]
+        match = [n for n in official[district] if fold(n) == fold(neighborhood_name(name))]
         if not match:
             unmatched.append(f'{district}/{name}')
             continue
@@ -158,9 +170,8 @@ def main(roads_csv, borders_json):
         index = np.flatnonzero(near)
         index = index[near_or_inside(points[index], borders)]
         counts = np.bincount(owner[index], minlength=len(names))
-        slug = re.sub(r'[^a-z0-9]', '', fold(district).lower())
-        streets = json.load(open(f'assets/geo/istanbul_streets/{slug}.json', encoding='utf-8'))
-        listed = {fold(s): s for s in streets.get(match[0], [])}
+        streets = json.load(open(f'assets/geo/istanbul_street_points/{slug_of(district)}.json', encoding='utf-8'))
+        listed = {fold(s): s for s in streets[match[0]]['streets']}
         roads = set()
         for number in np.flatnonzero(counts):
             road = names[number]
@@ -182,7 +193,7 @@ def main(roads_csv, borders_json):
         f.write('\n')
     entries = sum(len(r) for d in result.values() for r in d.values())
     print(f'{len(names)} roads, {len(result)} districts, {sum(map(len, result.values()))} neighbourhoods, '
-          f'{entries} entries, {kept_other} not in the official street list')
+          f'{entries} entries, {kept_other} not in the street list')
     print('neighbourhoods without a match:', len(unmatched), unmatched[:20])
 
 

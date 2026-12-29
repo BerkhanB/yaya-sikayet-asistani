@@ -247,14 +247,16 @@
     });
     const texts = options.map((o) => o.textContent.trim());
     const match = guide.matchAddress(wanted, texts, isStreet);
-    if (match.status !== "matched") return guide.unmatched(match, wanted);
+    const listed = { listed: texts, isWhole: true };
+    if (match.status !== "matched") return { ...guide.unmatched(match, wanted), ...listed };
     const { value } = options[match.index];
+    const isReplaced = selectEl.value !== value && options.some((o) => o.value === selectEl.value);
     // Choosing it again would empty the lists below it.
     if (selectEl.value !== value) {
       selectEl.value = value;
       triggerSelectChange(selectEl);
     }
-    return { status: "filled", detail: match.text };
+    return { status: "filled", detail: match.text, isReplaced, ...listed };
   }
 
   async function waitForSelectOptions(selectEl, minCount, timeoutMs) {
@@ -370,8 +372,9 @@
 
       const mahSel = document.getElementById("KonumAddress_MahalleKodu");
       let mahOk = false;
+      let mRes = {};
       if (mahSel && payload.neighborhood) {
-        const mRes = selectAddress(mahSel, payload.neighborhood, false);
+        mRes = selectAddress(mahSel, payload.neighborhood, false);
         mahOk = mRes.status === "filled";
         record(
           "neighborhood",
@@ -396,6 +399,7 @@
           const loaded = await waitForSelectOptions(streetSel, 2, 2500);
           if (loaded) {
             const sRes = selectAddress(streetSel, payload.street, true);
+            guide.shareStreets(payload, mRes, sRes);
             // Without anything similar the street is written into the text field.
             if (sRes.status !== "missing" || !streetText) {
               record(

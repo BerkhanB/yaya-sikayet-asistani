@@ -262,7 +262,8 @@ class CapturedProfileFields {
 
 /// Generates an atomic origin-guarded passive listener script that reads user-entered
 /// profile fields on official direct portals (NEVER on `turkiye.gov.tr` or auth origins,
-/// and NEVER touching password, ID serial, OTP, or CAPTCHA inputs).
+/// and NEVER touching password, OTP, or CAPTCHA inputs). The ID serial is read only from
+/// CİMER's own field. The privacy policy describes this; keep both in step.
 class ProfileCaptureHelper {
   static String buildPassiveCaptureScript(PortalAdapter portal) {
     final allowedHostsJson = jsonEncode(

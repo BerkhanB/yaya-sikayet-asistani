@@ -2,15 +2,15 @@
 
 ## Şu An (Aktif Durum)
 - **Aktif Faz:** Faz 1.5 (Güvenilirlik, Güvenlik & Saha Doğrulaması)
-- **Son Otomatik Doğrulama:** 2026-12-28, 0.1 beta — `scripts/verify.ps1`, imzalı Android derlemesi ve web derlemesi geçti. Test sayılarını başka belgeye kopyalama.
-- **Gerçek Cihaz Doğrulaması:** Beşiktaş kullanıcının telefonunda denendi (K3). Yeni arayüz ve 112 form doldurma telefonda kısmen denendi; açık kaynak plaka okuma 4 fotoğrafta denendi (4/4), adres arama, sonraki adım oku, yeni metinler ve klavye düzeltmesi henüz denenmedi. Diğer portallar için kayıtlı cihaz denemesi yok (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
+- **Son Otomatik Doğrulama:** 2026-12-29, 0.1 beta sonrası (açık adres verisi, yeni uygulama kimliği) — `scripts/verify.ps1`, imzalı Android derlemesi ve web derlemesi geçti. Test sayılarını başka belgeye kopyalama.
+- **Gerçek Cihaz Doğrulaması:** Beşiktaş kullanıcının telefonunda denendi (K3). Yeni arayüz ve 112 form doldurma telefonda kısmen denendi; açık kaynak plaka okuma 4 fotoğrafta denendi (4/4), adres arama, sonraki adım oku, yeni metinler, klavye düzeltmesi, yeni adres listeleri ve formlardan sokak öğrenme henüz denenmedi. Diğer portallar için kayıtlı cihaz denemesi yok (seviyeler: `docs/PORTAL_ADAPTERS.md` Bölüm 3).
 - **Bilinen Hatalar:** `docs/ACIK_SORUNLAR.md` — açık P0, P1 ve P2 maddesi yok; canlı portal denemeleri açık.
 - **Açık Dallar:** Yok — hızlı fotoğraf, yeni arayüz ve mağaza hazırlığı `main` dalında.
 - **Sıradaki Adımlar:**
   1. Yeni arayüzü, plaka okumayı ve adres aramayı gerçek telefonda dene.
   2. 112'yi ve yeni portalları gerçek Android cihazda dene (sahte başvuru göndermeden).
   3. 0.1 beta geri bildirimlerini (GitHub Issues) düzelt; 0.2'ye uygulama içi "Sorun bildir" düğmesini ekle (Faz 4).
-  4. Mağaza yayını: `docs/magaza/YAYIN_KILAVUZU.md` adımları.
+  4. Mağaza yayını: `docs/magaza/YAYIN_KILAVUZU.md` adımları. Yeni kimlik (`io.github.berkhanb.yayasikayet`) telefona ayrı uygulama olarak kurulur; eskisinin verisi geçmez.
 - **Paralel:** Yeni portal ekleme hata düzeltmeleriyle birlikte sürer.
 
 ---

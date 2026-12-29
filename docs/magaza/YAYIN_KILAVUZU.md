@@ -2,6 +2,8 @@
 
 Mağaza metinleri: `fastlane/metadata/android/` (F-Droid kendisi okur, Play Console'a elle girilir).
 
+Gizlilik politikası, uygulamadaki kısa metin (`privacy_page.dart`) ve veri güvenliği formu aynı şeyi söylemelidir. Politikadaki önemli değişiklik sürüm notlarına da yazılır.
+
 ## GitHub (beta)
 
 1. `pubspec.yaml` içindeki sürümü yükselt; `+` işaretinden sonraki sayı her yayında artar.
@@ -12,7 +14,7 @@ Mağaza metinleri: `fastlane/metadata/android/` (F-Droid kendisi okur, Play Cons
 
 1. **İmza:** `key.properties` ve anahtar repo dışındadır; `android/key.properties` olarak kopyalanır. Telefondaki PoC sürümü debug anahtarıyla imzalıdır: mağaza sürümü onun üstüne kurulamaz, uygulamayı silmek de yerel verileri siler.
 2. **Paket:** `flutter build appbundle --release`
-3. **Gizlilik politikası adresi:** `GIZLILIK_POLITIKASI.md` dosyasının herkese açık GitHub adresi (repo herkese açık olmalı).
+3. **Gizlilik politikası adresi:** `GIZLILIK_POLITIKASI.md` dosyasının herkese açık GitHub adresi (`lib/app/project_links.dart`; repo herkese açık olmalı).
 4. **Resmi kurum beyanı:** Play Console'da uygulamanın bir devlet kurumuna ait olmadığı seçilir. Açıklama metnindeki "resmi değildir" cümlesi ve resmi site bağlantıları kaldırılmaz. Adda, simgede ve ekran görüntülerinde kurum logosu veya "resmi" sözü kullanılmaz.
 5. **Ekran görüntüleri:** yalnızca sahte kişi, plaka ve adresle çekilir.
 6. Yeni kişisel geliştirici hesabında önce kapalı test gerekir (12 kişi, 14 gün; güncel kural Play Console'da görünür).
@@ -37,5 +39,6 @@ Form gönderilmeden önce Google'ın o günkü tanımlarıyla karşılaştırıl
 
 - Google Play Services ve ML Kit yoktur; `geocoding` paketi yalnızca Android'in kendi `Geocoder` özelliğini çağırır. `third_party/geolocator_android/DEGISIKLIKLER.md` konum paketindeki farkı anlatır.
 - Plaka modellerinin kaynağı ve lisansı: `assets/models/README.md`
+- **Adres verisi:** `assets/geo/` yalnızca açık veri içerir (OpenStreetMap ODbL; İBB, Kadıköy ve Küçükçekmece CC BY 4.0; ayrıntı: `README.md`). NVİ/UAVT listesi veya izinsiz başka liste eklenmez, adresi de hiçbir metinde önerilmez. NVİ listesi v0.1.0-beta sürümünde ve eski commit'lerde duruyor.
 - Başvuru, repo herkese açılıp sürüm etiketi (`v0.1.0-beta` gibi) konduktan sonra `fdroiddata` deposuna yapılır.
 - Resmi sitelere bağımlılık nedeniyle "Non-Free Network Services" veya "Tethered Network Services" etiketi konabilir.

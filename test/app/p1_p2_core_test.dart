@@ -20,10 +20,21 @@ import 'package:sikayet_uygulamasi/portals/portal_registry.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('S-09: AndroidManifest declares ACCESS_MEDIA_LOCATION', () {
+  // Changed: nothing ever asked the user for ACCESS_MEDIA_LOCATION, so it had
+  // no effect, and the stores forbid permissions that no feature uses.
+  test('S-09: the manifest declares only permissions the app uses', () {
     final manifest =
         File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
-    expect(manifest, contains('android.permission.ACCESS_MEDIA_LOCATION'));
+    final declared = RegExp(
+      r'<uses-permission android:name="android\.permission\.(\w+)" />',
+    ).allMatches(manifest).map((m) => m.group(1)).toSet();
+    expect(declared, {
+      'INTERNET',
+      'ACCESS_FINE_LOCATION',
+      'ACCESS_COARSE_LOCATION',
+      'USE_BIOMETRIC',
+      'CAMERA',
+    });
   });
 
   test('S-26: Info.plist declares camera, photo library, and location usage strings',

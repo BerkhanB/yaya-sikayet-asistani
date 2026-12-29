@@ -320,7 +320,7 @@ void main() {
     editor.geo.findsPlaces = false;
     await tester.enterText(
       find.widgetWithText(TextField, 'Cadde, mahalle veya yer ara'),
-      'ethem efendi',
+      'ethemefendi',
     );
     await tester.runAsync(() async {
       await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -329,7 +329,8 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(
-      find.text('ETHEMEFENDİ CADDESİ, ERENKÖY, KADIKÖY'),
+      // OpenStreetMap, the source of the list, writes two words.
+      find.text('ETHEM EFENDİ CADDESİ, ERENKÖY, KADIKÖY'),
       findsOneWidget,
     );
   });

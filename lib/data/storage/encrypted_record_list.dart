@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,6 +33,9 @@ abstract class EncryptedRecordList<T> {
   String keyOf(T record);
   DateTime approvedAt(T record);
 
+  /// The oldest records above this number are dropped; null keeps all.
+  int? get maxRecords => null;
+
   /// Newest first.
   Future<List<T>> loadAll() async {
     _hasUnreadableData = false;
@@ -59,7 +63,8 @@ abstract class EncryptedRecordList<T> {
   Future<List<T>> record(T record) => _change(
         (all) => all
           ..removeWhere((r) => keyOf(r) == keyOf(record))
-          ..insert(0, record),
+          ..insert(0, record)
+          ..length = math.min(all.length, maxRecords ?? all.length),
       );
 
   Future<List<T>> remove(String key) =>

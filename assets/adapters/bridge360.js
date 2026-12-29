@@ -586,6 +586,7 @@
       return { status: "filled", detail: rawQuery, element: visibleWrap };
     }
 
+    const before = getUiSelectSelectedText(ngModelAttr);
     // The page selects the list's search field itself, before and after a choice.
     guide.quiet(visibleWrap);
     if (!openUiSelect(visibleWrap)) {
@@ -594,6 +595,8 @@
 
     // Step A: Read directly rendered choices WITHOUT typing (fixes NİSBETİYE / İ bug!)
     let rows = await waitUiSelectRows(visibleWrap, 14);
+
+    const isWhole = rows.length > 0;
 
     // Step B: Fallback search only if dropdown did not list rows until typed
     if (rows.length === 0) {
@@ -626,11 +629,18 @@
     const match = guide.matchAddress(rawQuery, texts, isStreet);
     if (match.status === "matched") {
       rows[match.index].click();
-      return { status: "filled", detail: match.text, element: visibleWrap };
+      return {
+        status: "filled",
+        detail: match.text,
+        element: visibleWrap,
+        isReplaced: guide.isReplaced(before, texts, match.text),
+        listed: texts,
+        isWhole,
+      };
     }
     // Close the open list, so it does not cover the question about it.
     document.body?.click?.();
-    return guide.unmatched(match, rawQuery, visibleWrap);
+    return { ...guide.unmatched(match, rawQuery, visibleWrap), listed: texts, isWhole };
   }
 
   async function runAutofill(payload) {
@@ -804,6 +814,7 @@
       if (mahRes.status === "filled" && payload.street) {
         await sleep(850);
         const stRes = await selectUiSelect("form.streetId", payload.street, true);
+        guide.shareStreets(payload, mahRes, stRes);
         record(
           "street",
           "Cadde / Sokak",

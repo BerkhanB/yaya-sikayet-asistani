@@ -141,7 +141,7 @@ class _AddressMapState extends State<AddressMap> {
           children: [
             TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'tr.yaya.sikayet.sikayet_uygulamasi',
+              userAgentPackageName: 'io.github.berkhanb.yayasikayet',
               tileProvider: _tiles,
               tileBuilder: isDark ? darkModeTileBuilder : null,
             ),
