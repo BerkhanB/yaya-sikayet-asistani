@@ -10,6 +10,7 @@ import '../../portals/portal_security_guard.dart';
 import '../shared/app_widgets.dart';
 import 'quick_address.dart';
 import 'quick_parking_steps.dart';
+import 'photo_crop_page.dart';
 import 'quick_photo.dart';
 
 /// Last screen of a complaint: everything that will be sent, one short row for
@@ -61,6 +62,9 @@ class QuickCheckView extends StatefulWidget {
   final VoidCallback onEditTime;
   final VoidCallback onAddPhoto;
   final ValueChanged<QuickPhoto> onRemovePhoto;
+
+  /// Null where photos cannot be cropped.
+  final Future<void> Function(QuickPhoto, CropFrame)? onCropPhoto;
   final VoidCallback onEditTopic;
   final VoidCallback onEditAddress;
 
@@ -106,6 +110,7 @@ class QuickCheckView extends StatefulWidget {
     required this.onEditTime,
     required this.onAddPhoto,
     required this.onRemovePhoto,
+    required this.onCropPhoto,
     required this.onEditTopic,
     required this.onEditAddress,
     required this.onEditPortals,
@@ -395,8 +400,14 @@ class _QuickCheckViewState extends State<QuickCheckView> {
     final text = Theme.of(context).textTheme;
     final photos = widget.photos;
     final onEditTime = widget.canEditIncident ? widget.onEditTime : null;
+    final crop = widget.canEditIncident ? widget.onCropPhoto : null;
     Widget thumbnail(QuickPhoto photo) => _PhotoThumbnail(
           photo: photo,
+          onOpen: () => openQuickPhoto(
+            context,
+            photo.bytes,
+            crop: crop == null ? null : (frame) => crop(photo, frame),
+          ),
           onRemove: widget.canEditIncident
               ? () => widget.onRemovePhoto(photo)
               : null,
@@ -790,7 +801,9 @@ class _QuickCheckViewState extends State<QuickCheckView> {
           '${portals.length} ayrı başvuru, sırayla açılır.',
         if (widget.onMainRoad &&
             portals.any((p) => p.role == PortalRole.metropolitanMunicipality))
-          'Ana arter: büyükşehir belediyesi sorumlu',
+          widget.template.isDistrictMatter(widget.draft.selectedSubOptionId)
+              ? 'Ana arter: büyükşehir belediyesi de yetkili olabilir'
+              : 'Ana arter: büyükşehir belediyesi sorumlu',
         if (!_hasAddress) 'Kurum adresle belirlenecek',
       ].join('\n'),
       action: 'Değiştir',
@@ -860,15 +873,34 @@ class _QuickCheckViewState extends State<QuickCheckView> {
 
 class _PhotoThumbnail extends StatelessWidget {
   final QuickPhoto photo;
+  final VoidCallback onOpen;
   final VoidCallback? onRemove;
 
-  const _PhotoThumbnail({required this.photo, required this.onRemove});
+  const _PhotoThumbnail({
+    required this.photo,
+    required this.onOpen,
+    required this.onRemove,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        PhotoThumb(bytes: photo.bytes, label: 'Eklenen fotoğraf'),
+        Padding(
+          // The button to remove it must leave the middle free for opening.
+          padding: onRemove == null
+              ? EdgeInsets.zero
+              : const EdgeInsets.only(top: 12, right: 12),
+          child: Semantics(
+            container: true,
+            button: true,
+            hint: 'Büyütmek için dokunun',
+            child: InkWell(
+              onTap: onOpen,
+              child: PhotoThumb(bytes: photo.bytes, label: 'Eklenen fotoğraf'),
+            ),
+          ),
+        ),
         if (onRemove != null)
           Positioned(
             top: 0,

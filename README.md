@@ -31,7 +31,7 @@ Android 7 ve üzeri, 64 bit telefonlar içindir (son yıllarda çıkanların ner
   - **WhatsApp hatları:** İBB 153 ve 6 ilçe (metin hazırlanır, kullanıcı gönderir)
   - CAPTCHA doğrulaması ve son gönderim her zaman kullanıcı tarafından tamamlanır; WebView yalnızca resmi HTTPS alan adlarında otomatik doldurma yapar.
 - **17 Yaya Öncelikli Mevzuat Şablonu:** `assets/templates/pedestrian_templates.json` içinde belediye dilekçesi ve 112 kısa ihbar metni ayrı üretilir, kurum bazlı nihai karakter sınırları gönderim öncesinde doğrulanır.
-- **Fotoğrafla Hızlı Şikayet:** Ana sayfadaki kamera düğmesi veya paylaşılan fotoğraf; plaka bulunursa "Hatalı Park" konusu önerilir, ardından konu, adres, kurum ve metnin ayrı ayrı değiştirilebildiği tek kontrol ekranı. Fotoğraf yoksa "Fotoğrafsız bildir" aynı ekranı konu seçiminden başlatır.
+- **Fotoğrafla Hızlı Şikayet:** Ana sayfadaki kamera düğmesi veya paylaşılan fotoğraf; plaka bulunursa "Hatalı Park" konusu önerilir, ardından konu, adres, kurum ve metnin ayrı ayrı değiştirilebildiği tek kontrol ekranı. Fotoğraf yoksa "Fotoğrafsız bildir" aynı ekranı konu seçiminden başlatır. Çekilen fotoğraf telefonun galerisine kaydedilir, gönderilmeden önce kırpılabilir ve eski bir şikayet yeniden kullanılırken fotoğrafları da gelir.
 - **Cihaz Üzerinde Plaka Tanıma & Doğrulama:** Açık kaynak modeller (FastALPR, ONNX Runtime) + etkileşimli araç/plaka yakınlaştırma ekranı (Web hafif modunda manuel giriş).
 - **Olay + Çoklu Kurum Geçmişi & Atıf:** Aynı olay altında 112 ve belediye başvurularının ayrı takip no/metin kaydı ve önceki açık başvurulara tek dokunuşla resmi atıf.
 

@@ -19,7 +19,7 @@ Aşağıdakiler yalnızca cihazınızda, AES-256-GCM ile şifreli saklanır:
 - KVKK onay kayıtlarınız ve onayladığınız adres adları
 - Doldurduğunuz belediye veya 112 formunun, seçilen mahalle için gösterdiği sokak adları (en çok 60 mahalle)
 
-Galeriden seçtiğiniz fotoğraf kopyalanmaz. Uygulamanın kamerasıyla çektiğiniz veya başka uygulamadan paylaştığınız fotoğrafın bir kopyası uygulamanın kendi alanında tutulur. Veriler bulut yedeğine alınmaz ve siz silene kadar telefonda kalır. "Geçmişi yedekle" düğmesi, sizin onayınızla şikayet geçmişini şifresiz olarak panoya kopyalar.
+Fotoğraflar telefonunuzun galerisinde durur, uygulama yalnızca bağlantısını saklar. Uygulamanın kamerasıyla çektiğiniz fotoğraf galeriye kaydedilir. Başka uygulamadan paylaştığınız veya kırptığınız fotoğraf, başvuru kaydedilirken galeriye yeni bir fotoğraf olarak eklenir; asıl fotoğraf değişmez. Telefonunuz galerinizi yedekliyorsa bu fotoğraflar da diğerleri gibi yedeklenir. Galeriye kaydedilemeyen fotoğrafın (Android 10'dan eski telefonlar ve uygulamanın eski sürümlerindeki kayıtlar dahil) bir kopyası uygulamanın kendi alanında tutulur. Uygulamanın kendi verileri bulut yedeğine alınmaz ve siz silene kadar telefonda kalır. "Geçmişi yedekle" düğmesi, sizin onayınızla şikayet geçmişini şifresiz olarak panoya kopyalar.
 
 ### Resmi formda yazdıklarınızın okunması
 
@@ -57,7 +57,7 @@ Seçtiğiniz fotoğrafın içinde çekim yeri ve zamanı varsa bunlar da telefon
 
 ## Silme ve haklarınız
 
-Kayıtlı bilgilerinizi uygulamada istediğiniz an görebilir, düzeltebilir ve silebilirsiniz. Ayarlar içindeki "Veri yönetimi" sayfasında "Tüm yerel verileri sil" düğmesi tüm kayıtları, uygulamadaki fotoğraf kopyalarını, şifreleme anahtarını ve site çerezlerini kalıcı olarak siler. Uygulamayı kaldırmak da yerel verileri siler. Resmi kuruma gönderdiğiniz başvuru o kurumdadır; silinmesini kurumdan istemeniz gerekir.
+Kayıtlı bilgilerinizi uygulamada istediğiniz an görebilir, düzeltebilir ve silebilirsiniz. Ayarlar içindeki "Veri yönetimi" sayfasında "Tüm yerel verileri sil" düğmesi tüm kayıtları, uygulamadaki fotoğraf kopyalarını, şifreleme anahtarını ve site çerezlerini kalıcı olarak siler. Galerinizdeki fotoğraflar silinmez; onları galeriden siz silersiniz. Uygulamayı kaldırmak da yerel verileri siler. Resmi kuruma gönderdiğiniz başvuru o kurumdadır; silinmesini kurumdan istemeniz gerekir.
 
 ## Çocuklar
 

@@ -115,9 +115,14 @@ class _HomeShellState extends State<HomeShell> {
     await widget.controller.discardWorkingPhotos(photos);
   }
 
-  void _takePhoto() => _startWith(captureQuickPhoto(context));
+  // Not while a saved complaint is about to open on top.
+  void _takePhoto() {
+    if (!_isOpeningDraft) _startWith(captureQuickPhoto(context));
+  }
 
-  void _pickPhoto() => _startWith(pickQuickPhoto());
+  void _pickPhoto() {
+    if (!_isOpeningDraft) _startWith(pickQuickPhoto());
+  }
 
   void _openSettings() => setState(() {
         _settingsOrigin = _tabIndex;
@@ -134,6 +139,7 @@ class _HomeShellState extends State<HomeShell> {
     List<QuickPhoto> photos = const [],
     SavedDraftEntry? resume,
     ComplaintRecord? reuse,
+    int lostPhotos = 0,
     ComplaintTemplate? topic,
   }) {
     return Navigator.of(context).push<void>(
@@ -143,13 +149,41 @@ class _HomeShellState extends State<HomeShell> {
           photos: photos,
           resume: resume,
           reuse: reuse,
+          lostPhotos: lostPhotos,
           topic: topic,
-          onAddToUnfinished: photos.isEmpty || resume != null
+          onAddToUnfinished: photos.isEmpty || resume != null || reuse != null
               ? null
               : () => _continueUnfinished(adding: photos),
         ),
       ),
     );
+  }
+
+  /// A complaint like an earlier one, with its photos as far as they exist.
+  Future<void> _reuseRecord(ComplaintRecord record) async {
+    if (_isOpeningDraft) return;
+    _isOpeningDraft = true;
+    try {
+      final paths = <String>[];
+      for (final stored in record.photoPaths) {
+        try {
+          final path =
+              await widget.controller.photoStore.workingCopyOf(stored);
+          if (path != null) paths.add(path);
+        } catch (_) {
+          // Counted with the lost ones.
+        }
+      }
+      final photos = await _readPhotos(paths);
+      if (!mounted) return;
+      _startComplaint(
+        photos: photos,
+        reuse: record,
+        lostPhotos: record.photoPaths.length - photos.length,
+      );
+    } finally {
+      _isOpeningDraft = false;
+    }
   }
 
   Future<void> _continueUnfinished({
@@ -310,7 +344,7 @@ class _HomeShellState extends State<HomeShell> {
           _history => HistoryScreen(
               controller: widget.controller,
               unfinished: _buildUnfinished(),
-              onReuseRecord: (record) => _startComplaint(reuse: record),
+              onReuseRecord: _reuseRecord,
             ),
           _ => SettingsScreen(controller: widget.controller),
         },

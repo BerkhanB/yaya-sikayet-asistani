@@ -136,7 +136,10 @@ void main() {
             ),
           );
           expect(text, contains(option.text));
-          expect(text, contains(option.actionText));
+          // Without a plate the text is about one car.
+          final request = option.actionText
+              .replaceAll('{arac:aracın|araçların}', 'aracın');
+          expect(text, contains(request));
           expect(text, isNot(contains('{')));
         }
       }
@@ -341,8 +344,81 @@ void main() {
       expect(text112.contains('HUKUKİ DAYANAK'), isFalse);
 
       expect(textBel, contains('HUKUKİ DAYANAK:'));
-      expect(textBel, contains('Tespit Edilen Araç/Plaka: 34 ABC 123 (beyaz Fiat Egea)'));
+      expect(textBel, contains('34 ABC 123 plakalı beyaz Fiat Egea aracın'));
+      expect('34 ABC 123'.allMatches(textBel), hasLength(1));
+      expect(textBel, isNot(contains('Tespit Edilen')));
       expect(textBel, contains('3071'));
+    });
+
+    test('one car or several: every word about them follows the count', () {
+      String text(String id, List<String> plates, {String? portal}) {
+        final template = templates.firstWhere((t) => t.id == id);
+        return engine.render(
+          template: template,
+          draft: ComplaintDraft(templateId: id, detectedPlates: plates),
+          portalId: portal,
+        );
+      }
+
+      const two = ['34 ABC 123', '06 XY 456'];
+      final parking = templates.where((t) => t.isParkingTemplate);
+      expect(parking, hasLength(3));
+      for (final t in parking) {
+        for (final portal in [null, 'ihbar_112']) {
+          for (final plates in [
+            const <String>[],
+            ['34 ABC 123'],
+          ]) {
+            expect(text(t.id, plates, portal: portal), isNot(contains('araçlar')));
+          }
+          final several = text(t.id, two, portal: portal);
+          expect(several, contains('34 ABC 123, 06 XY 456 plakalı araçların'));
+          expect(several, isNot(matches(RegExp(r'\b[Aa]rac(ın|a)\b'))));
+        }
+      }
+      expect(
+        text('sidewalk_parking_vehicle', two),
+        contains('araçların kaldırılmasını'),
+      );
+      expect(
+        text('sidewalk_parking_vehicle', ['34 ABC 123']),
+        contains('aracın kaldırılmasını'),
+      );
+      expect(text('sidewalk_parking_ramp', two), contains('TALEP: Araçlara idari'));
+      expect(
+        text('sidewalk_parking_ramp', ['34 ABC 123']),
+        contains('TALEP: Araca idari'),
+      );
+    });
+
+    test('no text leaves singular or plural open, as in "plaka(lar)"', () {
+      final ending = RegExp(r'[a-zçğıöşü]\(l[ae]r[ıi]?[a-zçğıöşü]*\)');
+      expect('plaka(lar), kurum(ları), skuter(ler)', contains(ending));
+      final files = [
+        ...Directory('lib').listSync(recursive: true),
+        ...Directory('assets/adapters').listSync(),
+        ...Directory('assets/templates').listSync(),
+      ].whereType<File>();
+      expect(files, isNotEmpty);
+      for (final file in files) {
+        expect(file.readAsStringSync(), isNot(contains(ending)), reason: file.path);
+      }
+    });
+
+    test('building sites are first the district\'s job, also on an ana arter', () {
+      final site = templates
+          .firstWhere((t) => t.id == 'construction_missing_pedestrian_path');
+      // Before a detail is chosen the text is about a building site.
+      expect(site.isDistrictMatter(''), isTrue);
+      expect(site.isDistrictMatter('active_construction'), isTrue);
+      expect(site.isDistrictMatter('demolition_site'), isTrue);
+      // The metropolitan municipality permits digging on its own roads.
+      expect(site.isDistrictMatter('utility_excavation'), isFalse);
+      for (final t in templates.where((t) => t != site)) {
+        for (final id in ['', ...t.subOptions.map((o) => o.id)]) {
+          expect(t.isDistrictMatter(id), isFalse, reason: '${t.id} $id');
+        }
+      }
     });
 
     test('substitutes subOptions for sidewalk vs roadside water pooling', () {

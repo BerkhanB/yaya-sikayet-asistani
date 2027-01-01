@@ -52,6 +52,7 @@ class FreeGeocodingService implements GeocodingService {
         takenAt = _parseExifDateTime(dtStr);
       }
 
+      if (!GeoUtils.isRealPosition(lat, lon)) lat = lon = null;
       return ExifPhotoInfo(latitude: lat, longitude: lon, takenAt: takenAt);
     } catch (_) {
       return const ExifPhotoInfo();
@@ -89,9 +90,7 @@ class FreeGeocodingService implements GeocodingService {
     bool allowExternalService = false,
     bool usePhoneService = false,
   }) async {
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) return null;
-
+    // First the permission, so that the user is asked as soon as it is needed.
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
@@ -100,6 +99,7 @@ class FreeGeocodingService implements GeocodingService {
         permission == LocationPermission.deniedForever) {
       return null;
     }
+    if (!await Geolocator.isLocationServiceEnabled()) return null;
 
     final pos = await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(

@@ -68,8 +68,9 @@ class QuickAddress {
         street: draft.street.trim(),
         doorNo: draft.doorNo.trim(),
         extraAddress: draft.extraAddress.trim(),
-        latitude: draft.latitude,
-        longitude: draft.longitude,
+        // Saved by 0.1.1, a position may be 0, 0.
+        latitude: GeoUtils.isRealPosition(draft.latitude, draft.longitude) ? draft.latitude : null,
+        longitude: GeoUtils.isRealPosition(draft.latitude, draft.longitude) ? draft.longitude : null,
         source: draft.locationSource,
         includeCoordinates: draft.includeCoordinatesInText,
         origin: draft.locationSource == LocationSource.manual
@@ -84,9 +85,9 @@ class QuickAddress {
         street: record.street.trim(),
         doorNo: record.doorNo.trim(),
         extraAddress: record.extraAddress.trim(),
-        latitude: record.latitude,
-        longitude: record.longitude,
-        source: record.latitude != null
+        latitude: GeoUtils.isRealPosition(record.latitude, record.longitude) ? record.latitude : null,
+        longitude: GeoUtils.isRealPosition(record.latitude, record.longitude) ? record.longitude : null,
+        source: GeoUtils.isRealPosition(record.latitude, record.longitude)
             ? LocationSource.gps
             : LocationSource.manual,
         origin: AddressOrigin.previousRecord,

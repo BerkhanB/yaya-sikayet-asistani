@@ -34,6 +34,8 @@ class PlatformIncidentPhotoStore {
   Future<Uint8List?> loadPhoto(String storedPath, {required int maxSide}) async =>
       null;
 
+  Future<String?> workingCopyOf(String storedPath) async => null;
+
   Future<void> releaseLinksExcept(Iterable<String> stored) async {}
 
   List<String> linksOf(Iterable<String> paths) => const [];

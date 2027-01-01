@@ -122,7 +122,7 @@ sikayet_uygulamasi/
 
 ### 4.3 `ComplaintDraft` (Hazırlanan Şikayet)
 - `templateId` (konu seçilmeden saklanan fotoğraflı taslakta boş), `selectedPortals`
-- `photoPaths` (yerel görsel yolları)
+- `photoPaths` (yerel çalışma dosyaları; galeri bağlantısı varsa klasör adı taşır, bkz. `GalleryPhotos.linkOf`)
 - `latitude`, `longitude`, `locationSource` (`exif` | `gps` | `manual`)
 - `city`, `district`, `neighborhood`, `street`, `doorNo`, `extraAddress`
 - `plateCandidates` (`List<PlateCandidate>`; kaynak fotoğraf ve kullanıcı onayı taşır) — metne yalnızca onaylananlar (`detectedPlates`) girer
@@ -132,7 +132,7 @@ sikayet_uygulamasi/
 - `renderedDescription` (belediye metni) ve `portalDescriptions` (kuruma özel metin); ikisi de kullanıcı tarafından düzenlenebilir
 
 ### 4.4 `ComplaintRecord` & `PortalSubmission` (Olay + Kurum Başvuruları)
-- `ComplaintRecord` (Olay): `id`, `createdAt`, `observedAt`, `templateId`, `templateTitle`, `category`, `latitude`, `longitude`, `city`, `district`, `neighborhood`, `street`, `doorNo`, `extraAddress`, `plates`, `description`, `photoPaths` (galerideki aslına `content://` bağlantısı veya uygulamadaki tek kopya; cihaz-yerel, JSON dışa/içe aktarmada şeritlenir ve `SafePathValidator` ile doğrulanır), `referencedRecordIds`
+- `ComplaintRecord` (Olay): `id`, `createdAt`, `observedAt`, `templateId`, `templateTitle`, `category`, `latitude`, `longitude`, `city`, `district`, `neighborhood`, `street`, `doorNo`, `extraAddress`, `plates`, `description`, `photoPaths` (galerideki fotoğrafa `content://` bağlantısı; uygulama kamerasının çekimi hemen, paylaşılan veya kırpılan fotoğraf başvuru kaydedilirken galeriye eklenir, yalnızca bu yapılamazsa (Android 10 öncesi) uygulamada tek kopya. "Yeniden kullan" fotoğrafların geçici kopyasını yeni şikayete taşır; cihaz-yerel, JSON dışa/içe aktarmada şeritlenir ve `SafePathValidator` ile doğrulanır), `referencedRecordIds`
 - `submissions` (`List<PortalSubmission>`): Tek olay altında her kurumun ayrı başvurusu (`portalId`, `trackingNumber`, `status` [`draft` | `submitted` | `resolved`], `submittedAt`, `submittedDescription` — kuruma gönderilen nihai metin ayrı saklanır)
 
 ---

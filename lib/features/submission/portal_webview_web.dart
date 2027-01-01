@@ -94,8 +94,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   Future<void> _confirmExit() async {
     final confirmed = await confirmPortalExit(
       context,
-      someAlreadySaved:
-          _completedPortalIds.isNotEmpty && _remainingPortalIds.isNotEmpty,
+      unsent: _completedPortalIds.isEmpty ? 0 : _remainingPortalIds.length,
     );
     if (!confirmed || !mounted) return;
     Navigator.of(context).pop(
@@ -164,68 +163,71 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       onPopInvokedWithResult: (didPop, _) async {
         if (!didPop) await _confirmExit();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(
-            '${portal.displayName} (${_index + 1}/${widget.portals.length})',
-          ),
-        ),
-        body: AppPageBody(
-          bottom: FilledButton(
-            onPressed: () => _saveToHistory(ComplaintStatus.submitted),
-            child: Text(
-              _index + 1 < widget.portals.length
-                  ? 'Gönderdim — Sıradaki kuruma geç'
-                  : 'Gönderdim — Geçmişe kaydet',
+      child: MessagePlace(
+        hasButton: true,
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(
+              '${portal.displayName} (${_index + 1}/${widget.portals.length})',
             ),
           ),
-          children: [
-            if (widget.portals.length > 1)
-              PortalProgress(portals: widget.portals, current: _index),
-            if (_saveError case final error?)
-              NoticeCard(tone: NoticeTone.error, title: error),
-            if (portal.warning case final warning?)
-              NoticeCard(tone: NoticeTone.attention, title: warning),
-            NoticeCard(
-              text: portal.isWhatsAppChannel
-                  ? portal.humanStepNote
-                  : 'Web hafif modu: Tarayıcı güvenlik kısıtı nedeniyle resmi formlara otomatik doldurma yalnızca Android/iOS uygulamasında çalışır. Metni tek tıkla kopyalayıp resmi portalı yeni sekmede açabilirsiniz.',
-            ),
-            if (copySnippets.isNotEmpty) CopySnippetChips(copySnippets),
-            const PageQuestion('Hazırlanan şikayet metni'),
-            TextFrame(_summary),
-            FilledButton.icon(
-              onPressed: _copyDescription,
-              icon: const Icon(Icons.copy),
-              label: const Text('Metni kopyala'),
-            ),
-            OutlinedButton.icon(
-              onPressed: _openPortal,
-              icon: Icon(
-                portal.isWhatsAppChannel
-                    ? Icons.chat_outlined
-                    : Icons.open_in_new,
-              ),
-              label: Text(
-                portal.isWhatsAppChannel
-                    ? "WhatsApp'ı aç"
-                    : '${portal.shortName} sitesini aç',
+          body: AppPageBody(
+            bottom: FilledButton(
+              onPressed: () => _saveToHistory(ComplaintStatus.submitted),
+              child: Text(
+                _index + 1 < widget.portals.length
+                    ? 'Gönderdim — Sıradaki kuruma geç'
+                    : 'Gönderdim — Geçmişe kaydet',
               ),
             ),
-            if (portal.isWhatsAppChannel)
+            children: [
+              if (widget.portals.length > 1)
+                PortalProgress(portals: widget.portals, current: _index),
+              if (_saveError case final error?)
+                NoticeCard(tone: NoticeTone.error, title: error),
+              if (portal.warning case final warning?)
+                NoticeCard(tone: NoticeTone.attention, title: warning),
+              NoticeCard(
+                text: portal.isWhatsAppChannel
+                    ? portal.humanStepNote
+                    : 'Web hafif modu: Tarayıcı güvenlik kısıtı nedeniyle resmi formlara otomatik doldurma yalnızca Android/iOS uygulamasında çalışır. Metni tek tıkla kopyalayıp resmi portalı yeni sekmede açabilirsiniz.',
+              ),
+              if (copySnippets.isNotEmpty) CopySnippetChips(copySnippets),
+              const PageQuestion('Hazırlanan şikayet metni'),
+              TextFrame(_summary),
+              FilledButton.icon(
+                onPressed: _copyDescription,
+                icon: const Icon(Icons.copy),
+                label: const Text('Metni kopyala'),
+              ),
               OutlinedButton.icon(
-                onPressed: () => _openPortal(includePrefilledText: false),
-                icon: const Icon(Icons.open_in_new),
-                label: const Text('Sohbeti boş aç (bot menüsü)'),
+                onPressed: _openPortal,
+                icon: Icon(
+                  portal.isWhatsAppChannel
+                      ? Icons.chat_outlined
+                      : Icons.open_in_new,
+                ),
+                label: Text(
+                  portal.isWhatsAppChannel
+                      ? "WhatsApp'ı aç"
+                      : '${portal.shortName} sitesini aç',
+                ),
               ),
-            TextField(
-              controller: _trackingCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Takip numarası (isteğe bağlı)',
-                hintText: 'Gönderim sonrası verilen numarayı girebilirsiniz',
+              if (portal.isWhatsAppChannel)
+                OutlinedButton.icon(
+                  onPressed: () => _openPortal(includePrefilledText: false),
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('Sohbeti boş aç (bot menüsü)'),
+                ),
+              TextField(
+                controller: _trackingCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Takip numarası (isteğe bağlı)',
+                  hintText: 'Gönderim sonrası verilen numarayı girebilirsiniz',
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

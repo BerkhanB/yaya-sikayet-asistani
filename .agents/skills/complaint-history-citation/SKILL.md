@@ -17,6 +17,7 @@ Bu skill, kullanıcının geçmiş şikayetlerini cihazında güvenle saklama ve
 - Kurum başvuruları olayın `submissions` listesindedir (`PortalSubmission`: `portalId`, `trackingNumber`, `status` = `draft` | `submitted` | `resolved`, `submittedAt`, `submittedDescription`).
 - Şifreli veri okunamıyorsa üzerine yazılmaz; hata kullanıcıya gösterilir.
 - JSON yedeğe fotoğraf yolu yazılmaz, içe aktarmada kabul edilmez.
+- "Yeniden kullan" eski kaydın fotoğraflarını geçici kopya olarak getirir (`PlatformIncidentPhotoStore.workingCopyOf`); eski kaydın fotoğrafına dokunulmaz. Olay tarihi de eski kayıttan gelir; kullanıcı değiştirmedikçe aynı olaydır ve o kayda atıf kendiliğinden yazılmaz.
 - Kullanıcı kayıtları silebilir, takip numarası ekleyip güncelleyebilir ve geçmişi JSON olarak yedekleyebilir.
 
 ## İlgili Geçmiş Şikayet Eşleştirme Kuralları

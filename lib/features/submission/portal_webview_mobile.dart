@@ -651,8 +651,7 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
   Future<void> _confirmExit() async {
     final confirmed = await confirmPortalExit(
       context,
-      someAlreadySaved:
-          _completedPortalIds.isNotEmpty && _remainingPortalIds.isNotEmpty,
+      unsent: _completedPortalIds.isEmpty ? 0 : _remainingPortalIds.length,
     );
     if (!confirmed || !mounted) return;
     await _syncAndOfferSaveCapturedProfile();
@@ -933,182 +932,185 @@ class _PortalSubmissionScreenState extends State<PortalSubmissionScreen> {
       onPopInvokedWithResult: (didPop, _) async {
         if (!didPop) await _confirmExit();
       },
-      child: Scaffold(
-        resizeToAvoidBottomInset: false,
-        appBar: AppBar(
-          title: Text(
-            '${portal.shortName} (${_portalIndex + 1}/${widget.portals.length})',
-          ),
-          actions: [
-            IconButton(
-              tooltip: 'Metni kopyala',
-              onPressed: _copyDescription,
-              icon: const Icon(Icons.copy),
+      child: MessagePlace(
+        hasButton: portal is WhatsAppPortalAdapter,
+        child: Scaffold(
+          resizeToAvoidBottomInset: false,
+          appBar: AppBar(
+            title: Text(
+              '${portal.shortName} (${_portalIndex + 1}/${widget.portals.length})',
             ),
-            if (showFillButton)
+            actions: [
               IconButton(
-                tooltip: portal.authMode == PortalAuthMode.edevletManual
-                    ? 'Metni doldur'
-                    : 'Tekrar doldur',
-                onPressed: () => _runAutofill(isManualTrigger: true),
-                icon: const Icon(Icons.auto_fix_high),
+                tooltip: 'Metni kopyala',
+                onPressed: _copyDescription,
+                icon: const Icon(Icons.copy),
               ),
-          ],
-        ),
-        body: portal is WhatsAppPortalAdapter
-            ? _buildWhatsAppHandoffBody(portal)
-            : SettledKeyboardSpace(
-                child: Column(
-          children: [
-            for (final notice in <Widget>[
-              if (_saveError case final error?) _buildSaveError(error),
-              if (_securityError case final error?)
-                NoticeCard(tone: NoticeTone.error, text: error),
-              if (_isOnAuthOrigin)
-                NoticeCard(
-                  tone: NoticeTone.attention,
-                  text: (_currentPortal.id == 'edevlet_ebelediye' &&
-                          _currentAuthHost != 'giris.turkiye.gov.tr' &&
-                          _currentAuthHost != 'kimlik.turkiye.gov.tr')
-                      ? 'e-Devlet hizmet sayfasındasınız: alttaki "Uygulamaya Git" butonuna dokunun; e-Belediye açılınca "Yeni Kayıt" ve form otomatik yönlendirilecek.'
-                      : 'Resmi giriş ekranındasınız — uygulama bu sayfaya erişmez. Girişi tamamladıktan sonra hızlı kopyala / doldur aktif olur.',
+              if (showFillButton)
+                IconButton(
+                  tooltip: portal.authMode == PortalAuthMode.edevletManual
+                      ? 'Metni doldur'
+                      : 'Tekrar doldur',
+                  onPressed: () => _runAutofill(isManualTrigger: true),
+                  icon: const Icon(Icons.auto_fix_high),
                 ),
-            ])
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                child: notice,
-              ),
-            Container(
-              width: double.infinity,
-              color: Theme.of(context).colorScheme.surfaceContainer,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (widget.portals.length > 1)
-                    PortalProgress(
-                      portals: widget.portals,
-                      current: _portalIndex,
-                    ),
-                  if (portal.warning case final warning?)
-                    Text(
-                      warning,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                    ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _statusMessage ?? portal.humanStepNote,
-                        ),
-                      ),
-                      if (report?.problem != null)
-                        TextButton(
-                          onPressed: _showProblem,
-                          child: const Text('Göster'),
-                        ),
-                    ],
+            ],
+          ),
+          body: portal is WhatsAppPortalAdapter
+              ? _buildWhatsAppHandoffBody(portal)
+              : SettledKeyboardSpace(
+                  child: Column(
+            children: [
+              for (final notice in <Widget>[
+                if (_saveError case final error?) _buildSaveError(error),
+                if (_securityError case final error?)
+                  NoticeCard(tone: NoticeTone.error, text: error),
+                if (_isOnAuthOrigin)
+                  NoticeCard(
+                    tone: NoticeTone.attention,
+                    text: (_currentPortal.id == 'edevlet_ebelediye' &&
+                            _currentAuthHost != 'giris.turkiye.gov.tr' &&
+                            _currentAuthHost != 'kimlik.turkiye.gov.tr')
+                        ? 'e-Devlet hizmet sayfasındasınız: alttaki "Uygulamaya Git" butonuna dokunun; e-Belediye açılınca "Yeni Kayıt" ve form otomatik yönlendirilecek.'
+                        : 'Resmi giriş ekranındasınız — uygulama bu sayfaya erişmez. Girişi tamamladıktan sonra hızlı kopyala / doldur aktif olur.',
                   ),
-                  if (copySnippets.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    CopySnippetChips(copySnippets),
-                  ],
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      if (showFillButton)
-                        FilledButton.tonalIcon(
-                          onPressed: () => _runAutofill(isManualTrigger: true),
-                          icon: const Icon(Icons.auto_fix_high, size: 18),
-                          label: Text(
-                            portal.authMode == PortalAuthMode.edevletManual
-                                ? 'Metni doldur'
-                                : 'Doldur',
-                          ),
-                        ),
-                      if (showFillButton &&
-                          widget.draft.photoPaths.isNotEmpty &&
-                          !_photosAttachedForCurrentPortal &&
-                          (!const {'cimer', 'ihbar_112', 'edevlet_ebelediye'}
-                                  .contains(portal.id) ||
-                              (report?.fields.any(
-                                    (f) =>
-                                        f.key == 'photo' &&
-                                        f.status != 'skipped',
-                                  ) ??
-                                  false))) ...[
-                        const SizedBox(width: 6),
-                        FilledButton.tonalIcon(
-                          onPressed: () async {
-                            final webController = _webController;
-                            if (webController == null) return;
-                            final currentUrl = await webController.currentUrl();
-                            if (!PortalSecurityGuard.isAllowedUrlString(
-                              currentUrl,
-                              _currentPortal,
-                            )) {
-                              return;
-                            }
-                            await webController.runJavaScript(
-                              'if (window.__sikayetScrollToPhoto) window.__sikayetScrollToPhoto();',
-                            );
-                          },
-                          icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-                          label: Text('Foto (${widget.draft.photoPaths.length})'),
-                        ),
-                      ],
-                      if (showFillButton) const SizedBox(width: 6),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: _promptSaveAndContinue,
-                          icon: const Icon(Icons.check, size: 18),
-                          label: Text(
-                            _isLastPortal
-                                ? 'Gönderdim / Kaydet'
-                                : 'Kaydet ve sonraki',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
+              ])
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: notice,
+                ),
+              Container(
+                width: double.infinity,
+                color: Theme.of(context).colorScheme.surfaceContainer,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (widget.portals.length > 1)
+                      PortalProgress(
+                        portals: widget.portals,
+                        current: _portalIndex,
                       ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            if (_isLoading) const LinearProgressIndicator(minHeight: 2),
-            Expanded(
-              child: _loadError != null
-                  ? AppPageBody(
-                      children: [
-                        NoticeCard(
-                          tone: NoticeTone.error,
-                          title: 'Sayfa açılamadı',
-                          text: _loadError,
-                          actions: [
-                            FilledButton(
-                              onPressed: () {
-                                setState(() {
-                                  _loadError = null;
-                                  _isLoading = true;
-                                  _hasAutoFilledForCurrent = false;
-                                });
-                                _ensureWebController().loadRequest(
-                                  Uri.parse(portal.entryUrl),
-                                );
-                              },
-                              child: const Text('Yeniden dene'),
+                    if (portal.warning case final warning?)
+                      Text(
+                        warning,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              color: Theme.of(context).colorScheme.error,
                             ),
-                          ],
+                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _statusMessage ?? portal.humanStepNote,
+                          ),
+                        ),
+                        if (report?.problem != null)
+                          TextButton(
+                            onPressed: _showProblem,
+                            child: const Text('Göster'),
+                          ),
+                      ],
+                    ),
+                    if (copySnippets.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      CopySnippetChips(copySnippets),
+                    ],
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        if (showFillButton)
+                          FilledButton.tonalIcon(
+                            onPressed: () => _runAutofill(isManualTrigger: true),
+                            icon: const Icon(Icons.auto_fix_high, size: 18),
+                            label: Text(
+                              portal.authMode == PortalAuthMode.edevletManual
+                                  ? 'Metni doldur'
+                                  : 'Doldur',
+                            ),
+                          ),
+                        if (showFillButton &&
+                            widget.draft.photoPaths.isNotEmpty &&
+                            !_photosAttachedForCurrentPortal &&
+                            (!const {'cimer', 'ihbar_112', 'edevlet_ebelediye'}
+                                    .contains(portal.id) ||
+                                (report?.fields.any(
+                                      (f) =>
+                                          f.key == 'photo' &&
+                                          f.status != 'skipped',
+                                    ) ??
+                                    false))) ...[
+                          const SizedBox(width: 6),
+                          FilledButton.tonalIcon(
+                            onPressed: () async {
+                              final webController = _webController;
+                              if (webController == null) return;
+                              final currentUrl = await webController.currentUrl();
+                              if (!PortalSecurityGuard.isAllowedUrlString(
+                                currentUrl,
+                                _currentPortal,
+                              )) {
+                                return;
+                              }
+                              await webController.runJavaScript(
+                                'if (window.__sikayetScrollToPhoto) window.__sikayetScrollToPhoto();',
+                              );
+                            },
+                            icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                            label: Text('Foto (${widget.draft.photoPaths.length})'),
+                          ),
+                        ],
+                        if (showFillButton) const SizedBox(width: 6),
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: _promptSaveAndContinue,
+                            icon: const Icon(Icons.check, size: 18),
+                            label: Text(
+                              _isLastPortal
+                                  ? 'Gönderdim / Kaydet'
+                                  : 'Kaydet ve sonraki',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ),
                       ],
-                    )
-                  : WebViewWidget(controller: _ensureWebController()),
-            ),
-          ],
-        ),
+                    ),
+                  ],
+                ),
               ),
+              if (_isLoading) const LinearProgressIndicator(minHeight: 2),
+              Expanded(
+                child: _loadError != null
+                    ? AppPageBody(
+                        children: [
+                          NoticeCard(
+                            tone: NoticeTone.error,
+                            title: 'Sayfa açılamadı',
+                            text: _loadError,
+                            actions: [
+                              FilledButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _loadError = null;
+                                    _isLoading = true;
+                                    _hasAutoFilledForCurrent = false;
+                                  });
+                                  _ensureWebController().loadRequest(
+                                    Uri.parse(portal.entryUrl),
+                                  );
+                                },
+                                child: const Text('Yeniden dene'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      )
+                    : WebViewWidget(controller: _ensureWebController()),
+              ),
+            ],
+          ),
+                ),
+        ),
       ),
     );
   }

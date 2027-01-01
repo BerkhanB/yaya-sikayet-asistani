@@ -25,6 +25,9 @@ class TemplateEngine {
     dotAll: true,
   );
 
+  /// `{arac:aracın|araçların}`: the word for one car, or for several.
+  static final _byCarCount = RegExp(r'\{arac:([^|{}]*)\|([^|{}]*)\}');
+
   Future<List<ComplaintTemplate>> loadTemplates() async {
     final raw = await rootBundle.loadString(templatesAssetPath);
     final decoded = jsonDecode(raw) as List<dynamic>;
@@ -103,24 +106,14 @@ class TemplateEngine {
         .toList();
     final cleanVehicle = draft.vehicleDescription.trim();
 
-    final String plakalarSatiri;
-    if (cleanPlates.isNotEmpty && cleanVehicle.isNotEmpty) {
-      plakalarSatiri =
-          'Tespit Edilen Araç/Plaka: ${cleanPlates.join(', ')} ($cleanVehicle)\n\n';
-    } else if (cleanPlates.isNotEmpty) {
-      plakalarSatiri = 'Tespit Edilen Plaka(lar): ${cleanPlates.join(', ')}\n\n';
-    } else if (cleanVehicle.isNotEmpty) {
-      plakalarSatiri = 'Araç Bilgisi: $cleanVehicle\n\n';
-    } else {
-      plakalarSatiri = '';
-    }
-
     // "… aracın park ettiğini gördüm".
+    final severalCars = cleanPlates.length > 1;
+    final aracin = severalCars ? 'araçların' : 'aracın';
     final String aracinIfadesi;
     if (cleanPlates.isNotEmpty && cleanVehicle.isNotEmpty) {
-      aracinIfadesi = '${cleanPlates.join(', ')} plakalı $cleanVehicle aracın';
+      aracinIfadesi = '${cleanPlates.join(', ')} plakalı $cleanVehicle $aracin';
     } else if (cleanPlates.isNotEmpty) {
-      aracinIfadesi = '${cleanPlates.join(', ')} plakalı aracın';
+      aracinIfadesi = '${cleanPlates.join(', ')} plakalı $aracin';
     } else if (cleanVehicle.isNotEmpty) {
       aracinIfadesi = '$cleanVehicle aracın';
     } else {
@@ -179,7 +172,6 @@ class TemplateEngine {
         .replaceAll('{koordinat}', koordinat)
         .replaceAll('{tarih_saat}', tarihSaat)
         .replaceAll('{plakalar}', cleanPlates.join(', '))
-        .replaceAll('{plakalar_satiri}', plakalarSatiri)
         .replaceAll('{arac_bilgisi}', cleanVehicle)
         .replaceAll('{aracin_ifadesi}', aracinIfadesi)
         .replaceAll('{alt_secenek}', altSecenek)
@@ -188,7 +180,8 @@ class TemplateEngine {
         .replaceAll('{kullanici_notu_satiri}', kullaniciNotuSatiri)
         .replaceAll('{kullanici_notu_inline}', kullaniciNotuInline)
         .replaceAll('{onceki_sikayetler}', citation)
-        .replaceAll('{onceki_sikayetler_satiri}', oncekiSatiri);
+        .replaceAll('{onceki_sikayetler_satiri}', oncekiSatiri)
+        .replaceAllMapped(_byCarCount, (m) => m[severalCars ? 2 : 1]!);
 
     // Strip any unrecognised placeholders defensively and collapse extra blank lines.
     text = text.replaceAll(RegExp(r'\{[a-zA-Z0-9_]+\}'), '');

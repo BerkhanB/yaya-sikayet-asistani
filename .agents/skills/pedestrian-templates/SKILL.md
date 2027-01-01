@@ -25,11 +25,11 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
 - `{konum_satiri}` — Otomatik birleştirilmiş konum; geçerli EXIF/GPS koordinatı varsa ve `includeCoordinatesInText` açıksa sonuna `(GPS: 41.07895, 29.01194)` eklenir
 - `{il}`, `{ilce}`, `{mahalle}`, `{sokak}`, `{adres_detay}`, `{koordinat}` — Tekil konum bileşenleri
 - `{tarih_saat}` — Bildirim / fotoğraf çekim tarih-saati (`GG.AA.YYYY SS:DD`)
-- `{plakalar_satiri}` — Varsa `"Tespit Edilen Plaka(lar): ...\n\n"` bloğu (yoksa boş)
+- `{arac:aracın|araçların}` — Plaka sayısına göre tekil veya çoğul yazım (birden çok plakada ikincisi)
 - `{kullanici_notu_satiri}` — Varsa `"Ek Açıklama: ...\n\n"` bloğu (yoksa boş)
 - `{onceki_sikayetler_satiri}` — Varsa `CitationFormatter` resmi atıf bloğu (yoksa boş)
 - `{plakalar}`, `{kullanici_notu}`, `{onceki_sikayetler}` — Satır sonu eklemeden ham metin karşılıkları
-- `{aracin_ifadesi}` — Plaka ve opsiyonel marka/renk birleşimi (ör. `34 ABC 123 plakalı beyaz Egea aracın` / `34 ABC 123 plakalı aracın` / `bir aracın`)
+- `{aracin_ifadesi}` — Plaka ve opsiyonel marka/renk birleşimi (ör. `34 ABC 123 plakalı beyaz Egea aracın` / `34 ABC 123 plakalı aracın` / `bir aracın`; birden çok plakada `… plakalı araçların`). Plaka metinde yalnızca burada geçer; ayrı "Tespit edilen plaka" satırı yazılmaz
 - `{arac_bilgisi}` — Opsiyonel araç marka/renk ham metni
 - `{alt_secenek}` — Şablon içi seçili `subOptions` metni (`ihbar_112` için varsa `shortText`)
 - `{talep_aksiyonu}` — Seçili `subOptions` girdisinin `actionText` metni (her seçeneğin talebi farklıysa); kullanan şablonda her seçenekte `actionText` zorunlu, kullanmayanda yazılmaz
@@ -42,6 +42,10 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
 **Kısa metin (`TemplateEngine.shortText`):** Az yer olan formlara (e-Devlet e-Belediye, 500 karakter) `bodyTemplate`, `HUKUKİ DAYANAK` bölümü, 3071 atfı, ilçe/il ve koordinat olmadan gider. Şablona ayrıca yazılmaz; yeni konuda sığdığını `quick_flow_test.dart` denetler.
 
 **Uygulamada kalan bilgiler:** `subOptions[].safetyAlert` (beklenemeyecek tehlikede kimin aranacağı) ve `authorityNote` (kurum seçiminde kimin sorumlu olduğu) yalnızca ekranda görünür, başvuru metnine girmez.
+
+**Tekil / çoğul:** "plaka(lar)", "kurum(lar)" gibi parantezli ek hiçbir metinde kullanılmaz; sayı biliniyorsa ona göre yazılır, bilinmiyorsa yalın tekil yeter (`template_and_matcher_test.dart` denetler).
+
+**Ana arterde ilçenin işi:** `subOptions[].isDistrictMatter: true` olan ayrıntı (bina inşaatı, yıkım) için ana arterde önce ilçe, ardından büyükşehir belediyesi önerilir; denetim ruhsatı veren idarededir (3194 m. 32, 34), kaldırım işgaline büyükşehir de bakabilir. Altyapı kazısı ana arter kuralına uyar.
 
 **Büyükşehir olmayan iller (`elsewhere`):** Metinde 5216, UKOME veya AYKOME geçiyorsa `elsewhere` o parçanın büyükşehirsiz illerdeki karşılığını verir (ör. 5393 m. 15/p). Anahtar, `bodyTemplate` içindeki metnin aynısı olmalıdır.
 
@@ -65,7 +69,7 @@ Bu skill, yaya öncelikli hazır şikayet şablonlarının tutarlı, resmi, huku
   "keywords": ["kaldırım", "araba", "araç", "park", "hatalı park", "plaka"],
   "subOptions": [{"id": "on_sidewalk", "label": "Kaldırım üzerinde", "text": "yaya kaldırımı üzerine", "shortText": "yaya kaldırımı üzerine"}],
   "portalBodyTemplates": {"ihbar_112": "..."},
-  "bodyTemplate": "OLAY: ...\n\nHUKUKİ DAYANAK: (1) ...; (2) ....\n\n{plakalar_satiri}{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: ...",
+  "bodyTemplate": "OLAY: ...\n\nHUKUKİ DAYANAK: (1) ...; (2) ....\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: ...",
   "optionalPromptHint": "Kaldırıma park eden araç için kısa 112 ihbarı ve resmi belediye başvurusu."
 }
 ```

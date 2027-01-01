@@ -47,14 +47,12 @@ abstract final class AppTheme {
         titleTextStyle: base.textTheme.titleLarge
             ?.copyWith(fontSize: 20, color: colors.onSurface),
       ),
-      // Above the main button at the bottom, so it can be tapped again at once.
+      // Low on the page; see MessagePlace for pages with a button there.
       snackBarTheme: const SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        insetPadding: EdgeInsets.fromLTRB(
-          AppSpacing.page,
-          AppSpacing.gap,
-          AppSpacing.page,
-          84,
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: AppSpacing.page,
+          vertical: AppSpacing.gap,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(

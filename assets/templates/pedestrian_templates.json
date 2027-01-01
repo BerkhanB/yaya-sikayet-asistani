@@ -33,27 +33,27 @@
         "label": "Kaldırım üzerinde",
         "text": "yaya kaldırımı üzerine",
         "shortText": "yaya kaldırımı üzerine",
-        "actionText": "aracın kaldırılmasını"
+        "actionText": "{arac:aracın|araçların} kaldırılmasını"
       },
       {
         "id": "on_pedestrian_way",
         "label": "Yaya yolunda",
         "text": "yaya yoluna",
         "shortText": "yaya yoluna",
-        "actionText": "aracın kaldırılmasını"
+        "actionText": "{arac:aracın|araçların} kaldırılmasını"
       },
       {
         "id": "chronic_needs_bollard",
         "label": "Sürekli park (duba gerekli)",
         "text": "sürekli ihlal yaşanan yaya kaldırımı üzerine",
         "shortText": "yaya kaldırımı üzerine",
-        "actionText": "aracın kaldırılmasını, bu nokta için koruyucu duba planlanmasını"
+        "actionText": "{arac:aracın|araçların} kaldırılmasını, bu nokta için koruyucu duba planlanmasını"
       }
     ],
     "portalBodyTemplates": {
       "ihbar_112": "{konum_satiri} adresinde, {tarih_saat} tarihinde {aracin_ifadesi} {alt_secenek} park ettiğini ve yaya geçişini engellediğini gördüm. {kullanici_notu_inline}Gerekli trafik işleminin yapılmasını arz ederim."
     },
-    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {aracin_ifadesi} {alt_secenek} park ettiğini ve yaya geçişini kapattığını gördüm; yayaların taşıt yoluna inme riski oluşmuştur.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 61/n ve Karayolları Trafik Yön. m. 115, 119 (yaya yoluna park yasağı ve çekiciyle kaldırma); (2) Belediye Zabıta Yön. m. 10/1-ç-6 ve 5326 s. K. m. 38 (kaldırım işgaline işlem); (3) Yaya Yolları Yön. m. 4/6, m. 15/2 (TS 12716 koruyucu önlem).\n\n{plakalar_satiri}{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ekiplerince idari işlem yapılıp {talep_aksiyonu} ve 3071 s. K. m. 7 uyarınca bilgi verilmesini talep ederim.",
+    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {aracin_ifadesi} {alt_secenek} park ettiğini ve yaya geçişini kapattığını gördüm; yayaların taşıt yoluna inme riski oluşmuştur.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 61/n ve Karayolları Trafik Yön. m. 115, 119 (yaya yoluna park yasağı ve çekiciyle kaldırma); (2) Belediye Zabıta Yön. m. 10/1-ç-6 ve 5326 s. K. m. 38 (kaldırım işgaline işlem); (3) Yaya Yolları Yön. m. 4/6, m. 15/2 (TS 12716 koruyucu önlem).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ekiplerince idari işlem yapılıp {talep_aksiyonu} ve 3071 s. K. m. 7 uyarınca bilgi verilmesini talep ederim.",
     "optionalPromptHint": "Kaldırıma veya yaya yoluna park eden araç için 112 kısa ihbarı ve belediye/zabıta başvurusu."
   },
   {
@@ -102,7 +102,7 @@
     "portalBodyTemplates": {
       "ihbar_112": "{konum_satiri} adresinde, {tarih_saat} tarihinde {aracin_ifadesi} {alt_secenek} park ederek engelli ve bebek arabası geçişini kapattığını gördüm. {kullanici_notu_inline}Gerekli trafik işleminin yapılmasını arz ederim."
     },
-    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {aracin_ifadesi} {alt_secenek} park ettiğini; engelli, yaşlı ve bebek arabalı yayaların geçişini kapattığını gördüm.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 61/c, n ve Karayolları Trafik Yön. m. 115, 119 (geçiş yolu/yaya yoluna park yasağı ve kaldırma); (2) Belediye Zabıta Yön. m. 10/1-ç-6 (engelli geçişini araçla işgal edene 5326 işlemi ve otoparka çekme); (3) 5378 s. Engelliler K. m. 7 ve Geçici m. 2 (kesintisiz erişilebilirlik).\n\n{plakalar_satiri}{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Araca idari işlem uygulanıp derhal kaldırılmasını, geçişin fiziki engelleyicilerle korunmasını ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {aracin_ifadesi} {alt_secenek} park ettiğini; engelli, yaşlı ve bebek arabalı yayaların geçişini kapattığını gördüm.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 61/c, n ve Karayolları Trafik Yön. m. 115, 119 (geçiş yolu/yaya yoluna park yasağı ve kaldırma); (2) Belediye Zabıta Yön. m. 10/1-ç-6 (engelli geçişini araçla işgal edene 5326 işlemi ve otoparka çekme); (3) 5378 s. Engelliler K. m. 7 ve Geçici m. 2 (kesintisiz erişilebilirlik).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: {arac:Araca|Araçlara} idari işlem uygulanıp derhal kaldırılmasını, geçişin fiziki engelleyicilerle korunmasını ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
     "optionalPromptHint": "Engelli rampası veya hissedilebilir yüzey önüne park eden araç için acil 112 ve zabıta başvurusu."
   },
   {
@@ -150,7 +150,7 @@
     "portalBodyTemplates": {
       "ihbar_112": "{konum_satiri} adresinde, {tarih_saat} tarihinde {aracin_ifadesi} {alt_secenek} park ederek yaya geçişini ve görüş açısını kapattığını gördüm. {kullanici_notu_inline}Gerekli trafik işleminin yapılmasını arz ederim."
     },
-    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {aracin_ifadesi} {alt_secenek} park ederek yaya geçişini ve trafik görüş açısını tehlikeye düşürdüğünü gördüm.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 60/c-d-f ve m. 61/a-e (yaya geçidi, kavşak 5 m, durak 15 m park yasağı); (2) Karayolları Trafik Yön. m. 115, 119 (yasak parkta çekiciyle kaldırma); (3) Belediye Zabıta Yön. m. 10/1-ç-6 ve 2918 s. KTK m. 10/b (durak/geçit denetimi ve eksik işaretleme).\n\n{plakalar_satiri}{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta denetimiyle aracın kaldırılmasını, geçit çizgisi/levhası eksikse tamamlanmasını ve 3071 s. K. m. 7 gereğince sonucun bildirilmesini talep ederim.",
+    "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {aracin_ifadesi} {alt_secenek} park ederek yaya geçişini ve trafik görüş açısını tehlikeye düşürdüğünü gördüm.\n\nHUKUKİ DAYANAK: (1) 2918 s. KTK m. 60/c-d-f ve m. 61/a-e (yaya geçidi, kavşak 5 m, durak 15 m park yasağı); (2) Karayolları Trafik Yön. m. 115, 119 (yasak parkta çekiciyle kaldırma); (3) Belediye Zabıta Yön. m. 10/1-ç-6 ve 2918 s. KTK m. 10/b (durak/geçit denetimi ve eksik işaretleme).\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta denetimiyle {arac:aracın|araçların} kaldırılmasını, geçit çizgisi/levhası eksikse tamamlanmasını ve 3071 s. K. m. 7 gereğince sonucun bildirilmesini talep ederim.",
     "optionalPromptHint": "Yaya geçidi, kavşak veya durak önüne park eden araç için 112 ve belediye başvurusu."
   },
   {
@@ -232,12 +232,14 @@
       {
         "id": "active_construction",
         "label": "İnşaat şantiyesi",
-        "text": "devam eden inşaat çalışması"
+        "text": "devam eden inşaat çalışması",
+        "isDistrictMatter": true
       },
       {
         "id": "demolition_site",
         "label": "Bina yıkım / dönüşüm",
-        "text": "bina yıkım / kentsel dönüşüm çalışması"
+        "text": "bina yıkım / kentsel dönüşüm çalışması",
+        "isDistrictMatter": true
       },
       {
         "id": "utility_excavation",
@@ -246,6 +248,7 @@
       }
     ],
     "bodyTemplate": "OLAY: {konum_satiri} adresinde, {tarih_saat} tarihinde {alt_secenek} nedeniyle kaldırımın kapatıldığını ve güvenli yaya geçiş koridoru bırakılmadığını gördüm; taşıt yoluna inme riski oluşmaktadır.\n\nHUKUKİ DAYANAK: (1) 3194 s. İmar K. m. 34 ve 2918 s. KTK m. 13/d (kaldırım işgali yasağı, perde, gece aydınlatma ve güvenli geçiş); (2) Yaya Yolları Yön. m. 16 (net yürüme <150 cm ise alternatif güzergâh; uygun koşullarda ≥150 cm aydınlatılmış korumalı geçit); (3) 5326 s. K. m. 38/2 ve Binaların Yıkılması Yön. m. 9.\n\n{kullanici_notu_satiri}{onceki_sikayetler_satiri}TALEP: Zabıta ve yapı kontrol ekiplerince denetimle korumalı geçit tesisini, yaptırımı ve 3071 s. K. m. 7 gereğince bilgi verilmesini talep ederim.",
+    "authorityNote": "Bina inşaatını ve yıkımını ruhsatı veren belediye denetler; büyükşehirlerde bu, ana arterde de çoğunlukla ilçe belediyesidir. Ana arterdeki kaldırım işgaline ve altyapı kazılarına büyükşehir belediyesi de bakar.",
     "optionalPromptHint": "İnşaat, yıkım veya kazı şantiyesi önünde güvenli yaya geçidi eksikliği için acil zabıta ve yapı kontrol başvurusu."
   },
   {
@@ -275,7 +278,7 @@
       {
         "id": "parked_scooters",
         "label": "Kaldırıma park edilen skuterler",
-        "text": "kaldırım ve engelli geçişini kapatacak şekilde park edilen elektrikli skuter(ler)"
+        "text": "kaldırım ve engelli geçişini kapatacak şekilde park edilen elektrikli skuter"
       },
       {
         "id": "riding_on_sidewalk",

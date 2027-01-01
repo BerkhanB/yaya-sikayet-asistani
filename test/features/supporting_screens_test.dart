@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sikayet_uygulamasi/app/app_controller.dart';
+import 'package:sikayet_uygulamasi/app/app_theme.dart';
 import 'package:sikayet_uygulamasi/data/history/history_search.dart';
 import 'package:sikayet_uygulamasi/data/storage/secure_kv_store.dart';
 import 'package:sikayet_uygulamasi/domain/models/complaint_draft.dart';
@@ -11,6 +12,7 @@ import 'package:sikayet_uygulamasi/main.dart';
 import 'package:sikayet_uygulamasi/portals/portal_adapter.dart';
 import 'package:sikayet_uygulamasi/portals/portal_description.dart';
 import 'package:sikayet_uygulamasi/portals/portal_registry.dart';
+import 'package:sikayet_uygulamasi/features/shared/app_widgets.dart';
 import 'package:sikayet_uygulamasi/features/shared/dialogs.dart';
 import 'package:sikayet_uygulamasi/features/submission/portal_submission_parts.dart';
 
@@ -149,6 +151,65 @@ void main() {
     await tester.enterText(find.byType(TextField), 'yok böyle bir şey');
     await tester.pumpAndSettle();
     expect(find.text('Uygun kayıt yok'), findsOneWidget);
+  });
+
+  testWidgets('a message is low on the page, but never over the main button',
+      (tester) async {
+    Future<Rect> message(Widget Function(Widget show) page) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: AppTheme.light,
+          home: page(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showMessage(context, 'Kaydedildi.'),
+                child: const Text('Göster'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Göster'));
+      await tester.pumpAndSettle();
+      return tester.getRect(
+        find.ancestor(
+          of: find.text('Kaydedildi.'),
+          matching: find.byType(Material),
+        ).first,
+      );
+    }
+
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    final plain = await message(
+      (show) => AppPage(title: 'Sayfa', children: [show]),
+    );
+    expect(screen.height - plain.bottom, inInclusiveRange(0, 24));
+
+    final withButton = await message(
+      (show) => AppPage(
+        title: 'Sayfa',
+        bottom: FilledButton(onPressed: () {}, child: const Text('Kaydet')),
+        children: [show],
+      ),
+    );
+    final button = tester.getRect(find.widgetWithText(FilledButton, 'Kaydet'));
+    expect(button.top - withButton.bottom, inInclusiveRange(0, 36));
+
+    // The start page: just above the round camera button.
+    final home = await message(
+      (show) => Scaffold(
+        body: show,
+        floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+        floatingActionButton: const SizedBox.square(
+          dimension: 76,
+          child: FloatingActionButton(onPressed: null),
+        ),
+        bottomNavigationBar: const SizedBox(height: 80),
+      ),
+    );
+    final camera = tester.getRect(find.byType(FloatingActionButton));
+    expect(camera.top - home.bottom, inInclusiveRange(0, 24));
   });
 
   testWidgets('a message with a button goes away by itself', (tester) async {

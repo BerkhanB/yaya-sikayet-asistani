@@ -16,7 +16,7 @@ class DataPage extends StatelessWidget {
       context,
       title: 'Tüm yerel veriler silinsin mi?',
       message:
-          'Kişisel profiliniz, şifreleme anahtarınız, tüm şikayet geçmişiniz ve kaydedilmiş olay fotoğrafları bu cihazdan kalıcı olarak silinecek.',
+          'Kişisel profiliniz, şifreleme anahtarınız, tüm şikayet geçmişiniz ve uygulamadaki fotoğraf kopyaları bu cihazdan kalıcı olarak silinecek. Galerinizdeki fotoğraflar silinmez.',
       yes: 'Hepsini sil',
       no: 'İptal',
     );

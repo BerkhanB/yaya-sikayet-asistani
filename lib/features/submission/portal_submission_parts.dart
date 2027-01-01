@@ -11,20 +11,21 @@ import '../shared/dialogs.dart';
 
 // Parts that the Android/iOS and the web version of the portal screen share.
 
-/// True when the user wants to leave the portal screen.
+/// True when the user wants to leave the portal screen. [unsent]: institutions
+/// still to come after at least one was saved, otherwise 0.
 Future<bool> confirmPortalExit(
   BuildContext context, {
-  required bool someAlreadySaved,
+  required int unsent,
 }) async =>
     await askYesNo(
       context,
-      title: someAlreadySaved
+      title: unsent > 0
           ? 'Gönderimden çıkılsın mı?'
           : 'Portal ekranından çıkılsın mı?',
-      message: someAlreadySaved
-          ? 'Kalan kurum(lar) henüz kaydedilmedi. Çıkarsanız taslağınız ve fotoğraflarınız kalan kurum(lar) için korunacak ve aynı olayla devam edebileceksiniz.'
+      message: unsent > 0
+          ? 'Kalan ${unsent == 1 ? 'kurum' : 'kurumlar'} henüz kaydedilmedi. Çıkarsanız taslağınız ve fotoğraflarınız kalan ${unsent == 1 ? 'kurum' : 'kurumlar'} için korunacak ve aynı olayla devam edebileceksiniz.'
           : 'Bu başvuru henüz geçmişe kaydedilmedi. Çıkmak istediğinize emin misiniz?',
-      yes: someAlreadySaved ? 'Taslağı koruyarak çık' : 'Çık',
+      yes: unsent > 0 ? 'Taslağı koruyarak çık' : 'Çık',
       no: 'Kal',
     ) ??
     false;

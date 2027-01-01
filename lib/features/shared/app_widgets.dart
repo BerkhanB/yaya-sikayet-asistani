@@ -86,6 +86,34 @@ class AppPageBody extends StatelessWidget {
       );
 }
 
+/// Goes around a [Scaffold]. Messages appear at its lower edge; where
+/// [hasButton] the main button is there, they stay just above it, so that it
+/// can be tapped again at once.
+class MessagePlace extends StatelessWidget {
+  final bool hasButton;
+  final Widget child;
+
+  const MessagePlace({super.key, required this.hasButton, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        snackBarTheme: theme.snackBarTheme.copyWith(
+          insetPadding: EdgeInsets.fromLTRB(
+            AppSpacing.page,
+            AppSpacing.gap,
+            AppSpacing.page,
+            hasButton ? 84 : AppSpacing.gap,
+          ),
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
 /// A page of its own with a title and [AppPageBody].
 class AppPage extends StatelessWidget {
   final String title;
@@ -104,15 +132,18 @@ class AppPage extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: SafeArea(
-          top: false,
-          child: AppPageBody(
-            top: top,
-            bottom: bottom,
-            nextStep: nextStep,
-            children: children,
+  Widget build(BuildContext context) => MessagePlace(
+        hasButton: bottom != null,
+        child: Scaffold(
+          appBar: AppBar(title: Text(title)),
+          body: SafeArea(
+            top: false,
+            child: AppPageBody(
+              top: top,
+              bottom: bottom,
+              nextStep: nextStep,
+              children: children,
+            ),
           ),
         ),
       );

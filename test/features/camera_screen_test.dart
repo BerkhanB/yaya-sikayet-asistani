@@ -8,10 +8,16 @@ import 'package:sikayet_uygulamasi/features/quick/quick_capture_mobile.dart';
 
 /// A phone with one camera. Like CameraX, two open cameras disturb each other,
 /// and one that never started cannot be released.
-class _FakeCamera extends CameraPlatform {
+class FakeCamera extends CameraPlatform {
   /// Waits like the question for the camera permission.
   final permission = Completer<void>();
   Object? failure;
+
+  /// File the next shot is said to be in.
+  String? shot;
+
+  @override
+  Future<XFile> takePicture(int cameraId) async => XFile(shot!);
   int _lastId = 0;
   int mostOpen = 0;
   final open = <int>{};
@@ -82,8 +88,8 @@ class _FakeCamera extends CameraPlatform {
 
 void main() {
   // Made inside the test, so that it uses the clock of the test.
-  _FakeCamera installCamera() {
-    final camera = _FakeCamera();
+  FakeCamera installCamera() {
+    final camera = FakeCamera();
     CameraPlatform.instance = camera;
     return camera;
   }

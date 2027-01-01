@@ -48,6 +48,13 @@ class GeoUtils {
     'YOKUSU': 'YOKUSU',
   };
 
+  /// False without a position, and for 0, 0: Android blanks out the position in
+  /// photos it hands to apps.
+  static bool isRealPosition(double? latitude, double? longitude) =>
+      latitude != null &&
+      longitude != null &&
+      (latitude != 0 || longitude != 0);
+
   /// Calculates great-circle distance in meters using the Haversine formula.
   static double haversineDistanceMeters(
     double lat1,

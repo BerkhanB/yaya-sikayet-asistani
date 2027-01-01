@@ -20,6 +20,7 @@ import '../shared/keyboard.dart';
 import '../settings/identity_page.dart';
 import '../shared/pick_date_time.dart';
 import '../submission/submission_launcher.dart';
+import 'photo_crop_page.dart';
 import 'quick_address.dart';
 import 'quick_address_editor.dart';
 import 'quick_capture_factory.dart';
@@ -44,8 +45,10 @@ class QuickComplaintScreen extends StatefulWidget {
   /// Unfinished complaint to continue.
   final SavedDraftEntry? resume;
 
-  /// Earlier complaint whose topic and place are used again.
+  /// Earlier complaint whose topic and place are used again; [photos] are then
+  /// its photos, and [lostPhotos] of them could not be found any more.
   final ComplaintRecord? reuse;
+  final int lostPhotos;
 
   /// Topic chosen on the start screen.
   final ComplaintTemplate? topic;
@@ -59,6 +62,7 @@ class QuickComplaintScreen extends StatefulWidget {
     this.photos = const [],
     this.resume,
     this.reuse,
+    this.lostPhotos = 0,
     this.topic,
     this.onAddToUnfinished,
   });
@@ -75,6 +79,13 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
   /// Photos already searched for plates, and ones the user added at the end.
   final Set<QuickPhoto> _read = {};
   final Set<QuickPhoto> _addedLater = {};
+
+  /// Photos whose plates have already been offered, or need not be.
+  final Set<QuickPhoto> _searched = {};
+
+  /// Working copies from before a crop. They go on leaving, not earlier: a
+  /// clean-up would give up access to the other photos of this complaint.
+  final List<String> _replaced = [];
   bool _isReading = false;
 
   /// Plates found may be offered; not in a saved complaint, which has its own.
@@ -235,19 +246,31 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
 
   void _reuse(ComplaintRecord record) {
     _startAtCheck(record.templateId, '');
+    // The same incident may go to another institution; the user changes the
+    // date when it is a new one.
+    _observedAt = record.observedAt;
+    _observedAtEdited = true;
     // An earlier car's plate must be confirmed again before it is used.
     _plates = [for (final p in record.plates) PlateCandidate(plate: p)];
     _portalIds = record.submissions.isEmpty
         ? null
         : record.submissions.map((s) => s.portalId).toList();
     _useKnownAddress(QuickAddress.ofRecord(record));
+    _readPlates();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _autosave();
-      showMessage(context, 
-        'Önceki kaydın konusu ve adresi alındı. Yeni olay için güncel fotoğraf ekleyin.',
-      );
+      showMessage(context, _reuseMessage());
     });
+  }
+
+  String _reuseMessage() {
+    final photo = _photos.length > 1 ? 'fotoğrafları' : 'fotoğrafı';
+    final taken = _photos.isEmpty
+        ? 'Önceki kaydın konusu, adresi ve tarihi alındı. Yeni bir olaysa tarihi değiştirin ve fotoğraf ekleyin.'
+        : 'Önceki kaydın konusu, adresi, tarihi ve $photo alındı. Yeni bir olaysa tarihi ve $photo değiştirin.';
+    final lost = widget.lostPhotos;
+    return lost == 0 ? taken : '$taken $lost eski fotoğraf eklenemedi.';
   }
 
   void _useKnownAddress(QuickAddress address) {
@@ -277,10 +300,12 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     if (_isReading) return;
     _isReading = true;
     final found = <DetectedPlateBox, QuickPhoto>{};
+    final searched = <QuickPhoto>[];
     while (_template?.requiresPlate ?? true) {
       final photo = _photos.where((p) => !_read.contains(p)).firstOrNull;
       if (photo == null) break;
       _read.add(photo);
+      searched.add(photo);
       try {
         final boxes = await _controller.detectPlateBoxesFromPath(photo.path);
         for (final box in boxes) {
@@ -300,6 +325,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       _prominent = PhotoTriage.prominentPlates(_boxes.keys);
       _offerPlate();
       if (_template?.requiresPlate ?? false) _offerAddedPlates(found);
+      _searched.addAll(searched);
     });
     _autosave();
   }
@@ -385,6 +411,15 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       _locationPolicy = policy;
       _isLocating = false;
     });
+  }
+
+  Future<void> _retryLocation() async {
+    await _findLocation();
+    if (!mounted || _isLocating || _location != null) return;
+    showMessage(
+      context,
+      'Konum alınamadı. Telefonun konumunu ve uygulamanın konum iznini kontrol edin.',
+    );
   }
 
   QuickAddress _addressOf(ResolvedAddress found) => QuickAddress.found(
@@ -564,6 +599,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
           city: draft.city,
           district: draft.district,
           onMainRoad: _isOnMainRoad,
+          subOptionId: _subOptionId,
         ),
         onMainRoad: _isOnMainRoad,
         isParking: _template!.isParkingTemplate,
@@ -665,6 +701,37 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     }
   }
 
+  /// Puts the cropped photo where [photo] was. Its plates stay as they are;
+  /// address and time do not change.
+  Future<void> _cropPhoto(QuickPhoto photo, CropFrame frame) async {
+    final cropped = await cropQuickPhoto(photo, frame);
+    final index = _photos.indexOf(photo);
+    if (!mounted || index < 0) {
+      await _controller.discardWorkingPhotos([cropped.path]);
+      return;
+    }
+    _replaced.add(photo.path);
+    setState(() {
+      _photos[index] = cropped;
+      // Plates not offered yet are offered for the new photo instead.
+      if (_addedLater.remove(photo) && !_searched.contains(photo)) {
+        _addedLater.add(cropped);
+      }
+      _boxes.removeWhere((_, source) => source == photo);
+      _prominent = PhotoTriage.prominentPlates(_boxes.keys);
+      if (!_boxes.containsKey(_currentBox)) _currentBox = null;
+      _plates = [
+        for (final p in _plates)
+          p.sourcePhotoPath == photo.path
+              ? p.copyWith(sourcePhotoPath: cropped.path)
+              : p,
+      ];
+    });
+    _autosave();
+    // Not waited for: reading may take longer than the user wants to look.
+    unawaited(_readPlates());
+  }
+
   /// Corrects [current], or adds one more plate when it is null.
   Future<void> _editPlate([PlateCandidate? current]) async {
     final photo =
@@ -720,6 +787,11 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
     await _change(() => onSaved(text));
   }
 
+  /// The reused complaint itself, as long as its date stays: it does not show
+  /// that the problem went on.
+  bool _isSameIncident(ComplaintRecord record) =>
+      record.id == widget.reuse?.id && record.observedAt == _observedAt;
+
   /// [cite] mentions every related record, or none; by default the chosen ones.
   ComplaintDraft? _buildDraft({bool? cite, bool withEditedTexts = true}) {
     final template = _template;
@@ -735,7 +807,9 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       userNote: _note,
       address: _address,
       cites: (match) =>
-          cite ?? _citeChoices[match.record.id] ?? match.isSameProblem,
+          cite ??
+          _citeChoices[match.record.id] ??
+          (match.isSameProblem && !_isSameIncident(match.record)),
       portalIds: _portalIds,
       editedTexts: withEditedTexts ? _editedTexts : const {},
     );
@@ -797,9 +871,12 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       }
       _controller.releaseDraftSlot(this);
     }
-    if (keep == null) {
-      _controller.discardWorkingPhotos([for (final p in _photos) p.path]);
-    }
+    final unneeded = [
+      if (keep == null)
+        for (final p in _photos) p.path,
+      ..._replaced,
+    ];
+    if (unneeded.isNotEmpty) _controller.discardWorkingPhotos(unneeded);
     Navigator.of(context).pop();
   }
 
@@ -894,26 +971,29 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
         if (!didPop) _back();
       },
       child: StillWhenCovered(
-        child: Scaffold(
-        appBar: AppBar(
-          leading: BackButton(onPressed: _back),
-          title: Text(
-            switch (_stage) {
-              _Stage.topics => 'Yeni şikayet',
-              _Stage.parking => 'Hatalı park',
-              _Stage.check => 'Başvuruyu kontrol edin',
+        child: MessagePlace(
+          hasButton: _stage == _Stage.check,
+          child: Scaffold(
+          appBar: AppBar(
+            leading: BackButton(onPressed: _back),
+            title: Text(
+              switch (_stage) {
+                _Stage.topics => 'Yeni şikayet',
+                _Stage.parking => 'Hatalı park',
+                _Stage.check => 'Başvuruyu kontrol edin',
+              },
+            ),
+          ),
+          body: SafeArea(
+            top: false,
+            child: switch (_stage) {
+              _Stage.topics => _buildTopics(),
+              _Stage.parking => _buildParking(),
+              _Stage.check => _buildCheck(),
             },
           ),
         ),
-        body: SafeArea(
-          top: false,
-          child: switch (_stage) {
-            _Stage.topics => _buildTopics(),
-            _Stage.parking => _buildParking(),
-            _Stage.check => _buildCheck(),
-          },
         ),
-      ),
       ),
     );
   }
@@ -1086,6 +1166,9 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
       onEditTime: _editTime,
       onAddPhoto: _addPhoto,
       onRemovePhoto: _removePhoto,
+      onCropPhoto: canCropPhotos && !PlatformCapabilities.isWeb
+          ? _cropPhoto
+          : null,
       onEditTopic: _editTopic,
       onEditAddress: _editAddress,
       onEditPortals: available.isEmpty ? null : () => _editPortals(draft),
@@ -1094,7 +1177,7 @@ class _QuickComplaintScreenState extends State<QuickComplaintScreen> {
         _subOptionId = id;
       }),
       onAllowAddressLookup: _allowAddressLookup,
-      onRetryLocation: _findLocation,
+      onRetryLocation: _retryLocation,
       onConfirmAddress: () => setState(() => _addressConfirmed = true),
       onCite: (recordId, cite) => _change(
         () => _citeChoices[recordId] = cite,

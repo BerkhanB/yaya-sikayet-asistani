@@ -60,6 +60,7 @@ class QuickDraftBuilder {
                   city: city,
                   district: district,
                   onMainRoad: place.isOnMainRoad(controller.addressDirectory),
+                  subOptionId: subOptionId,
                 )),
       photoPaths: photoPaths,
       latitude: place.latitude,

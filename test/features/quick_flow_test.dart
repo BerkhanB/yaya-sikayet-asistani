@@ -69,6 +69,9 @@ class _FakeGeo implements GeocodingService {
   final List<DateTime?> nextTakenAt = [];
   int gpsCalls = 0;
 
+  /// The phone gives no position, e.g. without permission.
+  bool hasGps = true;
+
   ResolvedAddress _address(bool allowed, LocationSource source) => allowed
       ? ResolvedAddress(
           latitude: 41.0766,
@@ -103,6 +106,7 @@ class _FakeGeo implements GeocodingService {
     bool usePhoneService = false,
   }) async {
     gpsCalls++;
+    if (!hasGps) return null;
     return _address(allowExternalService, LocationSource.gps);
   }
 
@@ -1079,6 +1083,21 @@ void main() {
     expect(find.text('Engelli rampasına park'), findsNWidgets(2));
   });
 
+  testWidgets('trying again asks the phone and says when it has no position',
+      (tester) async {
+    final app = await _start(tester, takenAt: _justNow);
+    app.geo.hasGps = false;
+    await app.sharePhoto(tester);
+    await _chooseTopicByName(tester, 'Masa, tabela veya eşya işgali');
+    expect(app.geo.gpsCalls, 1);
+    await _unfold(tester, 'Tekrar dene');
+    expect(app.geo.gpsCalls, 2);
+    expect(find.textContaining('uygulamanın konum iznini'), findsOneWidget);
+    app.geo.hasGps = true;
+    await _unfold(tester, 'Tekrar dene');
+    expect(find.text('Adres bulunamadı'), findsNothing);
+  });
+
   testWidgets('old photo without location never uses GPS or the home address',
       (tester) async {
     final app = await _start(
@@ -1298,7 +1317,7 @@ void main() {
     final draft = (await _prepared(tester, app)).draft;
     expect(draft.detectedPlates, ['34 ABC 123', '06 XY 456']);
     final text = draft.descriptionForPortal('ihbar_112');
-    expect(text, contains('34 ABC 123, 06 XY 456 plakalı Beyaz Renault aracın'));
+    expect(text, contains('34 ABC 123, 06 XY 456 plakalı Beyaz Renault araçların'));
   });
 
   testWidgets('each related open record can be left out of the text',
@@ -1419,6 +1438,33 @@ void main() {
       ['besiktas_bel'],
     );
     expect(find.textContaining('Ana arter: büyükşehir'), findsNothing);
+  });
+
+  testWidgets('on an ana arter a building site goes to the district first, then to İBB',
+      (tester) async {
+    final app = await _start(tester, takenAt: _justNow);
+    app.geo.street = 'NİSBETİYE CADDESİ';
+    await app.sharePhoto(tester);
+    await _chooseTopicByName(tester, 'İnşaatta yaya yolu yok');
+    Future<List<String>> portals() async =>
+        (await _prepared(tester, app)).draft.selectedPortals;
+
+    await _unfold(tester, 'İnşaat şantiyesi');
+    expect(await portals(), ['besiktas_bel', 'ibb_whatsapp']);
+    expect(find.textContaining('de yetkili olabilir'), findsOneWidget);
+    await _edit(tester, 'Kurumu değiştir');
+    expect(find.text('Önerilen'), findsNWidgets(2));
+    // Saving would make it the user's own choice.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    // The chosen detail opens the list again.
+    await _unfold(tester, 'İnşaat şantiyesi');
+    await _unfold(tester, 'Bina yıkım / dönüşüm');
+    expect(await portals(), ['besiktas_bel', 'ibb_whatsapp']);
+    await _unfold(tester, 'Bina yıkım / dönüşüm');
+    await _unfold(tester, 'Altyapı / kazı çalışması');
+    expect(await portals(), ['ibb_whatsapp']);
+    expect(find.textContaining('Ana arter: büyükşehir'), findsOneWidget);
   });
 
   testWidgets('every text fits the short form of e-Devlet', (tester) async {

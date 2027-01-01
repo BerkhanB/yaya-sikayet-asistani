@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:camera/camera.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/app_theme.dart';
 import '../../core/platform/file_bytes_factory.dart';
 import '../../data/storage/gallery_photos_mobile.dart';
+import '../shared/app_widgets.dart';
 import '../shared/dialogs.dart';
+import 'photo_crop_page.dart';
 import 'quick_photo.dart';
 
 /// Opens the in-app camera and returns the photo the user took or picked.
@@ -23,6 +27,27 @@ Future<QuickPhoto?> pickQuickPhoto() async {
   final bytes = await readLocalFileBytes(path);
   if (bytes == null) throw StateError('Picked photo cannot be read');
   return QuickPhoto(path: path, bytes: bytes);
+}
+
+/// Cutting is done by the Android side.
+bool get canCropPhotos => GalleryPhotos.isSupported;
+
+/// The part of [photo] inside [frame], as a new photo.
+Future<QuickPhoto> cropQuickPhoto(QuickPhoto photo, CropFrame frame) async {
+  final path = await GalleryPhotos.crop(
+    photo.path,
+    left: frame.left,
+    top: frame.top,
+    width: frame.width,
+    height: frame.height,
+  );
+  final bytes = path == null ? null : await readLocalFileBytes(path);
+  if (bytes == null) throw StateError('Photo cannot be cropped');
+  return QuickPhoto(
+    path: path!,
+    bytes: bytes,
+    fromInAppCamera: photo.fromInAppCamera,
+  );
 }
 
 class QuickCameraScreen extends StatefulWidget {
@@ -147,9 +172,39 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
       showMessage(context, 'Fotoğraf okunamadı. Lütfen tekrar deneyin.');
       return;
     }
+    var used = path;
+    if (fromCamera) {
+      used = await _addToGallery(path);
+      if (!mounted) return;
+    }
     Navigator.of(context).pop(
-      QuickPhoto(path: path, bytes: bytes, fromInAppCamera: fromCamera),
+      QuickPhoto(path: used, bytes: bytes, fromInAppCamera: fromCamera),
     );
+  }
+
+  /// A shot belongs in the gallery right away, also when the complaint is
+  /// thrown away. Returns the file to go on with; the shot is never lost.
+  Future<String> _addToGallery(String path) async {
+    if (!GalleryPhotos.isSupported) return path;
+    final String? saved;
+    try {
+      saved = await GalleryPhotos.save(path);
+    } catch (_) {
+      if (mounted) {
+        showMessage(
+          context,
+          'Fotoğraf galeriye kaydedilemedi, şikayetinizde duruyor.',
+        );
+      }
+      return path;
+    }
+    if (saved == null) return path;
+    try {
+      await File(path).delete();
+    } catch (_) {
+      // Android empties its cache folder by itself, too.
+    }
+    return saved;
   }
 
   Future<void> _guarded(Future<void> Function() action) async {
@@ -199,73 +254,76 @@ class _QuickCameraScreenState extends State<QuickCameraScreen>
     final camera = _camera;
     return Theme(
       data: AppTheme.dark,
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(
+      child: MessagePlace(
+        hasButton: true,
+        child: Scaffold(
           backgroundColor: Colors.black,
-          title: const Text('Fotoğraf çekin'),
-          actions: [
-            if (camera != null)
-              IconButton(
-                tooltip: _torchOn ? 'Işığı kapat' : 'Işığı aç',
-                onPressed: _toggleTorch,
-                icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
-              ),
-          ],
-        ),
-        body: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              Expanded(
-                child: Center(
-                  child: switch ((camera, _cameraError)) {
-                    (final camera?, _) => CameraPreview(camera),
-                    (_, final error?) => Padding(
-                        padding: const EdgeInsets.all(32),
-                        child: Text(
-                          error,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
-                    _ => const CircularProgressIndicator(),
-                  },
+          appBar: AppBar(
+            backgroundColor: Colors.black,
+            title: const Text('Fotoğraf çekin'),
+            actions: [
+              if (camera != null)
+                IconButton(
+                  tooltip: _torchOn ? 'Işığı kapat' : 'Işığı aç',
+                  onPressed: _toggleTorch,
+                  icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.page,
-                  vertical: AppSpacing.gap,
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: IconButton.outlined(
-                        tooltip: 'Galeriden seç',
-                        style: IconButton.styleFrom(
-                          fixedSize: const Size.square(56),
-                          shape: RoundedRectangleBorder(
-                            borderRadius:
-                                BorderRadius.circular(AppSpacing.controlRadius),
-                          ),
-                        ),
-                        onPressed: _isBusy ? null : _pickFromGallery,
-                        icon: const Icon(Icons.photo_library_outlined),
-                      ),
-                    ),
-                    _ShutterButton(
-                      onPressed: _isBusy || camera == null ? null : _shoot,
-                    ),
-                  ],
-                ),
-              ),
             ],
+          ),
+          body: SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                Expanded(
+                  child: Center(
+                    child: switch ((camera, _cameraError)) {
+                      (final camera?, _) => CameraPreview(camera),
+                      (_, final error?) => Padding(
+                          padding: const EdgeInsets.all(32),
+                          child: Text(
+                            error,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                      _ => const CircularProgressIndicator(),
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.page,
+                    vertical: AppSpacing.gap,
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: IconButton.outlined(
+                          tooltip: 'Galeriden seç',
+                          style: IconButton.styleFrom(
+                            fixedSize: const Size.square(56),
+                            shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(AppSpacing.controlRadius),
+                            ),
+                          ),
+                          onPressed: _isBusy ? null : _pickFromGallery,
+                          icon: const Icon(Icons.photo_library_outlined),
+                        ),
+                      ),
+                      _ShutterButton(
+                        onPressed: _isBusy || camera == null ? null : _shoot,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

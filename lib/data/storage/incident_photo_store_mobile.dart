@@ -19,14 +19,16 @@ class PhotoPersistResult {
   });
 }
 
-/// Keeps what an earlier complaint needs to show its photos. A photo chosen from
-/// the gallery is only linked; one that exists nowhere else (taken with the
-/// app's camera or shared by another app) is copied once.
+/// Keeps what an earlier complaint needs to show its photos: a link to the
+/// photo in the gallery, where one that is not there yet is added. Only where
+/// that is impossible (below Android 10, or it failed) the app keeps one copy.
 ///
 /// Persists those copies inside the app's private non-backed-up documents
 /// directory using RELATIVE paths (S-26 iOS/Android update safety) and reports
 /// copy failures explicitly (S-23).
 class PlatformIncidentPhotoStore {
+  int _reused = 0;
+
   Future<Directory> _baseDir() async => getApplicationDocumentsDirectory();
 
   Future<Directory> _rootDir() async {
@@ -99,6 +101,11 @@ class PlatformIncidentPhotoStore {
             lastErr = 'Fotoğraf dosyası bulunamadı.';
             continue;
           }
+          final added = await _addToGallery(resolvedSrc);
+          if (added != null) {
+            saved.add(added);
+            continue;
+          }
           final ext = resolvedSrc.split('.').last.toLowerCase();
           final relPath = 'incident_photos/$incidentId/photo_${i + 1}.$ext';
           final dstPath =
@@ -125,6 +132,42 @@ class PlatformIncidentPhotoStore {
         error: e.toString(),
       );
     }
+  }
+
+  /// Link of a new gallery copy, or null when none could be made.
+  Future<String?> _addToGallery(String path) async {
+    if (!GalleryPhotos.isSupported) return null;
+    final String? copy;
+    try {
+      copy = await GalleryPhotos.save(path);
+    } catch (_) {
+      return null;
+    }
+    if (copy == null) return null;
+    final link = GalleryPhotos.linkOf(copy);
+    try {
+      // The complaint goes on with the file it has.
+      await deleteTemporary([copy]);
+    } catch (_) {
+      // Android empties its cache folder by itself, too.
+    }
+    return link;
+  }
+
+  /// A temporary photo of a stored one, for a complaint that uses it again;
+  /// null when it no longer exists. The stored one is not touched.
+  Future<String?> workingCopyOf(String storedPath) async {
+    if (SafePathValidator.isGalleryLink(storedPath)) {
+      return GalleryPhotos.isSupported ? GalleryPhotos.open(storedPath) : null;
+    }
+    final path = await resolvePhotoPath(storedPath);
+    if (path == null || !File(path).existsSync()) return null;
+    final temp = (await getTemporaryDirectory()).path;
+    final ext = path.split('.').last.toLowerCase();
+    final name = 'reuse_${DateTime.now().microsecondsSinceEpoch}_${_reused++}';
+    final target = '$temp${Platform.pathSeparator}$name.$ext';
+    await File(path).copy(target);
+    return target;
   }
 
   Future<void> deleteIncidentPhotos(String incidentId) async {

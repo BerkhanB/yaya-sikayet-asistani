@@ -401,7 +401,7 @@ void main() {
 
     // Old photo is not attached, and old plate appears ONLY as unverified (not auto-inserted into text!)
     expect(
-      find.textContaining('Yeni olay için güncel fotoğraf ekleyin'),
+      find.textContaining('Yeni bir olaysa tarihi değiştirin ve fotoğraf ekleyin'),
       findsOneWidget,
     );
     expect(find.text('34 OLD 999'), findsOneWidget);

@@ -49,6 +49,10 @@ class TemplateSubOption {
   /// Shown when the danger cannot wait for a written complaint.
   final String safetyAlert;
 
+  /// First the district's job on an ana arter as well, e.g. a building site:
+  /// whoever gave the permit inspects it.
+  final bool isDistrictMatter;
+
   const TemplateSubOption({
     required this.id,
     required this.label,
@@ -56,6 +60,7 @@ class TemplateSubOption {
     this.shortText = '',
     this.actionText = '',
     this.safetyAlert = '',
+    this.isDistrictMatter = false,
   });
 
   factory TemplateSubOption.fromJson(Map<String, dynamic> json) {
@@ -66,6 +71,7 @@ class TemplateSubOption {
       shortText: (json['shortText'] ?? '') as String,
       actionText: (json['actionText'] ?? '') as String,
       safetyAlert: (json['safetyAlert'] ?? '') as String,
+      isDistrictMatter: (json['isDistrictMatter'] ?? false) as bool,
     );
   }
 }
@@ -144,6 +150,10 @@ class ComplaintTemplate {
       defaultPortals.any((id) => id != 'ihbar_112');
 
   bool get prefersMetropolitan => defaultPortals.contains(kMetropolitanPortal);
+
+  /// See [TemplateSubOption.isDistrictMatter].
+  bool isDistrictMatter(String subOptionId) =>
+      resolveSubOption(subOptionId)?.isDistrictMatter ?? false;
 
   bool get isParkingTemplate => groupIds.contains('hatali_park');
 

@@ -318,6 +318,53 @@ void main() {
     expect(defaults(['ihbar_112'], onMainRoad: true), ['ihbar_112']);
   });
 
+  test('a building site on an ana arter: first the district, then İBB', () {
+    const site = ComplaintTemplate(
+      id: 'site',
+      title: 'x',
+      shortTitle: 'x',
+      category: 'x',
+      defaultPortals: ['besiktas_bel'],
+      besiktasContentType: 'ŞİKAYET',
+      requiresPlate: false,
+      keywords: [],
+      bodyTemplate: 'x',
+      optionalPromptHint: '',
+      subOptions: [
+        TemplateSubOption(
+          id: 'building',
+          label: 'x',
+          text: 'x',
+          isDistrictMatter: true,
+        ),
+        TemplateSubOption(id: 'digging', label: 'x', text: 'x'),
+      ],
+    );
+    List<String> defaults(
+      String subOptionId, {
+      required bool onMainRoad,
+      String district = 'BEŞİKTAŞ',
+    }) =>
+        PortalRegistry().resolveDefaultPortalIds(
+          template: site,
+          city: 'İSTANBUL',
+          district: district,
+          onMainRoad: onMainRoad,
+          subOptionId: subOptionId,
+        );
+    expect(
+      defaults('building', onMainRoad: true),
+      ['besiktas_bel', 'ibb_whatsapp'],
+    );
+    expect(defaults('building', onMainRoad: false), ['besiktas_bel']);
+    expect(defaults('digging', onMainRoad: true), ['ibb_whatsapp']);
+    // Adalar has no form of its own: İBB is not listed twice.
+    expect(
+      defaults('building', onMainRoad: true, district: 'ADALAR'),
+      ['ibb_whatsapp'],
+    );
+  });
+
   test('traffic lights go to the metropolitan municipality first', () {
     const signalTemplate = ComplaintTemplate(
       id: 'signal',
