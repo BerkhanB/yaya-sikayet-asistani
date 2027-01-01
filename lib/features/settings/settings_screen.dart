@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_controller.dart';
+import '../../app/app_icon_settings.dart';
+import '../../app/app_theme.dart';
 import '../../app/project_links.dart';
 import '../../core/platform/platform_capabilities.dart';
 import '../home/how_it_works.dart';
@@ -45,7 +47,9 @@ class SettingsScreen extends StatelessWidget {
             (
               Icons.contrast,
               'Görünüm',
-              'Açık veya koyu',
+              controller.appIcon.value == null
+                  ? 'Açık veya koyu'
+                  : 'Açık veya koyu, uygulama simgesi',
               _LookPage(controller: controller),
             ),
             (
@@ -103,8 +107,46 @@ class _LookPage extends StatelessWidget {
               ],
             ),
           ),
+          ValueListenableBuilder(
+            valueListenable: controller.appIcon,
+            builder: (context, chosen, _) => chosen == null
+                ? const SizedBox.shrink()
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: AppSpacing.gap),
+                      const PartHeader('Uygulama simgesi'),
+                      RowsCard(
+                        rows: [
+                          for (final icon in AppIcon.values)
+                            ListTile(
+                              leading: Image.asset(icon.asset, width: 48),
+                              title: Text(icon.label),
+                              selected: icon == chosen,
+                              trailing: icon == chosen
+                                  ? const Icon(Icons.check)
+                                  : null,
+                              onTap: () => _selectIcon(context, icon),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Değişiklik birkaç saniye sürebilir. Simge ana ekrandan kaybolursa uygulama listesinden yeniden ekleyin.',
+                      ),
+                    ],
+                  ),
+          ),
         ],
       );
+
+  Future<void> _selectIcon(BuildContext context, AppIcon icon) async {
+    try {
+      await controller.appIcon.select(icon);
+    } catch (_) {
+      if (context.mounted) showMessage(context, 'Simge değiştirilemedi.');
+    }
+  }
 }
 
 /// The licences of the data, the plate models and the packages ask for this.
@@ -138,7 +180,7 @@ class _Sources extends StatelessWidget {
           OutlinedButton(
             onPressed: () => showLicensePage(
               context: context,
-              applicationName: 'Yaya Şikayet Asistanı',
+              applicationName: 'Kaldırımlar',
               applicationLegalese: 'GPL-3.0. Kaynak kodu: $kProjectUrl',
             ),
             child: const Text('Açık kaynak lisansları'),

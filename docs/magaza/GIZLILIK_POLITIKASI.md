@@ -1,8 +1,8 @@
-# Yaya Şikayet Asistanı: Gizlilik Politikası
+# Kaldırımlar: Gizlilik Politikası
 
-Son güncelleme: 29 Aralık 2026
+Son güncelleme: 1 Ocak 2027
 
-Yaya Şikayet Asistanı bağımsız bir uygulamadır. **Resmi bir devlet uygulaması değildir ve hiçbir kurumla bağlantısı yoktur.** Acil durumda 112'yi arayın.
+Kaldırımlar (eski adı Yaya Şikayet Asistanı) bağımsız bir uygulamadır. **Resmi bir devlet uygulaması değildir ve hiçbir kurumla bağlantısı yoktur.** Acil durumda 112'yi arayın.
 
 ## Kısaca
 

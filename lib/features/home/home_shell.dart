@@ -241,8 +241,8 @@ class _HomeShellState extends State<HomeShell> {
 
     final titles = [
       PlatformCapabilities.isWeb
-          ? 'Yaya Şikayet (Web Modu)'
-          : 'Yaya Şikayet Asistanı',
+          ? 'Kaldırımlar (Web Modu)'
+          : 'Kaldırımlar',
       'Başvurularım',
       'Ayarlar',
     ];

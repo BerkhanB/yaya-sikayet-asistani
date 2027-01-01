@@ -31,6 +31,7 @@ import '../domain/models/street_list.dart';
 import '../domain/models/user_profile.dart';
 import '../domain/services/service_interfaces.dart';
 import '../portals/portal_registry.dart';
+import 'app_icon_settings.dart';
 import 'theme_settings.dart';
 
 class PhotoExifAnalysis {
@@ -68,6 +69,7 @@ class AppController extends ChangeNotifier {
   final ShareIntakeService shareIntakeService;
   final PortalRegistry portalRegistry;
   final ThemeSettings theme = ThemeSettings();
+  final AppIconSettings appIcon = AppIconSettings();
 
   static const _introSeenKey = 'intro_seen';
 
@@ -218,6 +220,7 @@ class AppController extends ChangeNotifier {
     initError = null;
     try {
       await theme.load();
+      await appIcon.load();
       final prefs = await SharedPreferences.getInstance();
       showsIntro = !(prefs.getBool(_introSeenKey) ?? false);
       final results = await Future.wait([
@@ -532,6 +535,7 @@ class AppController extends ChangeNotifier {
         await runStep('Geçici fotoğraflar ve harita önbelleği', photoStore.clearTemporaryPhotos);
         await runStep('WebView oturum ve çerez verileri', webViewDataCleaner);
         await runStep('Görünüm seçimi', theme.clear);
+        await runStep('Uygulama simgesi', appIcon.clear);
         await runStep('Güvenli anahtar deposu', secureStore.deleteAll);
         cipher?.clearCachedKey();
       });
@@ -943,6 +947,7 @@ class AppController extends ChangeNotifier {
     _shareSub?.cancel();
     shareIntakeService.dispose();
     theme.dispose();
+    appIcon.dispose();
     super.dispose();
   }
 }

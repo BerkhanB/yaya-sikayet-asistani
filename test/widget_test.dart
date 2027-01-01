@@ -37,6 +37,6 @@ void main() {
     // Tap app bar back button -> returns to the start screen instead of closing
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
-    expect(find.text('Yaya Şikayet Asistanı'), findsOneWidget);
+    expect(find.text('Kaldırımlar'), findsOneWidget);
   });
 }

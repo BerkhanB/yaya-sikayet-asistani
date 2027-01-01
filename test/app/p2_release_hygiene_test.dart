@@ -72,8 +72,10 @@ void main() {
           .existsSync(),
       isTrue,
     );
+    // The background is a drawing (paving stones), no longer one colour.
     expect(
-      File('android/app/src/main/res/values/colors.xml').existsSync(),
+      File('android/app/src/main/res/drawable/ic_launcher_background.xml')
+          .existsSync(),
       isTrue,
     );
   });

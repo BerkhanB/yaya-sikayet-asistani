@@ -21,7 +21,7 @@ class SikayetUygulamasiApp extends StatelessWidget {
     return ValueListenableBuilder(
       valueListenable: controller.theme,
       builder: (_, themeMode, _) => MaterialApp(
-        title: 'Yaya Şikayet Asistanı',
+        title: 'Kaldırımlar',
         debugShowCheckedModeBanner: false,
         locale: const Locale('tr', 'TR'),
         supportedLocales: const [

@@ -1,4 +1,6 @@
-# Yaya Şikayet Asistanı (`sikayet_uygulamasi`)
+# Kaldırımlar
+
+**Kaldırımlar herkes için.** (Eski adı: Yaya Şikayet Asistanı)
 
 Yaya güvenliği ve kent düzeni ihlallerini (kaldırım işgali, hatalı park, yaya geçidi / metal duba talebi, inşaat önü yaya yolu eksikliği, su birikintisi vb.) fotoğraf, konum ve doğrulanmış mevzuat şablonlarıyla hızlıca resmi kurumlara iletmeye yardımcı olan **cihaz-öncelikli, sunucusuz, Flutter tabanlı** mobil ve web uygulaması.
 
@@ -6,7 +8,7 @@ Yaya güvenliği ve kent düzeni ihlallerini (kaldırım işgali, hatalı park, 
 
 ## Deneyin: 0.1.2 (Android)
 
-### [APK'yı indir](https://github.com/BerkhanB/yaya-sikayet-asistani/releases/download/v0.1.2/yaya-sikayet-asistani-0.1.2.apk)
+### [APK'yı indir](https://github.com/BerkhanB/yaya-sikayet-asistani/releases/download/v0.1.2/kaldirimlar-0.1.2.apk)
 
 1. Bağlantıyı Android telefonunuzda açın ve dosyayı indirin.
 2. İndirilen dosyaya dokunun. Telefon sorarsa tarayıcınıza "bilinmeyen uygulamaları yükleme" izni verin. Play Protect uyarı gösterebilir; uygulama henüz mağazada değildir.

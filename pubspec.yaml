@@ -97,6 +97,7 @@ flutter:
 
   assets:
     - assets/templates/
+    - assets/app_icons/
     - assets/geo/
     - assets/geo/municipal_streets/
     - assets/geo/street_names/

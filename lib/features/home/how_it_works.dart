@@ -22,6 +22,7 @@ class HowItWorks extends StatelessWidget {
     return AppPanel(
       children: [
         const PartHeader('Nasıl çalışır?'),
+        const Text('Kaldırımlar herkes için.'),
         for (final (index, step) in _steps.indexed)
           Padding(
             padding: const EdgeInsets.only(top: 8),

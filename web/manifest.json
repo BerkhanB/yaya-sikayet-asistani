@@ -1,11 +1,11 @@
 {
-    "name": "Yaya Şikayet Asistanı",
-    "short_name": "Yaya Şikayet",
+    "name": "Kaldırımlar",
+    "short_name": "Kaldırımlar",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0F6D5E",
+    "background_color": "#FFC83D",
     "theme_color": "#0F6D5E",
-    "description": "Kaldırım işgali, hatalı park ve benzeri sorunlar için şikayetinizi hazırlar. Resmi uygulama değildir.",
+    "description": "Kaldırımlar herkes için. Kaldırım işgali, hatalı park ve benzeri sorunlar için şikayetinizi hazırlar. Resmi uygulama değildir.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

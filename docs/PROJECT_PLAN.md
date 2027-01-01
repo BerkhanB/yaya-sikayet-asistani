@@ -1,4 +1,4 @@
-# PROJECT_PLAN — Yaya Öncelikli Modüler Şikayet Asistanı (`sikayet_uygulamasi`)
+# PROJECT_PLAN — Kaldırımlar (`sikayet_uygulamasi`)
 
 ## 1. Ürün Vizyonu
 

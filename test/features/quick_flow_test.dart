@@ -1,13 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sikayet_uygulamasi/app/app_controller.dart';
+import 'package:sikayet_uygulamasi/app/app_icon_settings.dart';
 import 'package:sikayet_uygulamasi/app/theme_settings.dart';
 import 'package:sikayet_uygulamasi/data/storage/local_draft_repository.dart';
 import 'package:sikayet_uygulamasi/data/storage/secure_kv_store.dart';
@@ -1908,6 +1909,53 @@ void main() {
     expect(shown(), ThemeMode.dark, reason: 'not rebuilt yet');
     await tester.pumpAndSettle();
     expect(shown(), ThemeMode.system);
+  });
+
+  testWidgets('the home screen icon is chosen in the settings', (tester) async {
+    var phoneHas = 'walk';
+    var fails = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      AppIconSettings.channel,
+      (call) async {
+        if (call.method == 'current') return phoneHas;
+        if (fails) throw PlatformException(code: 'no');
+        phoneHas = call.arguments as String;
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(AppIconSettings.channel, null),
+    );
+    final app = await _start(tester);
+    await _openSettings(tester, 'Görünüm');
+    bool isChosen(String label) => tester
+        .widget<ListTile>(find.widgetWithText(ListTile, label))
+        .selected;
+    expect(isChosen('Yürüyen'), isTrue);
+
+    await tester.tap(find.text('Tekerlekli sandalye'));
+    await tester.pumpAndSettle();
+    expect(phoneHas, 'wheelchair');
+    expect(isChosen('Tekerlekli sandalye'), isTrue);
+    expect(isChosen('Yürüyen'), isFalse);
+
+    fails = true;
+    await tester.tap(find.text('Yürüyen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Simge değiştirilemedi.'), findsOneWidget);
+    expect(isChosen('Tekerlekli sandalye'), isTrue);
+
+    // Deleting everything also brings the first icon back.
+    fails = false;
+    await app.controller.appIcon.clear();
+    expect(phoneHas, 'walk');
+  });
+
+  testWidgets('no icon choice where the phone offers none', (tester) async {
+    await _start(tester);
+    await _openSettings(tester, 'Görünüm');
+    expect(find.text('Uygulama simgesi'), findsNothing);
   });
 
   testWidgets('saving the profile also checks fields that are out of view',

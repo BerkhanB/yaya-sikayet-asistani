@@ -1,30 +1,37 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
-import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sikayet_uygulamasi/app/app_icon_settings.dart';
 
-/// Every icon is the pedestrian on the green of `ic_launcher_background`,
-/// none is Flutter's own.
+/// Every icon is drawn on the yellow paving stones of
+/// `scripts/build_app_icons.py`, none is Flutter's own.
 void main() {
-  Future<(ui.Image, Color)> read(File file) async {
-    final codec = await ui.instantiateImageCodec(file.readAsBytesSync());
+  final stone = RegExp("STONE,.*?= '#\\w{6}', '#(\\w{6})'").firstMatch(
+    File('scripts/build_app_icons.py').readAsStringSync(),
+  )![1]!;
+
+  /// The size and how much of the picture is (nearly) the colour of the stones.
+  Future<(int, int, double)> read(String path) async {
+    final codec = await ui.instantiateImageCodec(File(path).readAsBytesSync());
     final image = (await codec.getNextFrame()).image;
     final data = (await image.toByteData())!;
-    // Halfway down, near the left edge: background in every shape.
-    final at = ((image.height ~/ 2) * image.width + image.width ~/ 8) * 4;
-    return (
-      image,
-      Color.fromARGB(data.getUint8(at + 3), data.getUint8(at),
-          data.getUint8(at + 1), data.getUint8(at + 2)),
-    );
+    final wanted = [
+      for (var i = 0; i < 6; i += 2) int.parse(stone.substring(i, i + 2), radix: 16),
+    ];
+    var found = 0;
+    for (var at = 0; at < data.lengthInBytes; at += 4) {
+      if ([0, 1, 2].every(
+        (c) => (data.getUint8(at + c) - wanted[c]).abs() < 12,
+      )) {
+        found++;
+      }
+    }
+    return (image.width, image.height, found / (image.width * image.height));
   }
 
   test('all platform icons show the app, at the right size', () async {
-    final green = RegExp(r'ic_launcher_background">#(\w{6})<').firstMatch(
-      File('android/app/src/main/res/values/colors.xml').readAsStringSync(),
-    )![1]!;
     const ios = 'ios/Runner/Assets.xcassets/AppIcon.appiconset';
     final icons = {
       for (final (name, size) in [
@@ -34,7 +41,8 @@ void main() {
         ('xxhdpi', 144),
         ('xxxhdpi', 192),
       ])
-        'android/app/src/main/res/mipmap-$name/ic_launcher.png': size,
+        for (final icon in ['ic_launcher', 'ic_launcher_wheelchair'])
+          'android/app/src/main/res/mipmap-$name/$icon.png': size,
       for (final entry in (jsonDecode(
         File('$ios/Contents.json').readAsStringSync(),
       ) as Map)['images'] as List)
@@ -48,19 +56,38 @@ void main() {
       },
       for (final locale in ['en-US', 'tr-TR'])
         'fastlane/metadata/android/$locale/images/icon.png': 512,
+      for (final icon in AppIcon.values) icon.asset: 192,
     };
     for (final MapEntry(key: path, value: size) in icons.entries) {
-      final (image, color) = await read(File(path));
-      expect((image.width, image.height), (size, size), reason: path);
-      final wanted = Color(int.parse('FF$green', radix: 16));
-      expect(color, wanted, reason: path);
+      final (width, height, share) = await read(path);
+      expect((width, height), (size, size), reason: path);
+      expect(share, greaterThan(.25), reason: path);
     }
+  });
+
+  test('the phone always starts with exactly one icon, under known names', () {
+    final manifest =
+        File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    final aliases = {
+      for (final alias in RegExp(
+        r'<activity-alias(.*?)</activity-alias>',
+        dotAll: true,
+      ).allMatches(manifest))
+        RegExp('android:name="(.*?)"').firstMatch(alias[1]!)![1]!:
+            alias[1]!.contains('android:enabled="true"'),
+    };
+    // Phones remember these names: an app that loses one can lose its icon.
+    expect(aliases, {'.MainActivity': true, '.WheelchairIcon': false});
+    expect(
+      'android.intent.category.LAUNCHER'.allMatches(manifest),
+      hasLength(aliases.length),
+    );
   });
 
   test('the web app carries its own name', () {
     final manifest =
         jsonDecode(File('web/manifest.json').readAsStringSync()) as Map;
-    expect(manifest['name'], 'Yaya Şikayet Asistanı');
+    expect(manifest['name'], 'Kaldırımlar');
     expect(manifest['description'], isNot(contains('Flutter')));
   });
 }
