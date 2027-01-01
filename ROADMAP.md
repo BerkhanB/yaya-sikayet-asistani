@@ -82,7 +82,7 @@ Bu yol haritası projenin faz bazlı ilerleyişini takip eder. Üzerinde çalı�
 - [ ] İBB Web (`/yeni-basvuru` oturumlu alan incelemesi — şimdilik İBB WhatsApp 153 ve CİMER aktif)
 - [ ] Kullanıcıların onayladığı adres yazımlarını izinle ve anonim toplayıp `address_names.json`'a ekleme (sunucu gerekir)
 - [x] Mağaza dağıtım hazırlığı (lisans, gizlilik politikası, mağaza metinleri, yayın kılavuzu)
-- [x] 0.1 ve 0.1.1 beta: herkese açık repo ve GitHub Releases'te imzalı APK
+- [x] 0.1 beta, 0.1.1 beta ve 0.1.2: herkese açık repo ve GitHub Releases'te imzalı APK
 - [ ] **0.2: uygulama içi "Sorun bildir" düğmesi.** Sürüm, telefon modeli ve bulunulan adım hazır gelir; kişisel bilgi, adres, plaka ve fotoğraf eklenmez; kullanıcı metni görüp kendisi gönderir. Yol seçilecek: GitHub Issues hesap ister, e-posta istemez
 - [ ] Google Play ve F-Droid başvurusu
 - [ ] Topluluk şablon paketleri
